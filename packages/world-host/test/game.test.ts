@@ -96,9 +96,11 @@ test("a shut way and a fixed thing can be tried, and anything unknown never reac
   await act(url, thread, [{ do: "Go the gate" }]);
   await act(url, thread, [{ do: "take rock" }]);
   await act(url, thread, [{ do: "talk to Ann", about: "the gate" }]);
+  await act(url, thread, [{ do: "try: take the rock" }, { do: "try: sing to the rock" }]);
+  assert.deepEqual(acted().splice(3), [{ kind: "pickup", objectId: "yard.rock" }, { kind: "attempt", text: "sing to the rock" }], "a real action tried in words is still that action");
   const vague = await act(url, thread, [{ do: "take box" }, { do: "wait" }]);
   assert.deepEqual(vague.notDone, ["wait"], "nothing after it is done either");
-  assert.deepEqual(acted(), [{ kind: "move", exit: "gate" }, { kind: "pickup", objectId: "yard.rock" }, { kind: "talk", characterId: "yard.ann", topic: "the gate" }]);
+  assert.deepEqual(acted().slice(0, 3), [{ kind: "move", exit: "gate" }, { kind: "pickup", objectId: "yard.rock" }, { kind: "talk", characterId: "yard.ann", topic: "the gate" }]);
 });
 
 test("several things are done in order, back over known ways, and stop at a refusal", async () => {

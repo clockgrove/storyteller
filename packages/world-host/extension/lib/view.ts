@@ -117,7 +117,11 @@ export function readScene(look: Json, known: Known, self: string | null): { scen
  */
 export function actionFor(scene: Scene, wanted: string, about?: string): Json | null {
   const [, how, words] = /^\s*(say|try)\s*:\s*(.+)$/is.exec(wanted) ?? [];
-  if (how && words) return how.toLowerCase() === "say" ? { kind: "say", text: words } : { kind: "attempt", text: words };
+  if (how && words) {
+    if (how.toLowerCase() === "say") return { kind: "say", text: words };
+    // Trying something the world has a rule for is doing it. As free words the world would refuse it.
+    return actionFor(scene, words, about) ?? { kind: "attempt", text: words };
+  }
   const choices: Record<string, Json> = {
     ...Object.fromEntries(scene.exits.map(({ name }) => [`go ${name}`, { kind: "move", exit: name }])),
     ...Object.fromEntries(scene.things.filter(({ carried }) => !carried).map(({ id, name }) => [`take ${name}`, { kind: "pickup", objectId: id }])),
@@ -181,7 +185,7 @@ export function showAnswer(answer: Json): Json {
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
   return drop({
     refused: refusal && !noRule ? text(refusal.reason) : undefined,
-    noRule: noRule ? "The world has no rule for this, so nothing happened. Say so in your own words." : undefined,
+    noRule: noRule ? "The world has no rule for this, so nothing happened. Say so in your own words. If they only wanted a closer look, the description you have is all there is." : undefined,
     said: list(answer.speech).map((line) => ({ who: isJson(line.speaker) ? text(line.speaker.name) : "", words: text(line.text) })),
     // Some worlds repeat the new place's description here.
     told: [...texts(answer.sounds).filter((said) => said !== look.description), ...list(answer.changes).map((change) => text(change.text))],
