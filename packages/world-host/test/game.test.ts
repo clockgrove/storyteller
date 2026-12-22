@@ -14,7 +14,7 @@ let server: Server;
 let url: string;
 let calls: { name: string; arguments: Json }[];
 /** What the fake world does with the next calls. */
-let respond: (name: string) => Json | "drop";
+let respond: (name: string) => Json | "drop" | "error";
 
 const box = (n: number, tape: string) => ({ id: `yard.box${n}`, name: "box", description: tape, carried: false });
 const place = {
@@ -44,17 +44,30 @@ before(async () => {
   server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
-    const { params } = JSON.parse(body);
+    if (request.method !== "POST") return void response.writeHead(405).end();
+    const { id, method, params } = JSON.parse(body);
+    if (id === undefined) return void response.writeHead(202).end();
+    const send = (message: Json) => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ jsonrpc: "2.0", id, ...message }));
+    };
+    if (method === "initialize") {
+      return send({ result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } } });
+    }
+    if (method !== "tools/call") return send({ error: { code: -32601, message: "Method not found" } });
     calls.push(params);
     const result = respond(params.name);
     if (result === "drop") return void request.socket.destroy();
-    response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    if (result === "error") return send({ error: { code: -32602, message: `bad call with ${params.arguments.token}` } });
+    send({ result });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
 });
-after(() => server.close());
+after(() => {
+  server.closeAllConnections();
+  server.close();
+});
 beforeEach(() => {
   calls = [];
   respond = world;
@@ -170,11 +183,22 @@ test("after a lost result the host must look before it acts again", async () => 
   const first = (await act(url, thread, [{ do: "wait" }])).steps as Json[];
   assert.equal(first[0]?.error, "result-lost");
   respond = world;
+  assert.equal(calls.filter((call) => call.name === "act").length, 1, "the action was sent once");
   const before = calls.length;
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, "look-first");
   assert.equal(calls.length, before, "the world was not asked");
   await ask(url, thread, "look", {});
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, undefined);
+});
+
+test("a call the world rejects outright is not a lost result, and its words stay out", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  respond = (name) => (name === "act" ? "error" : world(name));
+  const told = await act(url, thread, [{ do: "wait" }]);
+  assert.equal((told.steps as Json[])[0]?.error, "world-refused-call");
+  assert.equal(thread.thread.resultLost, false);
+  assert.ok(!JSON.stringify(told).includes(TOKEN));
 });
 
 test("a game the world has forgotten can be replaced without asking", async () => {

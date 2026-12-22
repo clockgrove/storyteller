@@ -1,4 +1,6 @@
-/** Calls one world's MCP tools over HTTP. Knows nothing about eve or games. */
+/** Calls one world's MCP tools over HTTP with the official client. Knows nothing about eve or games. */
+
+import { Client, ProtocolError, SdkHttpError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 export type Json = Record<string, unknown>;
 
@@ -7,46 +9,49 @@ export type WorldReply = { reached: true; value: Json } | { reached: false };
 
 const TIMEOUT_MS = 20_000;
 
-async function rpc(url: string, method: string, params: Json, signal?: AbortSignal): Promise<Json | undefined> {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+/** One connection to each world. It holds no game: every call carries its own game and token. */
+const clients = new Map<string, Promise<Client>>();
+
+function connect(url: string): Promise<Client> {
+  const known = clients.get(url);
+  if (known) return known;
+  // Worlds speak the version without a session, or an older one with a handshake.
+  const client = new Client({ name: "world-host", version: "0.1.0" }, { versionNegotiation: { mode: "auto" } });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { redirect: "error" },
+    reconnectionOptions: { initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1, maxRetries: 0 },
+  });
+  const connected = client.connect(transport, { timeout: TIMEOUT_MS }).then(() => client);
+  clients.set(url, connected);
+  return connected;
+}
+
+/** Asks once and never again: a second try could do an action twice. */
+async function once<T>(url: string, ask: (client: Client, timeout: { timeout: number }) => Promise<T>): Promise<{ answer: T } | { refused: true } | undefined> {
+  const connected = connect(url);
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      redirect: "error",
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        "mcp-protocol-version": "2025-11-25",
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    });
-    const body = await response.text();
-    // A server may answer as one event-stream message instead of plain JSON.
-    const text = response.headers.get("content-type")?.includes("text/event-stream")
-      ? body.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("")
-      : body;
-    const message: unknown = JSON.parse(text);
-    return isJson(message) && response.status < 500 ? message : undefined;
-  } catch {
-    // The error is dropped on purpose: it can quote the request, which holds the game's token.
+    return { answer: await ask(await connected, { timeout: TIMEOUT_MS }) };
+  } catch (error) {
+    // The error itself is dropped on purpose: it can quote the request, which holds the game's token.
+    if (error instanceof ProtocolError || (error instanceof SdkHttpError && (error.status ?? 500) < 500)) return { refused: true };
+    // The next call connects afresh. This client is not closed, since other games may be waiting on it.
+    if (clients.get(url) === connected) clients.delete(url);
     return undefined;
   }
 }
 
 export async function callTool(url: string, name: string, args: Json, signal?: AbortSignal): Promise<WorldReply> {
-  const message = await rpc(url, "tools/call", { name, arguments: args }, signal);
-  if (!message) return { reached: false };
-  if (!isJson(message.result)) return { reached: true, value: { ok: false, error: "world-refused-call" } };
-  const value = readAnswer(message.result);
+  const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, { ...timeout, ...(signal ? { signal } : {}) }));
+  if (!reply) return { reached: false };
+  if ("refused" in reply) return { reached: true, value: { ok: false, error: "world-refused-call" } };
+  const value = readAnswer(reply.answer as Json);
   return typeof value.status === "number" && value.status >= 500 ? { reached: false } : { reached: true, value };
 }
 
 /** Tool names the world offers, or undefined when it can't be reached. */
 export async function listTools(url: string): Promise<string[] | undefined> {
-  const message = await rpc(url, "tools/list", {});
-  const tools = isJson(message?.result) ? message.result.tools : undefined;
-  return Array.isArray(tools) ? tools.filter(isJson).map((tool) => String(tool.name)) : undefined;
+  const reply = await once(url, (client, timeout) => client.listTools(undefined, timeout));
+  return reply && "answer" in reply ? reply.answer.tools.map((tool) => tool.name) : undefined;
 }
 
 /**
