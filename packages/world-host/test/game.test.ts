@@ -81,6 +81,15 @@ test("starting over needs the player's yes in the very next turn", async () => {
   assert.equal(starts(), 2);
 });
 
+test("a finished game can be replaced without asking", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  respond = (name) => name === "act" ? structured({ turn: 13, outcome: "won" }) : world(name);
+  await play(url, thread, "act", { action: { kind: "listen" } });
+  assert.equal((await startGame(url, thread, 5)).error, undefined);
+  assert.equal((await startGame(url, thread, 9)).error, "confirm-first", "the new game is protected again");
+});
+
 test("a world that can't be reached is reported, and the current game is kept", async () => {
   const thread = slot();
   await startGame(url, thread, 0);

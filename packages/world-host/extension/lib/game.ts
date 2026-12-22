@@ -16,11 +16,11 @@ export interface Thread {
   askedInTurn: number | null;
   /** An action was sent and its result was lost. */
   resultLost: boolean;
-  /** The world no longer knows the game. */
-  gone: boolean;
+  /** Nothing is left to lose: the game was won or ended, or the world no longer knows it. */
+  over: boolean;
 }
 
-export const newThread = (): Thread => ({ game: null, askedInTurn: null, resultLost: false, gone: false });
+export const newThread = (): Thread => ({ game: null, askedInTurn: null, resultLost: false, over: false });
 
 /** The part of an eve state handle this file needs. */
 export interface Slot {
@@ -36,8 +36,8 @@ const UNREACHABLE = refuse(
 );
 
 export async function startGame(url: string, slot: Slot, turn: number): Promise<Json> {
-  const { game, gone, askedInTurn } = slot.get();
-  if (game && !gone && askedInTurn !== turn - 1) {
+  const { game, over, askedInTurn } = slot.get();
+  if (game && !over && askedInTurn !== turn - 1) {
     slot.update((thread) => ({ ...thread, askedInTurn: turn }));
     return refuse(
       "confirm-first",
@@ -71,11 +71,12 @@ export async function play(url: string, slot: Slot, tool: string, args: Json, si
   }
   const { value } = reply;
   if (value.error === "invalid-token" || value.error === "unknown-game") {
-    slot.update((thread) => ({ ...thread, gone: true }));
+    slot.update((thread) => ({ ...thread, over: true }));
     return refuse("game-gone", "The world no longer has this game. Tell the player, and offer to start a new one.");
   }
   if (tool === "look" && value.ok !== false) slot.update((thread) => ({ ...thread, resultLost: false }));
   if (acting) slot.update((thread) => ({ ...thread, askedInTurn: null }));
+  if (typeof value.outcome === "string" && value.outcome !== "playing") slot.update((thread) => ({ ...thread, over: true }));
   return hide(value, game);
 }
 
