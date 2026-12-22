@@ -23,13 +23,17 @@ export interface Known {
   ways: Record<string, Record<string, string>>;
   /** The names given to ids, so that two things of one name stay apart. */
   names: Record<string, string>;
+  /** Whether each light burns, as far as the player's own actions tell. */
+  lit: Record<string, boolean>;
   /** What people said, oldest first. */
   heard: { who: string; words: string; place: string }[];
+  /** News the world has given on a move, so that only fresh news interrupts a walk. */
+  told: string[];
   /** Places the model has been told about in full. */
   described: string[];
 }
 
-export const newKnown = (): Known => ({ ways: {}, names: {}, heard: [], described: [] });
+export const newKnown = (): Known => ({ ways: {}, names: {}, lit: {}, heard: [], told: [], described: [] });
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isJson) : []);
@@ -47,7 +51,8 @@ function nameAll(entries: Json[], names: Record<string, string>): Record<string,
     const alike = entries.filter((entry) => entry.id !== id && same(text(entry.name), name)).length > 0;
     if (next[id] && plain(next[id]).startsWith(plain(name)) && !(alike && same(next[id], name))) continue;
     if (!alike && !taken.has(plain(name))) next[id] = name;
-    else for (let n = 1; ; n++) if (!taken.has(plain(`${name} ${n}`))) { next[id] = `${name} ${n}`; break; }
+    // "key" met alone keeps its name, and a later one is "key 2". Two met together are "key 1" and "key 2".
+    else for (let n = taken.has(plain(name)) ? 2 : 1; ; n++) if (!taken.has(plain(`${name} ${n}`))) { next[id] = `${name} ${n}`; break; }
   }
   return next;
 }
@@ -85,6 +90,13 @@ export function readScene(look: Json, known: Known, self: string | null): { scen
   const here = text(place.name);
   const actions: Record<string, Json> = {};
   for (const action of list(look.actions)) { const label = words(action, name); if (label) actions[label] = action; }
+  // The world never says which light burns. Being able to put one out tells, but some worlds always offer both.
+  const lit = (id: string) => {
+    const [canLight, canPutOut] = [`light ${name(id)}` in actions, `put out ${name(id)}` in actions];
+    const burning = canPutOut && (!canLight || (known.lit[id] === true && answer.light !== "dark"));
+    delete actions[burning ? `light ${name(id)}` : `put out ${name(id)}`];
+    return burning;
+  };
   const seen = isJson(answer.look) ? list(answer.look.exits).map((exit) => text(exit.name)) : [];
   const exits = [...new Set([...list(look.exits).map((exit) => text(exit.name)), ...seen])].map((exit) => ({
     name: exit, to: known.ways[here]?.[exit] ?? null, open: `go ${exit}` in actions }));
@@ -93,8 +105,7 @@ export function readScene(look: Json, known: Known, self: string | null): { scen
     scene: {
       place: here, description: text(place.description), light: text(answer.light), exits, actions,
       things: things.map((thing) => ({ id: text(thing.id), name: name(thing.id), looks: text(thing.description), carried: thing.carried === true,
-        // The world never says which light burns, only that it can be put out.
-        lit: `put out ${name(thing.id)}` in actions })),
+        lit: lit(text(thing.id)) })),
       people: people.map((person) => ({ id: text(person.id), name: name(person.id) })),
     },
   };
@@ -120,6 +131,19 @@ export function actionFor(scene: Scene, wanted: string, about?: string): Json | 
   return null;
 }
 
+/** The exits to take to a place the player has been, or null when no way is known. */
+export function wayTo(scene: Scene, { ways }: Known, wanted: string): string[] | null {
+  const is = (place: string) => ["go to", "go", "go back to"].some((verb) => same(`${verb} ${place}`, wanted));
+  const seen: { place: string; exits: string[] }[] = [{ place: scene.place, exits: [] }];
+  for (const { place, exits } of seen) {
+    if (is(place)) return exits;
+    for (const [exit, to] of Object.entries(ways[place] ?? {})) {
+      if (!seen.some((other) => other.place === to)) seen.push({ place: to, exits: [...exits, exit] });
+    }
+  }
+  return null;
+}
+
 const drop = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([, item]) =>
   item !== undefined && item !== null && item !== "" && !(Array.isArray(item) && item.length === 0)));
 
@@ -128,10 +152,11 @@ export function showScene(scene: Scene, known: Known, full: boolean): Json {
   const isNew = full || !known.described.includes(scene.place);
   const thing = ({ name, looks, lit }: Scene["things"][number]) => `${name}${lit ? " (lit)" : ""}${isNew && looks ? `: ${looks}` : ""}`;
   return drop({
-    place: scene.place,
-    description: isNew ? scene.description : undefined,
-    beenHereBefore: isNew ? undefined : true,
-    light: scene.light === "dark" ? "too dark to see" : scene.light === "lantern" ? "dark, but a burning light shows it" : undefined,
+    // The world names every unlit place "Darkness", which reads like somewhere to go.
+    place: scene.light === "dark" ? "a place too dark to see" : scene.place,
+    description: isNew && scene.light !== "dark" ? scene.description : undefined,
+    beenHereBefore: isNew || scene.light === "dark" ? undefined : true,
+    light: scene.light === "lantern" ? "dark, but a burning light shows it" : undefined,
     exits: scene.exits.map(({ name, to }) => (to ? `${name} (to ${to})` : name)),
     here: scene.things.filter((item) => !item.carried).map(thing),
     people: scene.people.map(({ name }) => name),
@@ -151,10 +176,12 @@ const NO_RULE = new Set(["referee-off", "referee-unavailable", "referee-budget",
 /** What an answer says happened, without the place. */
 export function showAnswer(answer: Json): Json {
   const refusal = isJson(answer.refusal) ? answer.refusal : null;
+  const noRule = refusal !== null && NO_RULE.has(text(refusal.code));
   const look = isJson(answer.look) ? answer.look : {};
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
   return drop({
-    refused: refusal ? (NO_RULE.has(text(refusal.code)) ? "This world has no way to do that. Nothing happened." : text(refusal.reason)) : undefined,
+    refused: refusal && !noRule ? text(refusal.reason) : undefined,
+    noRule: noRule ? "The world has no rule for this, so nothing happened. Say so in your own words." : undefined,
     said: list(answer.speech).map((line) => ({ who: isJson(line.speaker) ? text(line.speaker.name) : "", words: text(line.text) })),
     // Some worlds repeat the new place's description here.
     told: [...texts(answer.sounds).filter((said) => said !== look.description), ...list(answer.changes).map((change) => text(change.text))],
@@ -168,7 +195,7 @@ export function showAnswer(answer: Json): Json {
 }
 
 /** Remembers what people said and where the last exit led. */
-export function learn(known: Known, answer: Json, action: Json, before: Scene | null, after: Scene): Known {
+export function learn(known: Known, answer: Json, action: Json, before: Scene | null, after: Scene, news: string[]): Known {
   const heard = [...known.heard];
   for (const line of list(answer.speech)) {
     const entry = { who: isJson(line.speaker) ? text(line.speaker.name) : "", words: text(line.text), place: after.place };
@@ -177,7 +204,7 @@ export function learn(known: Known, answer: Json, action: Json, before: Scene | 
   // The world calls every unlit place the same thing, so a way into the dark is not learned.
   const moved = action.kind === "move" && before && !isJson(answer.refusal) && before.light !== "dark" && after.light !== "dark";
   const ways = moved ? { ...known.ways, [before.place]: { ...known.ways[before.place], [text(action.exit)]: after.place } } : known.ways;
-  return { ...known, heard, ways };
+  return { ...known, heard, ways, told: [...new Set([...known.told, ...news])] };
 }
 
 /** The whole game so far in a few lines, from the world's own journal. */
@@ -191,6 +218,7 @@ export function showRecap(recap: Json, known: Known): Json {
     place: isJson(recap.place) ? recap.place.name : undefined,
     carrying: list(recap.carried).map(({ id, name: called }) => known.names[text(id)] ?? text(called)),
     score: recap.maximumScore === undefined ? recap.score : `${recap.score} of ${recap.maximumScore}`,
+    placesKnown: [...new Set(Object.entries(known.ways).flatMap(([from, ways]) => [from, ...Object.values(ways)]))],
     goals: list(recap.goals).map((goal) => JSON.stringify(goal)),
     heard: known.heard.map(({ who, words: said, place }) => `${who}, at ${place}: "${said}"`),
     steps,

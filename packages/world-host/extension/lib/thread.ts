@@ -27,8 +27,8 @@ async function inOrder<T>(sessionId: string, run: () => Promise<T>): Promise<T> 
 export const start = (ctx: ToolContext) =>
   inOrder(ctx.session.id, () => startGame(extension.config.url, thread, ctx.session.turn.sequence));
 
-export const act = (wish: Wish, ctx: ToolContext) =>
-  inOrder(ctx.session.id, () => actIn(extension.config.url, thread, wish, ctx.abortSignal));
+export const act = (wishes: Wish[], ctx: ToolContext) =>
+  inOrder(ctx.session.id, () => actIn(extension.config.url, thread, wishes, ctx.abortSignal));
 
 export const call = (tool: string, args: Json, ctx: ToolContext) =>
   inOrder(ctx.session.id, () => ask(extension.config.url, thread, tool, args, ctx.abortSignal));

@@ -1,6 +1,6 @@
 /** One thread's game: starts it, plays it, and keeps its secrets out of everything returned. */
 
-import { actionFor, learn, newKnown, readScene, showAnswer, showRecap, showScene, wentOut, type Known, type Scene } from "./view.ts";
+import { actionFor, learn, newKnown, readScene, showAnswer, showRecap, showScene, wayTo, wentOut, type Known, type Scene } from "./view.ts";
 import { callTool, isJson, type Json } from "./world.ts";
 
 export interface Game {
@@ -86,14 +86,18 @@ function lost(slot: Slot, value: Json): Json {
   return refuse("game-gone", "The world no longer has this game. Tell the player, and offer to start a new one.");
 }
 
-/** What the model wants done, in the words `canDo` uses, or the player's own words to try. */
+/** Something the model wants done, in the words `canDo` uses, or the player's own words to try. */
 export interface Wish {
   do: string;
   /** What to talk about. */
   about?: string | undefined;
 }
 
-export async function act(url: string, slot: Slot, wish: Wish, signal?: AbortSignal): Promise<Json> {
+/**
+ * Does the wishes in order. It stops where the player would want to think again: at a refusal, when
+ * someone speaks, when a light dies, or when a move brings news. Then it says what was left undone.
+ */
+export async function act(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal): Promise<Json> {
   const { game, resultLost } = slot.get();
   if (!game) return NO_GAME;
   if (resultLost) {
@@ -103,38 +107,73 @@ export async function act(url: string, slot: Slot, wish: Wish, signal?: AbortSig
     const seen = await look(url, slot, game, false, signal);
     if (!slot.get().scene) return hide(seen, game, slot.get().known);
   }
+  const steps: Json[] = [];
+  const left = [...wishes];
+  let now: Json = {};
+  while (left.length > 0) {
+    const wish = left[0]!;
+    const { scene, known } = slot.get();
+    const way = scene && actionFor(scene, wish.do) === null ? wayTo(scene, known, wish.do) : null;
+    if (way) {
+      left.splice(0, 1, ...way.map((exit) => ({ do: `go ${exit}` })));
+      if (way.length === 0) steps.push({ note: `The player is already there: ${scene!.place}.` });
+      continue;
+    }
+    const step = await one(url, slot, game, wish, signal);
+    steps.push(step.told);
+    now = step.now;
+    left.shift();
+    if (step.stop) break;
+  }
+  const { scene, known, over } = slot.get();
+  const place = over ? {} : scene ? showScene(scene, known, false) : now;
+  return hide({ steps, ...(left.length > 0 ? { notDone: left.map((wish) => wish.do) } : {}), now: place }, game, known);
+}
+
+/** One action: what it brought, and whether to stop there. */
+async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: AbortSignal): Promise<{ told: Json; now: Json; stop: boolean }> {
   const before = slot.get().scene!;
   const action = actionFor(before, wish.do, wish.about?.trim());
   if (!action) {
-    return hide({
-      ok: false, error: "not-understood",
-      reason: `Nothing was done. Send an entry of canDo word for word, "go" with one of the exits, "take" with a thing here, or "try:" with the player's own words.`,
-      ...showScene(before, slot.get().known, false),
-    }, game, slot.get().known);
+    const note = `"${wish.do}" was not done, because it fits nothing at ${before.place}. The exits there are: ${before.exits.map(({ name }) => name).join(", ") || "none"}.`;
+    return { told: { note }, now: {}, stop: true };
   }
-  const sent = { action, gameId: game.gameId, token: game.token };
-  const reply = await callTool(url, "act", sent, signal);
+  const reply = await callTool(url, "act", { action, gameId: game.gameId, token: game.token }, signal);
   if (!reply.reached) {
     slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
-    return refuse("result-lost", "The world did not answer, so the action may or may not have happened. Look before acting again.");
+    const told = refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`);
+    return { told, now: {}, stop: true };
   }
   const { value } = reply;
-  if (value.ok === false || value.error) return hide(lost(slot, value), game, slot.get().known);
+  if (value.ok === false || value.error) return { told: lost(slot, value), now: {}, stop: true };
   const answer = isJson(value.answer) ? value.answer : value;
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
-  slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over }));
-  const happened = showAnswer(answer);
-  slot.update((thread) => ({ ...thread, scene: null }));
-  let now = await look(url, slot, game, false, signal);
+  slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over, scene: null }));
+  if ((action.kind === "light" || action.kind === "extinguish") && !answer.refusal) {
+    slot.update((thread) => ({ ...thread, known: { ...thread.known, lit: { ...thread.known.lit, [String(action.target)]: action.kind === "light" } } }));
+  }
+  const seen = await look(url, slot, game, false, signal);
   const after = slot.get().scene;
-  if (!after) now = { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
-  if (after) slot.update((thread) => ({ ...thread, known: learn(thread.known, answer, action, before, after) }));
-  const outcomes = after ? wentOut(before, after, wish.do) : [];
-  if (outcomes.length) happened.told = [...((happened.told as string[] | undefined) ?? []), ...outcomes];
-  const { score, ...rest } = happened;
+  const now = after ? {} : { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
+  const { score, rank, ...told } = showAnswer(answer);
+  const news = Array.isArray(told.told) ? (told.told as string[]) : [];
+  const refused = Boolean(told.refused || told.noRule);
+  const moved = action.kind === "move" && !refused;
+  const fresh = moved && news.some((line) => !slot.get().known.told.includes(line));
+  const dead = after ? wentOut(before, after, wish.do) : [];
+  if (after) slot.update((thread) => ({ ...thread, known: learn(thread.known, answer, action, before, after, news) }));
   const scored = typeof score === "string" && score !== (slot.get().score ?? score.replace(/^\S+/, "0"));
   if (typeof score === "string") slot.update((thread) => ({ ...thread, score }));
-  return hide({ did: happened.refused ? undefined : wish.do, ...rest, ...(scored || over ? { score } : {}), ...(over ? {} : now) }, game, slot.get().known);
+  return {
+    now,
+    stop: Boolean(told.refused || told.said || over || !after || dead.length || fresh),
+    told: {
+      [refused ? "tried" : "did"]: wish.do, ...told,
+      ...(dead.length ? { told: [...news, ...dead] } : {}),
+      ...(scored || over ? { score, rank } : {}),
+      ...(moved && after ? { place: seen.place, description: seen.description, here: seen.here, people: seen.people } : {}),
+    },
+  };
 }
 
 const NO_GAME = refuse("no-game", "No game has started in this conversation. Start one.");
