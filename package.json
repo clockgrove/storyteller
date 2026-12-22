@@ -1,0 +1,13 @@
+{
+  "name": "world-host-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter @clockgrove/world-host build && pnpm --filter world-host-template build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "eval": "pnpm --filter world-host-template eval"
+  },
+  "engines": { "node": "26.x" },
+  "packageManager": "pnpm@12.18.0"
+}

@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - template
+# Inside this repository the template uses the package next to it.
+# A copy of template/ on its own installs the published version.
+linkWorkspacePackages: true
+allowBuilds:
+  esbuild: true
+  sharp: false
+minimumReleaseAgeExclude:
+  - eve@1.24.0

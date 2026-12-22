@@ -1,7 +1,7 @@
 name: CI
 
-# The one required check (`ci`): every Git LFS object is present and intact and every file carries licence
-# metadata under REUSE 3.3. The repository's own build, lint and tests join this job.
+# The one required check (`ci`): the package and the template build, typecheck and pass their tests, the template
+# works when copied out on its own, every Git LFS object is present, and every file carries licence metadata.
 # Runs on every pull request and merge-queue entry, once a day on main, and by hand; not on a push to main,
 # which only moves through the merge queue.
 on:
@@ -34,3 +34,18 @@ jobs:
 
       - name: Lint REUSE compliance
         uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - name: Build, typecheck and test
+        run: |
+          npx --yes pnpm@12.18.0 install --frozen-lockfile
+          npx --yes pnpm@12.18.0 -r run typecheck
+          npx --yes pnpm@12.18.0 -r run test
+
+      # Someone who deploys the template gets this folder and nothing else from the repository.
+      - name: Build the template copied out on its own
+        run: bash scripts/template-alone.sh "$RUNNER_TEMP/alone"

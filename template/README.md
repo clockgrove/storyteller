@@ -1,0 +1,148 @@
+# Play a world by chat
+
+This app lets people play a [Clockgrove](https://github.com/clockgrove/clockgrove) world by chatting with it. Clockgrove runs worlds: places with people, things and rules that remember what happened.
+
+It starts with a small cave. You write "grab the lantern and go outside", and the world tells you what happens.
+
+## Deploy it
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fworld-host%2Ftree%2Fmain%2Ftemplate&project-name=world-host&repository-name=world-host&env=ACCESS_CODE&envDescription=Make%20up%20a%20code%20of%208%20or%20more%20characters.%20You%20type%20it%20to%20open%20the%20chat%2C%20and%20give%20it%20to%20the%20people%20you%20want%20to%20play.)
+
+1. Click the button and sign in to Vercel.
+2. Make up an **access code** of at least 8 characters. A short phrase is good.
+3. Click **Deploy** and wait for it to finish.
+4. Open the site, type your access code, and press **Start playing**.
+
+You need no model key and no database. Vercel provides both the model and the storage.
+
+If the chat says the storyteller could not answer, read the reason it gives. A new Vercel team may have to add a payment method before its free model credit works. You can do that on the **AI Gateway** page in Vercel.
+
+## Who can play
+
+Only people with the access code. Without a code, the chat stays closed.
+
+To let a friend play, send them the link and the code. Each browser gets its own game.
+
+To shut everyone out, change `ACCESS_CODE` in your Vercel project under **Settings**, then **Environment Variables**. Then redeploy.
+
+## Point it at your own world
+
+1. In your Vercel project, open **Settings**, then **Environment Variables**.
+2. Add `WORLD_URL` with your world's address. It ends in `/mcp`.
+3. Redeploy.
+
+Your world must be on the public internet and let guests start a private game.
+
+To give the storyteller a different manner, edit `agent/instructions.md`.
+
+## What it costs and who pays
+
+You pay, not your players. Vercel bills your account for the model and for hosting.
+
+- **The model.** One game of the cave costs about 5 cents. Vercel gives each team $5 of model credit a month until it buys credits.
+- **Hosting.** Vercel's free plan includes an allowance for hosting and saved chats.
+
+There are two limits:
+
+- **One conversation** stops after $1 of model use. The player sees "This chat has reached its spending limit" and can start a new chat, which begins a new game. Change the amount in `agent/agent.ts`.
+- **Everything together** has no limit until you set one, except your credit. Open **AI Gateway**, then **Budgets**, then **Projects** in Vercel. Pick this project, enter an amount and choose **daily**. When it is spent, players see that the budget has been exceeded. Their games are kept, and they can go on when the budget resets.
+
+You can choose another model in `agent/agent.ts`. The one here works with Vercel's free credit. Many others need credits you have bought.
+
+## Add iMessage
+
+This uses [Linq](https://linqapp.com), which gives your app a phone number for iMessage and SMS. Linq has its own prices.
+
+First get the code onto your computer. You need Node.js 26.
+
+```sh
+git clone <the address of your new repository>
+cd world-host
+npm install
+npx eve link
+```
+
+Pick the project you deployed. Then:
+
+```sh
+npm install @linqapp/sdk
+npx eve add channel/linq
+```
+
+Choose **Vercel Connect**. It creates a Linq account and number for you, or connects one you have. It also writes `agent/channels/linq.ts`.
+
+Anyone who has the number can play, and you pay. The access code does not protect it. So list who may play. Keep their phone numbers out of the code: in your Vercel project, open **Settings**, then **Environment Variables**, and add `PLAYERS` with the numbers, separated by commas, such as `+15551234567,+15557654321`.
+
+Then change `agent/channels/linq.ts` to this. Keep the name that was written inside `connectLinqCredentials`:
+
+```ts
+import { connectLinqCredentials } from "@vercel/connect/eve";
+import { defaultLinqAuth, linqChannel } from "eve/channels/linq";
+
+const players = (process.env.PLAYERS ?? "").split(",").map((number) => number.trim());
+
+export default linqChannel({
+  credentials: connectLinqCredentials("linq/my-world"),
+  turnPolicy: "queue",
+  onMessage: (_ctx, message) =>
+    players.includes(message.author.userName) ? { auth: defaultLinqAuth(message) } : null,
+});
+```
+
+With no `PLAYERS`, nobody can play by text.
+
+Deploy it:
+
+```sh
+npx eve deploy
+```
+
+Text your number to play.
+
+**Without Vercel Connect:** choose **Use portable credentials** instead. In the file above, replace the `credentials` line with this:
+
+```ts
+  credentials: { apiKey: process.env.LINQ_API_KEY!, signingSecret: process.env.LINQ_WEBHOOK_SECRET! },
+```
+
+Deploy. In Linq, create a webhook for `https://<your site>/eve/v1/linq` with the events `message.received`, `reaction.added` and `reaction.removed`. Set `LINQ_API_KEY` and `LINQ_WEBHOOK_SECRET` in your Vercel project, and deploy again.
+
+## Add Slack
+
+Get the code onto your computer as above, then:
+
+```sh
+npx eve add channel/slack
+```
+
+Choose **Vercel Connect**. It creates a Slack app and asks you to install it in your workspace. It also writes `agent/channels/slack.ts`. Add one line to that file, after `credentials`:
+
+```ts
+  turnPolicy: "queue",
+```
+
+Then run `npx eve deploy`.
+
+Mention the app in a channel to start a game. Each thread is one game, and everyone in the thread shares it. Mention the app each time you want it to act. You can also send it a direct message.
+
+Anyone in your Slack workspace can play, and so can outside people in shared channels. You pay.
+
+**Without Vercel Connect:** choose **Use portable credentials** and make the Slack app yourself. The [eve Slack page](https://eve.dev/docs/channels/slack) lists the permissions and events. Use `https://<your site>/eve/v1/slack` as the request address. Set `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET` in your Vercel project, then deploy.
+
+## Run it on your computer
+
+```sh
+npm install
+npx eve link
+npm run dev
+```
+
+Open the address it prints. No access code is needed there. Set `WORLD_URL` in `.env.local` to play a world on your own machine.
+
+`npm run eval` plays the whole cave with a real model, and costs about 5 cents.
+
+## How it is made
+
+The app uses [eve](https://eve.dev/docs), Vercel's framework for chat agents, and the [`@clockgrove/world-host`](https://www.npmjs.com/package/@clockgrove/world-host) package, which plays the world.
+
+[MIT](LICENSE) licensed.
