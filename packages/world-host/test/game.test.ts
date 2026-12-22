@@ -86,7 +86,8 @@ test("things of one name are told apart, and only what the world accepts is offe
   const thread = slot();
   const seen = await startGame(url, thread, 0);
   assert.deepEqual(seen.here, ["box 1: Red tape.", "box 2: Blue tape.", "rock: Grey."]);
-  assert.deepEqual(seen.canDo, ["wait", "listen", "take box 1", "take box 2", "talk to Ann"]);
+  assert.deepEqual(seen.canDo, ["take box 1", "take box 2", "talk to Ann"]);
+  assert.deepEqual(seen.alwaysThere, ["wait", "listen"]);
 });
 
 test("a shut way and a fixed thing can be tried, and anything unknown never reaches the world", async () => {
@@ -96,6 +97,9 @@ test("a shut way and a fixed thing can be tried, and anything unknown never reac
   await act(url, thread, [{ do: "Go the gate" }]);
   await act(url, thread, [{ do: "take rock" }]);
   await act(url, thread, [{ do: "talk to Ann", about: "the gate" }]);
+  const heard = await act(url, thread, [{ do: "listen" }]);
+  assert.deepEqual(heard.steps, [{ did: "listen", cameToNothing: true }]);
+  calls = calls.filter((call) => (call.arguments.action as Json | undefined)?.kind !== "listen");
   await act(url, thread, [{ do: "try: take the rock" }, { do: "try: sing to the rock" }]);
   assert.deepEqual(acted().splice(3), [{ kind: "pickup", objectId: "yard.rock" }, { kind: "attempt", text: "sing to the rock" }], "a real action tried in words is still that action");
   const vague = await act(url, thread, [{ do: "take box" }, { do: "wait" }]);

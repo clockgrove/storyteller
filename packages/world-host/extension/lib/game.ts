@@ -150,9 +150,9 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   const seen = await look(url, slot, game, false, signal);
   const after = slot.get().scene;
   const now = after ? {} : { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
-  const { score, rank, ...told } = showAnswer(answer);
+  const { score, rank, ...told } = showAnswer(answer, action);
   const news = Array.isArray(told.told) ? (told.told as string[]) : [];
-  const refused = Boolean(told.refused || told.noRule);
+  const refused = Boolean(told.refused) || isJson(answer.refusal);
   const moved = action.kind === "move" && !refused;
   const fresh = moved && news.some((line) => !slot.get().known.told.includes(line));
   if (after) slot.update((thread) => ({ ...thread, known: learn(thread.known, answer, action, before, after, news) }));

@@ -136,6 +136,9 @@ export function wayTo(scene: Scene, { ways }: Known, wanted: string): string[] |
   return null;
 }
 
+/** Open to the player nearly everywhere, so worth doing when asked and seldom worth suggesting. */
+const ALWAYS = new Set(["listen", "touch", "wait"]);
+
 const drop = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([, item]) =>
   item !== undefined && item !== null && item !== "" && !(Array.isArray(item) && item.length === 0)));
 
@@ -153,7 +156,8 @@ export function showScene(scene: Scene, known: Known, full: boolean): Json {
     here: scene.things.filter((item) => !item.carried).map(thing),
     people: scene.people.map(({ name }) => name),
     carrying: scene.things.filter((item) => item.carried).map(thing),
-    canDo: Object.keys(scene.actions),
+    canDo: Object.keys(scene.actions).filter((label) => !ALWAYS.has(label)),
+    alwaysThere: Object.keys(scene.actions).filter((label) => ALWAYS.has(label)),
   });
 }
 
@@ -163,17 +167,23 @@ const NO_RULE = new Set(["referee-off", "referee-unavailable", "referee-budget",
 const burning = (answer: Json) => list(answer.inventory).some((item) => item.lit === true);
 
 /** What an answer says happened, without the place. */
-export function showAnswer(answer: Json): Json {
+export function showAnswer(answer: Json, action: Json): Json {
   const refusal = isJson(answer.refusal) ? answer.refusal : null;
   const noRule = refusal !== null && NO_RULE.has(text(refusal.code));
   const look = isJson(answer.look) ? answer.look : {};
+  const said = list(answer.speech).map((line) => ({ who: isJson(line.speaker) ? text(line.speaker.name) : "", words: text(line.text) }));
+  // Some worlds repeat the new place's description among the sounds.
+  const told = [...texts(answer.sounds).filter((sound) => sound !== look.description), ...list(answer.changes).map((change) => text(change.text)),
+    // What people did where the player could see it. When they spoke, their words say it better.
+    ...(said.length ? [] : texts(answer.explanations))];
+  // Listening or feeling around and finding nothing is an answer too, and the world gives it no words.
+  const quiet = !refusal && (action.kind === "listen" || action.kind === "touch") && told.length === 0 && list(answer.found).length === 0;
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
   return drop({
     refused: refusal && !noRule ? text(refusal.reason) : undefined,
-    noRule: noRule ? "The world has no rule for this, so nothing happened. Say so in your own words. If they only wanted a closer look, the description you have is all there is." : undefined,
-    said: list(answer.speech).map((line) => ({ who: isJson(line.speaker) ? text(line.speaker.name) : "", words: text(line.text) })),
-    // Some worlds repeat the new place's description here.
-    told: [...texts(answer.sounds).filter((said) => said !== look.description), ...list(answer.changes).map((change) => text(change.text))],
+    cameToNothing: noRule || quiet ? true : undefined,
+    said,
+    told,
     found: list(answer.found).map(({ name }) => text(name)),
     ruling: isJson(answer.ruling) ? text(answer.ruling.reason) : undefined,
     message: text(answer.message),
