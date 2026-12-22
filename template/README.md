@@ -15,7 +15,7 @@ It starts with a small cave. You write "grab the lantern and go outside", and th
 
 You need no model key and no database. Vercel provides both the model and the storage.
 
-If the chat says the storyteller could not answer, read the reason it gives. A new Vercel team may have to add a payment method before its free model credit works. You can do that on the **AI Gateway** page in Vercel.
+If the chat says the storyteller can't answer right now, the model refused. Players never see why. Look at the **AI Gateway** page in Vercel: a new team may have to add a payment method before its free model credit works, or your credit may be used up. The project's **Logs** page has the exact reason.
 
 ## Who can play
 
@@ -44,8 +44,8 @@ You pay, not your players. Vercel bills your account for the model and for hosti
 
 There are two limits:
 
-- **One conversation** stops after $1 of model use. The player sees "This chat has reached its spending limit" and can start a new chat, which begins a new game. Change the amount in `agent/agent.ts`.
-- **Everything together** has no limit until you set one, except your credit. Open **AI Gateway**, then **Budgets**, then **Projects** in Vercel. Pick this project, enter an amount and choose **daily**. When it is spent, players see that the budget has been exceeded. Their games are kept, and they can go on when the budget resets.
+- **One conversation** stops after $1 of model use. The player sees "This chat has reached its limit" and can start a new chat, which begins a new game. Change the amount in `agent/agent.ts`.
+- **Everything together** has no limit until you set one, except your credit. Open **AI Gateway**, then **Budgets**, then **Projects** in Vercel. Pick this project, enter an amount and choose **daily**. When it is spent, players see that the storyteller can't answer right now. Their games are kept, and they can go on when the budget resets.
 
 You can choose another model in `agent/agent.ts`. The one here works with Vercel's free credit. Many others need credits you have bought.
 
@@ -80,12 +80,15 @@ import { connectLinqCredentials } from "@vercel/connect/eve";
 import { defaultLinqAuth, linqChannel } from "eve/channels/linq";
 
 import { screen } from "../../lib/screen.ts";
+import { troubleEvents } from "../../lib/trouble.ts";
 
 const players = (process.env.PLAYERS ?? "").split(",").map((number) => number.trim());
 
 export default linqChannel({
   credentials: connectLinqCredentials("linq/my-world"),
   turnPolicy: "queue",
+  // When the model can't be reached, players get one plain text and never the cause.
+  events: troubleEvents,
   // Linq's adapter drops blank lines when it converts markdown. Replies are plain text, so send them as they are.
   adapter(linq) {
     const post = linq.postMessage.bind(linq);
