@@ -79,6 +79,8 @@ Then change `agent/channels/linq.ts` to this. Keep the name that was written ins
 import { connectLinqCredentials } from "@vercel/connect/eve";
 import { defaultLinqAuth, linqChannel } from "eve/channels/linq";
 
+import { screen } from "../../lib/screen.ts";
+
 const players = (process.env.PLAYERS ?? "").split(",").map((number) => number.trim());
 
 export default linqChannel({
@@ -91,8 +93,14 @@ export default linqChannel({
       post(thread, typeof message === "object" && "markdown" in message ? message.markdown : message);
     return linq;
   },
-  onMessage: (_ctx, message) =>
-    players.includes(message.author.userName) ? { auth: defaultLinqAuth(message) } : null,
+  async onMessage(ctx, message) {
+    if (!players.includes(message.author.userName)) return null;
+    // Files and card numbers stop here, before the storyteller or the saved chat sees them.
+    const stopped = screen(message.text, message.attachments.length);
+    if (!stopped) return { auth: defaultLinqAuth(message) };
+    await ctx.thread.post(stopped);
+    return null;
+  },
 });
 ```
 
