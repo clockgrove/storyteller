@@ -6,7 +6,7 @@ import { call } from "../lib/thread.ts";
 import { listTools } from "../lib/world.ts";
 
 const recap = defineTool({
-  description: "Where the player is, what they carry, their score, and what has happened so far.",
+  description: "The whole game so far: what the player did, what people told them, what they carry and their score. Use it when you are asked about something you can no longer see here.",
   inputSchema: z.object({}),
   label: false,
   execute: (_input, ctx) => call("recap", {}, ctx),

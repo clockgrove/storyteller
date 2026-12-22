@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 
-import { newThread, play, startGame, type Slot, type Thread } from "../extension/lib/game.ts";
+import { act, ask, newThread, startGame, type Slot, type Thread } from "../extension/lib/game.ts";
 import { readAnswer, type Json } from "../extension/lib/world.ts";
 
 const TOKEN = "eyJ.secret-token.sig";
@@ -16,10 +16,21 @@ let calls: { name: string; arguments: Json }[];
 /** What the fake world does with the next calls. */
 let respond: (name: string) => Json | "drop";
 
-const answer = { gameId: GAME, guestId: GUEST, turn: 1, people: [{ id: GUEST, name: "you" }] };
+const box = (n: number, tape: string) => ({ id: `yard.box${n}`, name: "box", description: tape, carried: false });
+const place = {
+  place: { id: "place-0", name: "Yard", description: "A yard." },
+  exits: [{ id: "north", name: "north" }],
+  things: [box(1, "Red tape."), box(2, "Blue tape."), { id: "yard.rock", name: "rock", description: "Grey.", carried: false }],
+  people: [{ id: GUEST, name: "you" }, { id: "yard.ann", name: "Ann" }],
+  actions: [{ kind: "wait" }, { kind: "listen" }, { kind: "pickup", objectId: "yard.box1" }, { kind: "pickup", objectId: "yard.box2" },
+    { kind: "talk", characterId: "yard.ann" }, { kind: "status", characterId: GUEST }],
+};
+const answer = { gameId: GAME, guestId: GUEST, turn: 1, outcome: "playing", people: [{ id: GUEST, name: "you" }],
+  look: { ok: true, exits: [{ name: "north" }, { name: "gate" }] } };
 const structured = (value: Json): Json => ({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });
 const world = (name: string): Json =>
-  name === "start_game" ? structured({ gameId: GAME, token: TOKEN, narrator: null, answer }) : structured({ answer });
+  name === "start_game" ? structured({ gameId: GAME, token: TOKEN, narrator: null, answer })
+    : name === "look" ? structured({ answer, ...place }) : structured({ answer });
 
 function slot(): Slot & { thread: Thread } {
   return {
@@ -49,17 +60,31 @@ beforeEach(() => {
   respond = world;
 });
 
-test("the token, game id and guest id never leave a tool, and still reach the world", async () => {
+test("the token and every id stay out of what the model sees, and still reach the world", async () => {
   const thread = slot();
   // Secrets hidden inside text that isn't the answer's own JSON must go too.
-  respond = (name) => name === "start_game" ? world(name) : { content: [{ type: "text", text: `not json ${TOKEN} ${GAME} ${GUEST}` }] };
-  const seen = [
-    await startGame(url, thread, 0),
-    await play(url, thread, "look", {}),
-    await play(url, thread, "act", { action: { kind: "status", characterId: "you" } }),
-  ];
-  for (const secret of [TOKEN, GAME, GUEST]) assert.ok(!JSON.stringify(seen).includes(secret));
-  assert.deepEqual(calls[2]?.arguments, { action: { kind: "status", characterId: GUEST }, gameId: GAME, token: TOKEN });
+  respond = (name) => name === "act" ? { content: [{ type: "text", text: `yard.box1 is not listed ${TOKEN} ${GAME} ${GUEST}` }] } : world(name);
+  const seen = [await startGame(url, thread, 0), await ask(url, thread, "look", {}), await act(url, thread, { do: "take box 1" })];
+  for (const secret of [TOKEN, GAME, GUEST, "yard.box"]) assert.ok(!JSON.stringify(seen).includes(secret), secret);
+  assert.deepEqual(calls.find((call) => call.name === "act")?.arguments, { action: { kind: "pickup", objectId: "yard.box1" }, gameId: GAME, token: TOKEN });
+});
+
+test("things of one name are told apart, and only what the world accepts is offered", async () => {
+  const thread = slot();
+  const seen = await startGame(url, thread, 0);
+  assert.deepEqual(seen.here, ["box 1: Red tape.", "box 2: Blue tape.", "rock: Grey."]);
+  assert.deepEqual(seen.canDo, ["wait", "listen", "take box 1", "take box 2", "talk to Ann"]);
+});
+
+test("a shut way and a fixed thing can be tried, and anything unknown never reaches the world", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const acted = () => calls.filter((call) => call.name === "act").map((call) => call.arguments.action);
+  await act(url, thread, { do: "Go the gate" });
+  await act(url, thread, { do: "take rock" });
+  await act(url, thread, { do: "talk to Ann", about: "the gate" });
+  assert.equal((await act(url, thread, { do: "take box" })).error, "not-understood");
+  assert.deepEqual(acted(), [{ kind: "move", exit: "gate" }, { kind: "pickup", objectId: "yard.rock" }, { kind: "talk", characterId: "yard.ann", topic: "the gate" }]);
 });
 
 test("words after the answer's JSON are kept beside it", () => {
@@ -85,7 +110,7 @@ test("a finished game can be replaced without asking", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
   respond = (name) => name === "act" ? structured({ turn: 13, outcome: "won" }) : world(name);
-  await play(url, thread, "act", { action: { kind: "listen" } });
+  await act(url, thread, { do: "listen" });
   assert.equal((await startGame(url, thread, 5)).error, undefined);
   assert.equal((await startGame(url, thread, 9)).error, "confirm-first", "the new game is protected again");
 });
@@ -94,7 +119,7 @@ test("a world that can't be reached is reported, and the current game is kept", 
   const thread = slot();
   await startGame(url, thread, 0);
   respond = () => "drop";
-  assert.equal((await play(url, thread, "look", {})).error, "world-unreachable");
+  assert.equal((await ask(url, thread, "look", {})).error, "world-unreachable");
   await startGame(url, thread, 1);
   assert.equal((await startGame(url, thread, 2)).error, "world-unreachable");
   assert.equal(thread.thread.game?.token, TOKEN);
@@ -104,20 +129,20 @@ test("after a lost result the host must look before it acts again", async () => 
   const thread = slot();
   await startGame(url, thread, 0);
   respond = () => "drop";
-  assert.equal((await play(url, thread, "act", { action: { kind: "wait" } })).error, "result-lost");
+  assert.equal((await act(url, thread, { do: "wait" })).error, "result-lost");
   respond = world;
   const before = calls.length;
-  assert.equal((await play(url, thread, "act", { action: { kind: "wait" } })).error, "look-first");
+  assert.equal((await act(url, thread, { do: "wait" })).error, "look-first");
   assert.equal(calls.length, before, "the world was not asked");
-  await play(url, thread, "look", {});
-  assert.equal((await play(url, thread, "act", { action: { kind: "wait" } })).error, undefined);
+  await ask(url, thread, "look", {});
+  assert.equal((await act(url, thread, { do: "wait" })).error, undefined);
 });
 
 test("a game the world has forgotten can be replaced without asking", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
   respond = () => ({ isError: true, content: [{ type: "text", text: '{"ok":false,"status":401,"error":"invalid-token"}' }] });
-  assert.equal((await play(url, thread, "look", {})).error, "game-gone");
+  assert.equal((await ask(url, thread, "look", {})).error, "game-gone");
   respond = world;
   assert.equal((await startGame(url, thread, 9)).error, undefined);
 });

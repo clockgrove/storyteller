@@ -1,5 +1,6 @@
 /** One thread's game: starts it, plays it, and keeps its secrets out of everything returned. */
 
+import { actionFor, learn, newKnown, readScene, showAnswer, showRecap, showScene, wentOut, type Known, type Scene } from "./view.ts";
 import { callTool, isJson, type Json } from "./world.ts";
 
 export interface Game {
@@ -18,9 +19,16 @@ export interface Thread {
   resultLost: boolean;
   /** Nothing is left to lose: the game was won or ended, or the world no longer knows it. */
   over: boolean;
+  /** Where the player is, from the world's last look, or null when that is out of date. */
+  scene: Scene | null;
+  known: Known;
+  /** The last score the model was told. */
+  score: string | null;
 }
 
-export const newThread = (): Thread => ({ game: null, askedInTurn: null, resultLost: false, over: false });
+export const newThread = (): Thread => ({
+  game: null, askedInTurn: null, resultLost: false, over: false, scene: null, known: newKnown(), score: null,
+});
 
 /** The part of an eve state handle this file needs. */
 export interface Slot {
@@ -47,47 +55,113 @@ export async function startGame(url: string, slot: Slot, turn: number): Promise<
   const reply = await callTool(url, "start_game", {});
   if (!reply.reached) return UNREACHABLE;
   const { gameId, token, narrator = null, answer } = reply.value;
-  if (typeof gameId !== "string" || typeof token !== "string") return hide(reply.value, null);
+  if (typeof gameId !== "string" || typeof token !== "string") return refuse("world-refused", "The world would not start a game.");
   const guestId = isJson(answer) && typeof answer.guestId === "string" ? answer.guestId : null;
   const started: Game = { gameId, token, guestId, narrator };
   slot.update(() => ({ ...newThread(), game: started }));
-  return hide(reply.value, started);
+  // Everything a first reply needs, so the model has nothing left to ask for.
+  const recap = await callTool(url, "recap", { gameId, token });
+  const goals = recap.reached && Array.isArray(recap.value.goals) ? recap.value.goals : [];
+  return hide({ opening: reply.value.opening, goals, ...(await look(url, slot, started, true)) }, started, slot.get().known);
 }
 
-export async function play(url: string, slot: Slot, tool: string, args: Json, signal?: AbortSignal): Promise<Json> {
+/** Asks the world where the player is, remembers it, and says it in names. */
+async function look(url: string, slot: Slot, game: Game, full: boolean, signal?: AbortSignal): Promise<Json> {
+  const reply = await callTool(url, "look", { gameId: game.gameId, token: game.token }, signal);
+  if (!reply.reached) return UNREACHABLE;
+  if (reply.value.ok === false || reply.value.error) return lost(slot, reply.value);
+  const { scene, known } = readScene(reply.value, slot.get().known, game.guestId);
+  const view = showScene(scene, known, full);
+  slot.update((thread) => ({
+    ...thread, scene, resultLost: false,
+    known: known.described.includes(scene.place) ? known : { ...known, described: [...known.described, scene.place] },
+  }));
+  return view;
+}
+
+/** An answer that is an error: usually the world has forgotten the game. */
+function lost(slot: Slot, value: Json): Json {
+  if (value.error !== "invalid-token" && value.error !== "unknown-game") return value;
+  slot.update((thread) => ({ ...thread, over: true }));
+  return refuse("game-gone", "The world no longer has this game. Tell the player, and offer to start a new one.");
+}
+
+/** What the model wants done, in the words `canDo` uses, or the player's own words to try. */
+export interface Wish {
+  do: string;
+  /** What to talk about. */
+  about?: string | undefined;
+}
+
+export async function act(url: string, slot: Slot, wish: Wish, signal?: AbortSignal): Promise<Json> {
   const { game, resultLost } = slot.get();
-  if (!game) return refuse("no-game", "No game has started in this conversation. Start one.");
-  const acting = tool === "act";
-  if (acting && resultLost) {
+  if (!game) return NO_GAME;
+  if (resultLost) {
     return refuse("look-first", "The result of the last action was lost, so it may have happened. Look before acting again.");
   }
-  // When a world's `act` accepts an action key, add it here (clockgrove/clockgrove#1876).
-  const sent = { ...(showYou(args, game.guestId) as Json), gameId: game.gameId, token: game.token };
-  const reply = await callTool(url, tool, sent, signal);
+  if (!slot.get().scene) {
+    const seen = await look(url, slot, game, false, signal);
+    if (!slot.get().scene) return hide(seen, game, slot.get().known);
+  }
+  const before = slot.get().scene!;
+  const action = actionFor(before, wish.do, wish.about?.trim());
+  if (!action) {
+    return hide({
+      ok: false, error: "not-understood",
+      reason: `Nothing was done. Send an entry of canDo word for word, "go" with one of the exits, "take" with a thing here, or "try:" with the player's own words.`,
+      ...showScene(before, slot.get().known, false),
+    }, game, slot.get().known);
+  }
+  const sent = { action, gameId: game.gameId, token: game.token };
+  const reply = await callTool(url, "act", sent, signal);
   if (!reply.reached) {
-    if (!acting) return UNREACHABLE;
-    slot.update((thread) => ({ ...thread, resultLost: true }));
+    slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
     return refuse("result-lost", "The world did not answer, so the action may or may not have happened. Look before acting again.");
   }
   const { value } = reply;
-  if (value.error === "invalid-token" || value.error === "unknown-game") {
-    slot.update((thread) => ({ ...thread, over: true }));
-    return refuse("game-gone", "The world no longer has this game. Tell the player, and offer to start a new one.");
-  }
-  if (tool === "look" && value.ok !== false) slot.update((thread) => ({ ...thread, resultLost: false }));
-  if (acting) slot.update((thread) => ({ ...thread, askedInTurn: null }));
-  if (typeof value.outcome === "string" && value.outcome !== "playing") slot.update((thread) => ({ ...thread, over: true }));
-  return hide(value, game);
+  if (value.ok === false || value.error) return hide(lost(slot, value), game, slot.get().known);
+  const answer = isJson(value.answer) ? value.answer : value;
+  const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
+  slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over }));
+  const happened = showAnswer(answer);
+  slot.update((thread) => ({ ...thread, scene: null }));
+  let now = await look(url, slot, game, false, signal);
+  const after = slot.get().scene;
+  if (!after) now = { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
+  if (after) slot.update((thread) => ({ ...thread, known: learn(thread.known, answer, action, before, after) }));
+  const outcomes = after ? wentOut(before, after, wish.do) : [];
+  if (outcomes.length) happened.told = [...((happened.told as string[] | undefined) ?? []), ...outcomes];
+  const { score, ...rest } = happened;
+  const scored = typeof score === "string" && score !== (slot.get().score ?? score.replace(/^\S+/, "0"));
+  if (typeof score === "string") slot.update((thread) => ({ ...thread, score }));
+  return hide({ did: happened.refused ? undefined : wish.do, ...rest, ...(scored || over ? { score } : {}), ...(over ? {} : now) }, game, slot.get().known);
+}
+
+const NO_GAME = refuse("no-game", "No game has started in this conversation. Start one.");
+
+/** The tools that read: look, recap, why and hint. */
+export async function ask(url: string, slot: Slot, tool: string, args: Json, signal?: AbortSignal): Promise<Json> {
+  const { game, known } = slot.get();
+  if (!game) return NO_GAME;
+  if (tool === "look") return hide(await look(url, slot, game, true, signal), game, slot.get().known);
+  const reply = await callTool(url, tool, { ...args, gameId: game.gameId, token: game.token }, signal);
+  if (!reply.reached) return UNREACHABLE;
+  if (reply.value.error) return hide(lost(slot, reply.value), game, slot.get().known);
+  return hide(tool === "recap" ? showRecap(reply.value, known) : reply.value, game, slot.get().known);
 }
 
 const HIDDEN_KEYS = new Set(["gameId", "token", "guestId", "narrator"]);
 
-/** A copy without the game's id or token, in which the player's own id reads "you". */
-export function hide(value: Json, game: Game | null): Json {
+/** A copy without the game's id or token, in which every other id reads as the name it stands for. */
+export function hide(value: Json, game: Game, { names }: Known): Json {
+  const whole = (id: string) => new RegExp(`(?<![\\w.-])${id.replace(/[^\w]/g, "\\$&")}(?![\\w-])`, "g");
+  const swaps = Object.entries(names).map(([id, name]) => [whole(id), name] as const);
   const clean = (item: unknown): unknown => {
-    if (typeof item === "string" && game) {
-      const text = item.replaceAll(game.token, "[hidden]").replaceAll(game.gameId, "[hidden]");
-      return game.guestId ? text.replaceAll(game.guestId, "you") : text;
+    if (typeof item === "string") {
+      let text = item.replaceAll(game.token, "[hidden]").replaceAll(game.gameId, "[hidden]");
+      if (game.guestId) text = text.replaceAll(game.guestId, "you");
+      for (const [id, name] of swaps) text = text.replace(id, () => name);
+      return text;
     }
     if (Array.isArray(item)) return item.map(clean);
     if (!isJson(item)) return item;
@@ -96,17 +170,6 @@ export function hide(value: Json, game: Game | null): Json {
     );
   };
   return clean(value) as Json;
-}
-
-/** Turns "you" back into the player's own id where the model names a character. */
-function showYou(value: unknown, guestId: string | null): unknown {
-  if (!isJson(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, inner]) => [
-      key,
-      key === "characterId" && inner === "you" && guestId ? guestId : showYou(inner, guestId),
-    ]),
-  );
 }
 
 /** The world's directions for its default narrator voice, if it has one. */

@@ -1,7 +1,7 @@
 import { defineState } from "eve/context";
 
 import extension from "../extension.js";
-import { newThread, play, startGame } from "./game.ts";
+import { act as actIn, ask, newThread, startGame, type Wish } from "./game.ts";
 import type { Json } from "./world.ts";
 
 export const thread = defineState("thread", newThread);
@@ -27,5 +27,8 @@ async function inOrder<T>(sessionId: string, run: () => Promise<T>): Promise<T> 
 export const start = (ctx: ToolContext) =>
   inOrder(ctx.session.id, () => startGame(extension.config.url, thread, ctx.session.turn.sequence));
 
+export const act = (wish: Wish, ctx: ToolContext) =>
+  inOrder(ctx.session.id, () => actIn(extension.config.url, thread, wish, ctx.abortSignal));
+
 export const call = (tool: string, args: Json, ctx: ToolContext) =>
-  inOrder(ctx.session.id, () => play(extension.config.url, thread, tool, args, ctx.abortSignal));
+  inOrder(ctx.session.id, () => ask(extension.config.url, thread, tool, args, ctx.abortSignal));
