@@ -125,6 +125,23 @@ test("several things are done in order, back over known ways, and stop at a refu
   assert.deepEqual(back.notDone, ["go north"]);
 });
 
+test("walking to and fro costs the same each time, and far less than the world's own answers", async () => {
+  const thread = slot();
+  const long = "Salt on the rail, and gulls. ".repeat(12);
+  let at = "Yard", raw = 0;
+  respond = (name) => {
+    if (name === "act") at = at === "Yard" ? "Hall" : "Yard";
+    const now = { ...place, place: { id: at, name: at, description: `${at}. ${long}` }, answer: { ...answer, look: { ok: true, name: at, description: `${at}. ${long}`, exits: [{ name: "north" }] } }, actions: [{ kind: "move", exit: "north" }] };
+    raw += JSON.stringify(now).length;
+    return structured(name === "start_game" ? { ...now, gameId: GAME, token: TOKEN } : now);
+  };
+  await startGame(url, thread, 0);
+  const sizes: number[] = [];
+  for (let i = 0; i < 40; i++) sizes.push(JSON.stringify(await act(url, thread, [{ do: "go north" }])).length);
+  assert.ok(sizes.at(-1)! <= sizes[3]!, `${sizes[3]} then ${sizes.at(-1)}`);
+  assert.ok(sizes.reduce((sum, size) => sum + size, 0) < raw / 4);
+});
+
 test("a light is called lit only when it burns, even where the world always offers both", async () => {
   const thread = slot();
   let actions = [{ kind: "light", target: "yard.lamp" }, { kind: "extinguish", target: "yard.lamp" }];
