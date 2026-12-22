@@ -84,6 +84,13 @@ const players = (process.env.PLAYERS ?? "").split(",").map((number) => number.tr
 export default linqChannel({
   credentials: connectLinqCredentials("linq/my-world"),
   turnPolicy: "queue",
+  // Linq's adapter drops blank lines when it converts markdown. Replies are plain text, so send them as they are.
+  adapter(linq) {
+    const post = linq.postMessage.bind(linq);
+    linq.postMessage = (thread, message) =>
+      post(thread, typeof message === "object" && "markdown" in message ? message.markdown : message);
+    return linq;
+  },
   onMessage: (_ctx, message) =>
     players.includes(message.author.userName) ? { auth: defaultLinqAuth(message) } : null,
 });
