@@ -144,17 +144,13 @@ test("walking to and fro costs the same each time, and far less than the world's
   assert.ok(sizes.reduce((sum, size) => sum + size, 0) < raw / 4);
 });
 
-test("a light is called lit only when it burns, even where the world always offers both", async () => {
+test("a burning light is called lit, and what is left of it is told", async () => {
   const thread = slot();
-  let actions = [{ kind: "light", target: "yard.lamp" }, { kind: "extinguish", target: "yard.lamp" }];
-  const lamp = { id: "yard.lamp", name: "lamp", description: "Tin.", carried: true };
-  respond = (name) => name === "look" ? structured({ answer, ...place, things: [lamp], actions }) : world(name);
-  assert.deepEqual((await startGame(url, thread, 0)).carrying, ["lamp: Tin."]);
-  const carrying = async (wish: string) => ((await act(url, thread, [{ do: wish }])).now as Json).carrying;
-  assert.deepEqual(await carrying("light lamp"), ["lamp (lit)"]);
-  actions = [];
-  const burnt = await act(url, thread, [{ do: "go north" }]);
-  assert.ok(JSON.stringify(burnt.steps).includes("The lamp has gone out."));
+  const lamp = { id: "yard.lamp", name: "lamp", description: "Tin.", carried: true, lit: true };
+  const burning = { ...answer, inventory: [lamp], lightLeft: { id: "yard.lamp", name: "lamp", left: 2, capacity: 4 } };
+  respond = (name) => name === "look" ? structured({ answer: burning, ...place, things: [lamp] }) : name === "act" ? structured(burning) : world(name);
+  assert.deepEqual((await startGame(url, thread, 0)).carrying, ["lamp (lit): Tin."]);
+  assert.equal(((await act(url, thread, [{ do: "wait" }])).steps as Json[])[0]?.lightLeft, "2 of 4");
 });
 
 test("words after the answer's JSON are kept beside it", () => {

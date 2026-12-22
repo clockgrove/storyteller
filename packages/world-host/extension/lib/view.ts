@@ -23,8 +23,6 @@ export interface Known {
   ways: Record<string, Record<string, string>>;
   /** The names given to ids, so that two things of one name stay apart. */
   names: Record<string, string>;
-  /** Whether each light burns, as far as the player's own actions tell. */
-  lit: Record<string, boolean>;
   /** What people said, oldest first. */
   heard: { who: string; words: string; place: string }[];
   /** News the world has given on a move, so that only fresh news interrupts a walk. */
@@ -33,7 +31,7 @@ export interface Known {
   described: string[];
 }
 
-export const newKnown = (): Known => ({ ways: {}, names: {}, lit: {}, heard: [], told: [], described: [] });
+export const newKnown = (): Known => ({ ways: {}, names: {}, heard: [], told: [], described: [] });
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isJson) : []);
@@ -69,11 +67,8 @@ function words(action: Json, name: (id: unknown) => string): string | null {
     case "talk": return `talk to ${name(action.characterId)}`;
     case "give": return `give ${name(action.objectId)} to ${name(action.characterId)}`;
     case "put": return `put ${name(action.objectId)} in ${name(action.containerId)}`;
-    case "use": {
-      // The engine calls refilling a light "open" with the light as both tool and target.
-      if (action.toolId === action.targetId) return `refill ${name(action.toolId)}`;
-      return `use ${name(action.toolId)} on ${name(action.targetId)}${action.use === "open" ? "" : ` to ${text(action.use)}`}`;
-    }
+    case "refill": return `refill ${name(action.target)} at ${text(action.from)}`;
+    case "use": return `use ${name(action.toolId)} on ${name(action.targetId)}${action.use === "open" ? "" : ` to ${text(action.use)}`}`;
   }
   const target = action.objectId ?? action.target ?? action.characterId;
   return target ? `${VERBS[kind] ?? kind} ${name(target)}` : (VERBS[kind] ?? kind);
@@ -90,13 +85,6 @@ export function readScene(look: Json, known: Known, self: string | null): { scen
   const here = text(place.name);
   const actions: Record<string, Json> = {};
   for (const action of list(look.actions)) { const label = words(action, name); if (label) actions[label] = action; }
-  // The world never says which light burns. Being able to put one out tells, but some worlds always offer both.
-  const lit = (id: string) => {
-    const [canLight, canPutOut] = [`light ${name(id)}` in actions, `put out ${name(id)}` in actions];
-    const burning = canPutOut && (!canLight || (known.lit[id] === true && answer.light !== "dark"));
-    delete actions[burning ? `light ${name(id)}` : `put out ${name(id)}`];
-    return burning;
-  };
   const seen = isJson(answer.look) ? list(answer.look.exits).map((exit) => text(exit.name)) : [];
   const exits = [...new Set([...list(look.exits).map((exit) => text(exit.name)), ...seen])].map((exit) => ({
     name: exit, to: known.ways[here]?.[exit] ?? null, open: `go ${exit}` in actions }));
@@ -105,7 +93,7 @@ export function readScene(look: Json, known: Known, self: string | null): { scen
     scene: {
       place: here, description: text(place.description), light: text(answer.light), exits, actions,
       things: things.map((thing) => ({ id: text(thing.id), name: name(thing.id), looks: text(thing.description), carried: thing.carried === true,
-        lit: lit(text(thing.id)) })),
+        lit: thing.lit === true })),
       people: people.map((person) => ({ id: text(person.id), name: name(person.id) })),
     },
   };
@@ -169,13 +157,10 @@ export function showScene(scene: Scene, known: Known, full: boolean): Json {
   });
 }
 
-/** Lights that burned before an action and don't after it, unless the player put them out. */
-export const wentOut = (before: Scene, after: Scene, label: string): string[] => before.things
-  .filter(({ id, name, lit }) => lit && !same(label, `put out ${name}`) && after.things.some((thing) => thing.id === id && !thing.lit))
-  .map(({ name }) => `The ${name} has gone out.`);
-
 // Refusals about how the engine is set up, not about the world. Its words for them mean nothing to a player.
 const NO_RULE = new Set(["referee-off", "referee-unavailable", "referee-budget", "no-effect"]);
+
+const burning = (answer: Json) => list(answer.inventory).some((item) => item.lit === true);
 
 /** What an answer says happened, without the place. */
 export function showAnswer(answer: Json): Json {
@@ -192,6 +177,7 @@ export function showAnswer(answer: Json): Json {
     found: list(answer.found).map(({ name }) => text(name)),
     ruling: isJson(answer.ruling) ? text(answer.ruling.reason) : undefined,
     message: text(answer.message),
+    lightLeft: isJson(answer.lightLeft) && burning(answer) ? `${answer.lightLeft.left} of ${answer.lightLeft.capacity}` : undefined,
     score: answer.maximumScore === undefined && !answer.score ? undefined : answer.maximumScore === undefined ? `${answer.score}` : `${answer.score} of ${answer.maximumScore}`,
     rank: answer.rank,
     gameOver: over ? text(answer.outcome) : undefined,
@@ -223,7 +209,7 @@ export function showRecap(recap: Json, known: Known): Json {
     carrying: list(recap.carried).map(({ id, name: called }) => known.names[text(id)] ?? text(called)),
     score: recap.maximumScore === undefined ? recap.score : `${recap.score} of ${recap.maximumScore}`,
     placesKnown: [...new Set(Object.entries(known.ways).flatMap(([from, ways]) => [from, ...Object.values(ways)]))],
-    goals: list(recap.goals).map((goal) => JSON.stringify(goal)),
+    goal: recap.goal,
     heard: known.heard.map(({ who, words: said, place }) => `${who}, at ${place}: "${said}"`),
     steps,
   });

@@ -1,6 +1,6 @@
 /** One thread's game: starts it, plays it, and keeps its secrets out of everything returned. */
 
-import { actionFor, learn, newKnown, readScene, showAnswer, showRecap, showScene, wayTo, wentOut, type Known, type Scene } from "./view.ts";
+import { actionFor, learn, newKnown, readScene, showAnswer, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
 import { callTool, isJson, type Json } from "./world.ts";
 
 export interface Game {
@@ -60,9 +60,7 @@ export async function startGame(url: string, slot: Slot, turn: number): Promise<
   const started: Game = { gameId, token, guestId, narrator };
   slot.update(() => ({ ...newThread(), game: started }));
   // Everything a first reply needs, so the model has nothing left to ask for.
-  const recap = await callTool(url, "recap", { gameId, token });
-  const goals = recap.reached && Array.isArray(recap.value.goals) ? recap.value.goals : [];
-  return hide({ opening: reply.value.opening, goals, ...(await look(url, slot, started, true)) }, started, slot.get().known);
+  return hide({ opening: reply.value.opening, goal: reply.value.goal, ...(await look(url, slot, started, true)) }, started, slot.get().known);
 }
 
 /** Asks the world where the player is, remembers it, and says it in names. */
@@ -95,7 +93,7 @@ export interface Wish {
 
 /**
  * Does the wishes in order. It stops where the player would want to think again: at a refusal, when
- * someone speaks, when a light dies, or when a move brings news. Then it says what was left undone.
+ * someone speaks, or when a move brings news. Then it says what was left undone.
  */
 export async function act(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal): Promise<Json> {
   const { game, resultLost } = slot.get();
@@ -149,9 +147,6 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   const answer = isJson(value.answer) ? value.answer : value;
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
   slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over, scene: null }));
-  if ((action.kind === "light" || action.kind === "extinguish") && !answer.refusal) {
-    slot.update((thread) => ({ ...thread, known: { ...thread.known, lit: { ...thread.known.lit, [String(action.target)]: action.kind === "light" } } }));
-  }
   const seen = await look(url, slot, game, false, signal);
   const after = slot.get().scene;
   const now = after ? {} : { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
@@ -160,16 +155,14 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   const refused = Boolean(told.refused || told.noRule);
   const moved = action.kind === "move" && !refused;
   const fresh = moved && news.some((line) => !slot.get().known.told.includes(line));
-  const dead = after ? wentOut(before, after, wish.do) : [];
   if (after) slot.update((thread) => ({ ...thread, known: learn(thread.known, answer, action, before, after, news) }));
   const scored = typeof score === "string" && score !== (slot.get().score ?? score.replace(/^\S+/, "0"));
   if (typeof score === "string") slot.update((thread) => ({ ...thread, score }));
   return {
     now,
-    stop: Boolean(told.refused || told.said || over || !after || dead.length || fresh),
+    stop: Boolean(told.refused || told.said || over || !after || fresh),
     told: {
       [refused ? "tried" : "did"]: wish.do, ...told,
-      ...(dead.length ? { told: [...news, ...dead] } : {}),
       ...(scored || over ? { score, rank } : {}),
       ...(moved && after ? { place: seen.place, description: seen.description, here: seen.here, people: seen.people } : {}),
     },
