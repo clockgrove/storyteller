@@ -1,6 +1,6 @@
 /** One thread's game: starts it, plays it, and keeps its secrets out of everything returned. */
 
-import { actionFor, learn, newKnown, readScene, showAnswer, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
+import { actionFor, learn, lookAt, newKnown, readScene, showAnswer, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
 import { callTool, isJson, type Json } from "./world.ts";
 
 export interface Game {
@@ -132,9 +132,10 @@ export async function act(url: string, slot: Slot, wishes: Wish[], signal?: Abor
 async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: AbortSignal): Promise<{ told: Json; now: Json; stop: boolean }> {
   const before = slot.get().scene!;
   const action = actionFor(before, wish.do, wish.about?.trim());
+  const seen = action ? null : lookAt(before, wish.do);
+  if (seen) return { told: { did: wish.do, ...seen }, now: {}, stop: false };
   if (!action) {
-    const note = `"${wish.do}" was not done, because it fits nothing at ${before.place}. The exits there are: ${before.exits.map(({ name }) => name).join(", ") || "none"}.`;
-    return { told: { note }, now: {}, stop: true };
+    return { told: { unmatched: wish.do, at: before.place }, now: {}, stop: true };
   }
   const reply = await callTool(url, "act", { action, gameId: game.gameId, token: game.token }, signal);
   if (!reply.reached) {
@@ -147,7 +148,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   const answer = isJson(value.answer) ? value.answer : value;
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
   slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over, scene: null }));
-  const seen = await look(url, slot, game, false, signal);
+  const arrived = await look(url, slot, game, false, signal);
   const after = slot.get().scene;
   const now = after ? {} : { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
   const { score, rank, ...told } = showAnswer(answer, action);
@@ -164,7 +165,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
     told: {
       [refused ? "tried" : "did"]: wish.do, ...told,
       ...(scored || over ? { score, rank } : {}),
-      ...(moved && after ? { place: seen.place, description: seen.description, here: seen.here, people: seen.people } : {}),
+      ...(moved && after ? { place: arrived.place, description: arrived.description, here: arrived.here, people: arrived.people } : {}),
     },
   };
 }

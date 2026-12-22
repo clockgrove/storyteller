@@ -77,7 +77,7 @@ test("the token and every id stay out of what the model sees, and still reach th
   const thread = slot();
   // Secrets hidden inside text that isn't the answer's own JSON must go too.
   respond = (name) => name === "act" ? { content: [{ type: "text", text: `yard.box1 is not listed ${TOKEN} ${GAME} ${GUEST}` }] } : world(name);
-  const seen = [await startGame(url, thread, 0), await ask(url, thread, "look", {}), await act(url, thread, [{ do: "take box 1" }])];
+  const seen = [await startGame(url, thread, 0), await ask(url, thread, "look", {}), await act(url, thread, [{ do: "take box (Red tape)" }])];
   for (const secret of [TOKEN, GAME, GUEST, "yard.box"]) assert.ok(!JSON.stringify(seen).includes(secret), secret);
   assert.deepEqual(calls.find((call) => call.name === "act")?.arguments, { action: { kind: "pickup", objectId: "yard.box1" }, gameId: GAME, token: TOKEN });
 });
@@ -85,8 +85,9 @@ test("the token and every id stay out of what the model sees, and still reach th
 test("things of one name are told apart, and only what the world accepts is offered", async () => {
   const thread = slot();
   const seen = await startGame(url, thread, 0);
-  assert.deepEqual(seen.here, ["box 1: Red tape.", "box 2: Blue tape.", "rock: Grey."]);
-  assert.deepEqual(seen.canDo, ["take box 1", "take box 2", "talk to Ann"]);
+  assert.deepEqual(seen.here, ["box (Red tape): Red tape.", "box (Blue tape): Blue tape.", "rock: Grey."]);
+  assert.deepEqual(seen.canDo, ["take box (Red tape)", "take box (Blue tape)", "talk to Ann"]);
+  assert.deepEqual([seen.exits, seen.carrying], [["north", "gate"], "nothing"]);
   assert.deepEqual(seen.alwaysThere, ["wait", "listen"]);
 });
 
@@ -98,8 +99,12 @@ test("a shut way and a fixed thing can be tried, and anything unknown never reac
   await act(url, thread, [{ do: "take rock" }]);
   await act(url, thread, [{ do: "talk to Ann", about: "the gate" }]);
   const heard = await act(url, thread, [{ do: "listen" }]);
-  assert.deepEqual(heard.steps, [{ did: "listen", cameToNothing: true }]);
+  assert.deepEqual(heard.steps, [{ did: "listen", nothingNew: true }]);
   calls = calls.filter((call) => (call.arguments.action as Json | undefined)?.kind !== "listen");
+  const before = calls.length;
+  const looked = await act(url, thread, [{ do: "examine the rock" }, { do: "talk to rock" }, { do: "examine the far wall" }, { do: "look around" }]);
+  assert.deepEqual((looked.steps as Json[]).map((step) => step.looks ?? step.description), ["Grey.", "Grey.", "A yard.", "A yard."]);
+  assert.equal(calls.length, before, "looking asks the world nothing");
   await act(url, thread, [{ do: "try: take the rock" }, { do: "try: sing to the rock" }]);
   assert.deepEqual(acted().splice(3), [{ kind: "pickup", objectId: "yard.rock" }, { kind: "attempt", text: "sing to the rock" }], "a real action tried in words is still that action");
   const vague = await act(url, thread, [{ do: "take box" }, { do: "wait" }]);

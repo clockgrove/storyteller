@@ -10,7 +10,7 @@ export interface Scene {
   place: string;
   description: string;
   light: string;
-  exits: { name: string; to: string | null; open: boolean }[];
+  exits: { name: string; to: string | null }[];
   things: { id: string; name: string; looks: string; carried: boolean; lit: boolean }[];
   people: { id: string; name: string }[];
   /** What the player can do now, by the words the model uses. */
@@ -40,17 +40,25 @@ const same = (a: string, b: string) => plain(a) === plain(b);
 /** Names are compared without case, spare spaces or a leading "the". */
 const plain = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/\bthe /g, "");
 
-/** Gives each thing one name of its own: a second "box" becomes "box 2", and the first "box 1". */
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+const parts = (looks: string) => [...sentences.segment(looks)].map(({ segment }) => segment.trim());
+
+/**
+ * Gives each thing one name of its own. Things of one name are told apart by what only their own
+ * description says, such as "box (Red tape)", and by a number when that says nothing.
+ */
 function nameAll(entries: Json[], names: Record<string, string>): Record<string, string> {
   const next = { ...names };
-  for (const { id, name } of entries) {
+  for (const { id, name, description } of entries) {
     if (typeof id !== "string" || typeof name !== "string") continue;
+    const alike = entries.filter((entry) => entry.id !== id && same(text(entry.name), name));
+    if (next[id] && plain(next[id]).startsWith(plain(name)) && !(alike.length > 0 && same(next[id], name))) continue;
     const taken = new Set(Object.entries(next).filter(([other]) => other !== id).map(([, used]) => plain(used)));
-    const alike = entries.filter((entry) => entry.id !== id && same(text(entry.name), name)).length > 0;
-    if (next[id] && plain(next[id]).startsWith(plain(name)) && !(alike && same(next[id], name))) continue;
-    if (!alike && !taken.has(plain(name))) next[id] = name;
-    // "key" met alone keeps its name, and a later one is "key 2". Two met together are "key 1" and "key 2".
-    else for (let n = taken.has(plain(name)) ? 2 : 1; ; n++) if (!taken.has(plain(`${name} ${n}`))) { next[id] = `${name} ${n}`; break; }
+    const own = parts(text(description)).filter((part) => !alike.some((entry) => parts(text(entry.description)).includes(part)));
+    const choices = [...(alike.length > 0 ? [] : [name]), ...(own[0] ? [`${name} (${own[0].replace(/[.!?]$/, "")})`] : [])];
+    let free = choices.find((choice) => !taken.has(plain(choice)));
+    for (let n = 1; !free; n++) if (!taken.has(plain(`${name} ${n}`))) free = `${name} ${n}`;
+    next[id] = free;
   }
   return next;
 }
@@ -87,7 +95,7 @@ export function readScene(look: Json, known: Known, self: string | null): { scen
   for (const action of list(look.actions)) { const label = words(action, name); if (label) actions[label] = action; }
   const seen = isJson(answer.look) ? list(answer.look.exits).map((exit) => text(exit.name)) : [];
   const exits = [...new Set([...list(look.exits).map((exit) => text(exit.name)), ...seen])].map((exit) => ({
-    name: exit, to: known.ways[here]?.[exit] ?? null, open: `go ${exit}` in actions }));
+    name: exit, to: known.ways[here]?.[exit] ?? null }));
   return {
     known: { ...known, names },
     scene: {
@@ -123,6 +131,18 @@ export function actionFor(scene: Scene, wanted: string, about?: string): Json | 
   return null;
 }
 
+/**
+ * Looking needs no turn and no call: the last look holds how everything is. Someone the world gives no
+ * conversation can still be met, since what they say then stands in how they are described.
+ */
+export function lookAt(scene: Scene, wanted: string): Json | null {
+  if (same(wanted, "look around")) return { place: scene.place, description: scene.description, here: scene.things.filter(({ carried }) => !carried).map(({ name }) => name), people: scene.people.map(({ name }) => name) };
+  const thing = scene.things.find(({ name }) => same(`examine ${name}`, wanted) || same(`talk to ${name}`, wanted));
+  // Scenery the player picks out, such as a door in the description, has no more to it than the place's own words.
+  if (!thing) return /^examine\s+\S/i.test(wanted.trim()) ? { nothingListed: "All there is to tell of it is in the description, if it is there.", description: scene.description } : null;
+  return { looks: thing.looks, ...(same(`talk to ${thing.name}`, wanted) ? { note: "This is all they have to say or show." } : {}) };
+}
+
 /** The exits to take to a place the player has been, or null when no way is known. */
 export function wayTo(scene: Scene, { ways }: Known, wanted: string): string[] | null {
   const is = (place: string) => ["go to", "go", "go back to"].some((verb) => same(`${verb} ${place}`, wanted));
@@ -146,16 +166,18 @@ const drop = (value: Json): Json => Object.fromEntries(Object.entries(value).fil
 export function showScene(scene: Scene, known: Known, full: boolean): Json {
   const isNew = full || !known.described.includes(scene.place);
   const thing = ({ name, looks, lit }: Scene["things"][number]) => `${name}${lit ? " (lit)" : ""}${isNew && looks ? `: ${looks}` : ""}`;
+  const way = ({ name, to }: Scene["exits"][number]) => (to ? `${name} (to ${to})` : name);
+  const carried = scene.things.filter((item) => item.carried);
   return drop({
     // The world names every unlit place "Darkness", which reads like somewhere to go.
     place: scene.light === "dark" ? "a place too dark to see" : scene.place,
     description: isNew && scene.light !== "dark" ? scene.description : undefined,
     beenHereBefore: isNew || scene.light === "dark" ? undefined : true,
     light: scene.light === "lantern" ? "dark, but a burning light shows it" : undefined,
-    exits: scene.exits.map(({ name, to }) => (to ? `${name} (to ${to})` : name)),
+    exits: scene.exits.map(way),
     here: scene.things.filter((item) => !item.carried).map(thing),
     people: scene.people.map(({ name }) => name),
-    carrying: scene.things.filter((item) => item.carried).map(thing),
+    carrying: carried.length > 0 ? carried.map(thing) : "nothing",
     canDo: Object.keys(scene.actions).filter((label) => !ALWAYS.has(label)),
     alwaysThere: Object.keys(scene.actions).filter((label) => ALWAYS.has(label)),
   });
@@ -181,7 +203,8 @@ export function showAnswer(answer: Json, action: Json): Json {
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
   return drop({
     refused: refusal && !noRule ? text(refusal.reason) : undefined,
-    cameToNothing: noRule || quiet ? true : undefined,
+    impossible: noRule ? "That can't be done." : undefined,
+    nothingNew: quiet ? true : undefined,
     said,
     told,
     found: list(answer.found).map(({ name }) => text(name)),
@@ -216,7 +239,7 @@ export function showRecap(recap: Json, known: Known): Json {
   });
   return drop({
     place: isJson(recap.place) ? recap.place.name : undefined,
-    carrying: list(recap.carried).map(({ id, name: called }) => known.names[text(id)] ?? text(called)),
+    carrying: list(recap.carried).length > 0 ? list(recap.carried).map(({ id, name: called }) => known.names[text(id)] ?? text(called)) : "nothing",
     score: recap.maximumScore === undefined ? recap.score : `${recap.score} of ${recap.maximumScore}`,
     placesKnown: [...new Set(Object.entries(known.ways).flatMap(([from, ways]) => [from, ...Object.values(ways)]))],
     goal: recap.goal,
