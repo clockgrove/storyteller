@@ -139,8 +139,8 @@ export function lookAt(scene: Scene, wanted: string): Json | null {
   if (same(wanted, "look around")) return { place: scene.place, description: scene.description, here: scene.things.filter(({ carried }) => !carried).map(({ name }) => name), people: scene.people.map(({ name }) => name) };
   const thing = scene.things.find(({ name }) => same(`examine ${name}`, wanted) || same(`talk to ${name}`, wanted));
   // Scenery the player picks out, such as a door in the description, has no more to it than the place's own words.
-  if (!thing) return /^examine\s+\S/i.test(wanted.trim()) ? { nothingListed: "All there is to tell of it is in the description, if it is there.", description: scene.description } : null;
-  return { looks: thing.looks, ...(same(`talk to ${thing.name}`, wanted) ? { note: "This is all they have to say or show." } : {}) };
+  if (!thing) return /^examine\s+\S/i.test(wanted.trim()) ? { note: "This is what can be seen. Whether there is more to find is not known.", description: scene.description } : null;
+  return { looks: thing.looks, ...(same(`talk to ${thing.name}`, wanted) ? { note: "They can't be asked. If their words here answer the player, say those again. Otherwise they didn't tell." } : {}) };
 }
 
 /** The exits to take to a place the player has been, or null when no way is known. */
@@ -196,14 +196,14 @@ export function showAnswer(answer: Json, action: Json): Json {
   const said = list(answer.speech).map((line) => ({ who: isJson(line.speaker) ? text(line.speaker.name) : "", words: text(line.text) }));
   // Some worlds repeat the new place's description among the sounds.
   const told = [...texts(answer.sounds).filter((sound) => sound !== look.description), ...list(answer.changes).map((change) => text(change.text)),
-    // What people did where the player could see it. When they spoke, their words say it better.
-    ...(said.length ? [] : texts(answer.explanations))];
+    // What people did where the player could see it, and why they would not say more.
+    ...texts(answer.explanations)];
   // Listening or feeling around and finding nothing is an answer too, and the world gives it no words.
   const quiet = !refusal && (action.kind === "listen" || action.kind === "touch") && told.length === 0 && list(answer.found).length === 0;
   const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
   return drop({
     refused: refusal && !noRule ? text(refusal.reason) : undefined,
-    impossible: noRule ? "That can't be done." : undefined,
+    impossible: noRule ? "This is more than this small world can do." : undefined,
     nothingNew: quiet ? true : undefined,
     said,
     told,

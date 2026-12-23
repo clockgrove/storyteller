@@ -4,7 +4,7 @@ import { z } from "zod";
 import { act } from "../lib/thread.ts";
 
 export default defineTool({
-  description: `Do what the player asked for, in their order. \`steps\` says what each thing brought and \`now\` is where the player ends up, so there is no need to look afterwards. It stops early when something needs the player's attention, and \`notDone\` is what is left. \`unmatched\` is a step whose words fit nothing there, so it never reached the world. If you only got a name or an exit wrong, or a \`try\` is \`impossible\` and \`canDo\` now holds what they meant, act again before you reply. If something new came up, tell the player first.`,
+  description: `Do what the player asked for, in their order. \`steps\` says what each thing brought and \`now\` is where the player ends up, so there is no need to look afterwards. It stops early when something needs the player's attention, and \`notDone\` is what is left. \`unmatched\` is a step whose words fit nothing there, so it never reached the world. If you only got a name or an exit wrong, or a \`try\` is \`impossible\` and \`canDo\` now holds what they meant, act again before you reply. If something new came up, tell the player first. \`notTried\` was never sent, so it had no result: do it now, or say you didn't.`,
   inputSchema: z.object({
     steps: z.array(z.object({
       do: z.string().describe(`One of:
@@ -17,7 +17,11 @@ export default defineTool({
 - "try:" and the player's own words, only for something the list above has no words for. Never for looking, searching or asking`),
       about: z.string().optional().describe('With "talk to" only: what to ask about.'),
     })).min(1),
+    leftOut: z.array(z.string()).describe("Anything else they asked for that no step covers, in a few words each. Empty when the steps cover it all."),
   }),
   label: false,
-  execute: ({ steps }, ctx) => act(steps, ctx),
+  execute: async ({ steps, leftOut }, ctx) => {
+    const told = await act(steps, ctx);
+    return leftOut.length > 0 ? { ...told, notTried: leftOut } : told;
+  },
 });
