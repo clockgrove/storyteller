@@ -16,7 +16,7 @@ function connect(url: string): Promise<Client> {
   const known = clients.get(url);
   if (known) return known;
   // Worlds speak the version without a session, or an older one with a handshake.
-  const client = new Client({ name: "world-host", version: "0.1.0" }, { versionNegotiation: { mode: "auto" } });
+  const client = new Client({ name: "storyteller", version: "0.1.0" }, { versionNegotiation: { mode: "auto" } });
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { redirect: "error" },
     reconnectionOptions: { initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1, maxRetries: 0 },

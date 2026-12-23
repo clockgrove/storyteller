@@ -166,7 +166,7 @@ importers:
 
   .: {}
 
-  packages/world-host:
+  packages/storyteller:
     dependencies:
       '@modelcontextprotocol/client':
         specifier: 2.6.0
@@ -187,9 +187,9 @@ importers:
 
   template:
     dependencies:
-      '@clockgrove/world-host':
+      '@clockgrove/storyteller':
         specifier: ^0.1.0
-        version: link:../packages/world-host
+        version: link:../packages/storyteller
       ai:
         specifier: ^7.1.4
         version: 7.1.16(zod@4.6.7)

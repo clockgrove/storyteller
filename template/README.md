@@ -6,7 +6,7 @@ It starts with a small cave. You write "grab the lantern and go outside", and th
 
 ## Deploy it
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fworld-host%2Ftree%2Fmain%2Ftemplate&project-name=world-host&repository-name=world-host&env=ACCESS_CODE&envDescription=Make%20up%20a%20code%20of%208%20or%20more%20characters.%20You%20type%20it%20to%20open%20the%20chat%2C%20and%20give%20it%20to%20the%20people%20you%20want%20to%20play.)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fstoryteller%2Ftree%2Fmain%2Ftemplate&project-name=storyteller&repository-name=storyteller&env=ACCESS_CODE&envDescription=Make%20up%20a%20code%20of%208%20or%20more%20characters.%20You%20type%20it%20to%20open%20the%20chat%2C%20and%20give%20it%20to%20the%20people%20you%20want%20to%20play.)
 
 1. Click the button and sign in to Vercel.
 2. Make up an **access code** of at least 8 characters. A short phrase is good.
@@ -57,7 +57,7 @@ First get the code onto your computer. You need Node.js 26.
 
 ```sh
 git clone <the address of your new repository>
-cd world-host
+cd storyteller
 npm install
 npx eve link
 ```
@@ -161,6 +161,6 @@ Open the address it prints. No access code is needed there. Set `WORLD_URL` in `
 
 ## How it is made
 
-The app uses [eve](https://eve.dev/docs), Vercel's framework for chat agents, and the [`@clockgrove/world-host`](https://www.npmjs.com/package/@clockgrove/world-host) package, which plays the world.
+The app uses [eve](https://eve.dev/docs), Vercel's framework for chat agents, and the [`@clockgrove/storyteller`](https://www.npmjs.com/package/@clockgrove/storyteller) package, which plays the world.
 
 [MIT](LICENSE) licensed.

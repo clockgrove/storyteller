@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 /** The chat is private: a player gets in with the ACCESS_CODE the owner chose. */
-export const COOKIE = "world_host_player";
+export const COOKIE = "storyteller_player";
 export const SHORTEST_CODE = 8;
 
 export type Access = "in" | "ask" | "not-set-up";

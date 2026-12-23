@@ -1,5 +1,5 @@
 {
-  "name": "@clockgrove/world-host",
+  "name": "@clockgrove/storyteller",
   "version": "0.1.0",
   "description": "An eve extension that lets people play a Clockgrove world by chat.",
   "license": "MIT",

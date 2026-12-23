@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { explain } from "./problem.ts";
 
-const SAVED = "world-host-session";
+const SAVED = "storyteller-session";
 
 /** Opens the conversation this browser had last time, if there is one. */
 export function Chat() {

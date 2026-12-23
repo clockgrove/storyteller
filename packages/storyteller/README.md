@@ -1,19 +1,19 @@
-# @clockgrove/world-host
+# @clockgrove/storyteller
 
 Adds a [Clockgrove](https://github.com/clockgrove/clockgrove) world to an [eve](https://eve.dev/docs) agent, so people can play it by chat.
 
-Clockgrove runs worlds: places with people, things and rules that remember what happened. eve is Vercel's framework for chat agents. If you have neither yet, deploy the [template](https://github.com/clockgrove/world-host/tree/main/template) instead. It uses this package and needs no code.
+Clockgrove runs worlds: places with people, things and rules that remember what happened. eve is Vercel's framework for chat agents. If you have neither yet, deploy the [template](https://github.com/clockgrove/storyteller/tree/main/template) instead. It uses this package and needs no code.
 
 ## Use it
 
 ```sh
-npm install @clockgrove/world-host
+npm install @clockgrove/storyteller
 ```
 
 Create `agent/extensions/world.ts`:
 
 ```ts
-import world from "@clockgrove/world-host";
+import world from "@clockgrove/storyteller";
 
 export default world({ url: "https://cave.clockgrove.dev/mcp" });
 ```
@@ -24,7 +24,7 @@ In each channel file, set `turnPolicy: "queue"`. Then a message waits for the on
 
 Turn off eve's own tools with `defaultTools: false` in `agent/agent.ts`. A player has no use for them.
 
-Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/world-host/tree/main/template/lib/loop.ts) too, and mount it as `experimental: { harness: loop }`. It holds back every reply until a tool has answered, so the model can't make up what the player hears or sees. It also hands over to a second model when the first is slow.
+Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/storyteller/tree/main/template/lib/loop.ts) too, and mount it as `experimental: { harness: loop }`. It holds back every reply until a tool has answered, so the model can't make up what the player hears or sees. It also hands over to a second model when the first is slow.
 
 ## What it does
 
@@ -34,7 +34,7 @@ Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/world-host/tre
 - People in the world are quoted exactly.
 - "Start over" asks the player first. A new game begins only if their next message says yes.
 - If the world can't be reached, the player is told so.
-- If the result of an action is lost, the host looks at the world before it acts again.
+- If the result of an action is lost, the storyteller looks at the world before it acts again.
 - Recaps, reasons and hints appear when the world offers them.
 
 The world gives each game a secret token. The package keeps the token in the conversation's saved state and adds it to each call. The model never sees it, and it never appears in replies, events or logs. Your workflow store does hold it, so protect that store.
