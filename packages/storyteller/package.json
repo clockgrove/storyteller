@@ -4,6 +4,7 @@
   "description": "An eve extension that lets people play a Clockgrove world by chat.",
   "license": "MIT",
   "author": "Kirk Marple",
+  "repository": { "type": "git", "url": "git+https://github.com/clockgrove/storyteller.git", "directory": "packages/storyteller" },
   "type": "module",
   "eve": {
     "extension": {
