@@ -1,8 +1,8 @@
 import { defineAgent } from "eve";
 
 export default defineAgent({
-  // On Vercel's free AI Gateway tier. Any gateway model that can use tools works here.
-  model: "openai/gpt-5.2",
+  // Any gateway model that can use tools works here.
+  model: "openai/gpt-6.1-terra",
   reasoning: "low",
   defaultTools: false,
   limits: {

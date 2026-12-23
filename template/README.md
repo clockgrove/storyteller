@@ -39,7 +39,7 @@ To give the storyteller a different manner, edit `agent/instructions.md`.
 
 You pay, not your players. Vercel bills your account for the model and for hosting.
 
-- **The model.** One game of the cave costs about 5 cents. Vercel gives each team $5 of model credit a month until it buys credits.
+- **The model.** One game of the cave costs about 1 cent. Vercel gives each team $5 of model credit a month until it buys credits.
 - **Hosting.** Vercel's free plan includes an allowance for hosting and saved chats.
 
 There are two limits:
@@ -47,7 +47,7 @@ There are two limits:
 - **One conversation** stops after $1 of model use. The player sees "This chat has reached its limit" and can start a new chat, which begins a new game. Change the amount in `agent/agent.ts`.
 - **Everything together** has no limit until you set one, except your credit. Open **AI Gateway**, then **Budgets**, then **Projects** in Vercel. Pick this project, enter an amount and choose **daily**. When it is spent, players see that the storyteller can't answer right now. Their games are kept, and they can go on when the budget resets.
 
-You can choose another model in `agent/agent.ts`. The one here works with Vercel's free credit. Many others need credits you have bought.
+You can choose another model in `agent/agent.ts`. Some models need credits you have bought.
 
 ## Add iMessage
 
@@ -157,7 +157,7 @@ npm run dev
 
 Open the address it prints. No access code is needed there. Set `WORLD_URL` in `.env.local` to play a world on your own machine.
 
-`npm run eval` plays the whole cave with a real model, and costs about 5 cents.
+`npm run eval` plays the whole cave with a real model, and costs about 1 cent.
 
 ## How it is made
 
