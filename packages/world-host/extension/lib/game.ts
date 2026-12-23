@@ -44,8 +44,10 @@ const UNREACHABLE = refuse(
 );
 
 export async function startGame(url: string, slot: Slot, turn: number): Promise<Json> {
-  const { game, over, askedInTurn } = slot.get();
-  if (game && !over && askedInTurn !== turn - 1) {
+  const { game, askedInTurn } = slot.get();
+  // The world knows best whether anything is left to lose: a friend may have won, or the game may be gone.
+  if (game && !slot.get().over && askedInTurn !== turn - 1) await look(url, slot, game, false);
+  if (game && !slot.get().over && askedInTurn !== turn - 1) {
     slot.update((thread) => ({ ...thread, askedInTurn: turn }));
     return refuse(
       "confirm-first",
@@ -63,6 +65,9 @@ export async function startGame(url: string, slot: Slot, turn: number): Promise<
   return hide({ opening: reply.value.opening, goal: reply.value.goal, ...(await look(url, slot, started, true)) }, started, slot.get().known);
 }
 
+/** Whether an answer says its game was won or has ended. */
+const finished = (answer: Json): boolean => typeof answer.outcome === "string" && answer.outcome !== "playing";
+
 /** Asks the world where the player is, remembers it, and says it in names. */
 async function look(url: string, slot: Slot, game: Game, full: boolean, signal?: AbortSignal): Promise<Json> {
   const reply = await callTool(url, "look", { gameId: game.gameId, token: game.token }, signal);
@@ -70,8 +75,9 @@ async function look(url: string, slot: Slot, game: Game, full: boolean, signal?:
   if (reply.value.ok === false || reply.value.error) return lost(slot, reply.value);
   const { scene, known } = readScene(reply.value, slot.get().known, game.guestId);
   const view = showScene(scene, known, full);
+  const ended = isJson(reply.value.answer) && finished(reply.value.answer);
   slot.update((thread) => ({
-    ...thread, scene, resultLost: false,
+    ...thread, scene, resultLost: false, over: thread.over || ended,
     known: known.described.includes(scene.place) ? known : { ...known, described: [...known.described, scene.place] },
   }));
   return view;
@@ -146,7 +152,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   const { value } = reply;
   if (value.ok === false || value.error) return { told: lost(slot, value), now: {}, stop: true };
   const answer = isJson(value.answer) ? value.answer : value;
-  const over = typeof answer.outcome === "string" && answer.outcome !== "playing";
+  const over = finished(answer);
   slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over, scene: null }));
   const arrived = await look(url, slot, game, false, signal);
   const after = slot.get().scene;

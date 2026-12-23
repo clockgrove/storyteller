@@ -190,6 +190,17 @@ test("a finished game can be replaced without asking", async () => {
   assert.equal((await startGame(url, thread, 9)).error, "confirm-first", "the new game is protected again");
 });
 
+test("a game that ended without the player's own action is replaced without asking", async () => {
+  for (const seen of [structured({ answer: { ...answer, outcome: "won" }, ...place }), structured({ ok: false, error: "unknown-game" })]) {
+    const thread = slot();
+    respond = world;
+    await startGame(url, thread, 0);
+    let first = true;
+    respond = (name) => name === "look" && first ? (first = false, seen) : world(name);
+    assert.equal((await startGame(url, thread, 5)).error, undefined);
+  }
+});
+
 test("a world that can't be reached is reported, and the current game is kept", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
