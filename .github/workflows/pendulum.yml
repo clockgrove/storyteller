@@ -50,9 +50,9 @@ env:
   PENDULUM_AUTO_MERGE: "true"
   PENDULUM_PUBLISH_TRANSCRIPTS: "false" # true: on a public repository the usage artifacts carry the agent's event stream and sessions readable by anyone signed in to GitHub; false seals them (docs/PRIVACY.md)
   PENDULUM_NOTIFY: kirkmarple-clockgrove#318831919 # login#id: the id pins the account (setup writes it)
-  PENDULUM_SETUP: ""
-  PENDULUM_INSTALL: auto # auto (from the lockfile), none, or your own command
-  PENDULUM_VALIDATION: ""
+  PENDULUM_SETUP: corepack enable # pnpm, at the version package.json names
+  PENDULUM_INSTALL: pnpm install --frozen-lockfile
+  PENDULUM_VALIDATION: 'serial: pnpm typecheck, pnpm test'
   PENDULUM_BUDGET_COMMAND: ""
   PENDULUM_REGENERATE: "" # writes the paths .gitattributes marks pendulum-generated, in place (docs/INSTALL.md, Generated files); empty: none
   PENDULUM_PROTECTED_PATHS: ""
