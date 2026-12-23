@@ -194,7 +194,7 @@ importers:
         specifier: ^7.1.4
         version: 7.1.16(zod@4.6.7)
       eve:
-        specifier: ^1.24.0
+        specifier: 1.24.0
         version: 1.24.0(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       next:
         specifier: 16.5.1
