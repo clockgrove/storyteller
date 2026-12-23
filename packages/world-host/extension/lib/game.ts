@@ -99,7 +99,8 @@ export interface Wish {
 
 /**
  * Does the wishes in order. It stops where the player would want to think again: at a refusal, when
- * someone speaks, or when a move brings news. Then it says what was left undone.
+ * someone speaks, or when news comes on a walk whose steps they didn't spell out. Then it says what
+ * was left undone.
  */
 export async function act(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal): Promise<Json> {
   const { game, resultLost } = slot.get();
@@ -112,14 +113,14 @@ export async function act(url: string, slot: Slot, wishes: Wish[], signal?: Abor
     if (!slot.get().scene) return hide(seen, game, slot.get().known);
   }
   const steps: Json[] = [];
-  const left = [...wishes];
+  const left: (Wish & { walking?: boolean })[] = [...wishes];
   let now: Json = {};
   while (left.length > 0) {
     const wish = left[0]!;
     const { scene, known } = slot.get();
     const way = scene && actionFor(scene, wish.do) === null ? wayTo(scene, known, wish.do) : null;
     if (way) {
-      left.splice(0, 1, ...way.map((exit) => ({ do: `go ${exit}` })));
+      left.splice(0, 1, ...way.map((exit) => ({ do: `go ${exit}`, walking: true })));
       if (way.length === 0) steps.push({ note: `The player is already there: ${scene!.place}.` });
       continue;
     }
@@ -127,7 +128,7 @@ export async function act(url: string, slot: Slot, wishes: Wish[], signal?: Abor
     steps.push(step.told);
     now = step.now;
     left.shift();
-    if (step.stop) break;
+    if (step.stop || (wish.walking && step.fresh)) break;
   }
   const { scene, known, over } = slot.get();
   const place = over ? {} : scene ? showScene(scene, known, false) : now;
@@ -135,7 +136,7 @@ export async function act(url: string, slot: Slot, wishes: Wish[], signal?: Abor
 }
 
 /** One action: what it brought, and whether to stop there. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: AbortSignal): Promise<{ told: Json; now: Json; stop: boolean }> {
+async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: AbortSignal): Promise<{ told: Json; now: Json; stop: boolean; fresh?: boolean }> {
   const before = slot.get().scene!;
   const action = actionFor(before, wish.do, wish.about?.trim());
   const seen = action ? null : lookAt(before, wish.do);
@@ -167,7 +168,8 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   if (typeof score === "string") slot.update((thread) => ({ ...thread, score }));
   return {
     now,
-    stop: Boolean(told.refused || told.said || over || !after || fresh),
+    stop: Boolean(told.refused || told.said || over || !after),
+    fresh,
     told: {
       [refused ? "tried" : "did"]: wish.do, ...told,
       ...(scored || over ? { score, rank } : {}),

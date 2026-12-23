@@ -136,6 +136,27 @@ test("several things are done in order, back over known ways, and stop at a refu
   assert.deepEqual(back.notDone, ["go north"]);
 });
 
+test("news stops a long walk, but not steps the player spelled out", async () => {
+  const thread = slot();
+  const row = ["Yard", "Hall", "Loft"];
+  let at = 0, moves = 0;
+  respond = (name) => {
+    const exits = [{ name: "up" }, { name: "down" }].filter((exit) => row[at + (exit.name === "up" ? 1 : -1)]);
+    if (name === "act") at += (calls.at(-1)!.arguments.action as Json).exit === "up" ? 1 : -1;
+    const now = [{ name: "up" }, { name: "down" }].filter((exit) => row[at + (exit.name === "up" ? 1 : -1)]);
+    const answered = { ...answer, look: { ok: true, exits: now }, ...(name === "act" ? { changes: [{ kind: "sound-stopped", text: `Bell ${++moves} stops.` }] } : {}) };
+    if (name === "act") return structured({ answer: answered });
+    if (name !== "look") return world(name);
+    return structured({ ...place, answer: { ...answered, look: { ok: true, exits } }, place: { id: row[at], name: row[at], description: "" }, exits, actions: exits.map((exit) => ({ kind: "move", exit: exit.name })) });
+  };
+  await startGame(url, thread, 0);
+  const spelled = await act(url, thread, ["go up", "go up", "go down", "go down"].map((wish) => ({ do: wish })));
+  assert.deepEqual([row[at], moves, spelled.notDone], ["Yard", 4, undefined]);
+  assert.match(JSON.stringify(spelled.steps), /Bell 1 stops.*Bell 4 stops/);
+  const walked = await act(url, thread, [{ do: "go back to the Loft" }]);
+  assert.deepEqual([row[at], walked.notDone], ["Hall", ["go up"]]);
+});
+
 test("walking to and fro costs the same each time, and far less than the world's own answers", async () => {
   const thread = slot();
   const long = "Salt on the rail, and gulls. ".repeat(12);
