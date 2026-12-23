@@ -1,0 +1,19 @@
+:root {
+  color-scheme: light dark;
+  font: 17px/1.45 system-ui, sans-serif;
+  --line: color-mix(in srgb, currentColor 20%, transparent);
+  --bubble: color-mix(in srgb, currentColor 9%, transparent);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+input, button { font: inherit; padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-radius: 1.2rem; }
+input { flex: 1; min-width: 0; background: transparent; color: inherit; }
+form { display: flex; gap: 0.5rem; }
+.door { max-width: 26rem; margin: 18vh auto 0; padding: 1rem; }
+.chat { display: flex; flex-direction: column; height: 100dvh; max-width: 40rem; margin: auto; padding: 1rem; gap: 0.75rem; }
+.messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; }
+.messages p { margin: 0; padding: 0.6rem 0.9rem; border-radius: 1.2rem; max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user { align-self: flex-end; background: #0a66d6; color: #fff; }
+.assistant { align-self: flex-start; background: var(--bubble); }
+.waiting { opacity: 0.6; }
+.play { align-self: center; }

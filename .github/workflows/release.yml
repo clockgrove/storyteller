@@ -1,0 +1,140 @@
+name: Release
+
+# Builds and attests one tarball of @clockgrove/storyteller, by hand, on main, with the version to release.
+# pack refuses a version that is not stable, is not package.json's or is already on the registry, runs the
+# checks, builds the template against the packed tarball and dry-runs the publish. publish runs only after the
+# owner approves it in the npm-release environment, through npm trusted publishing with provenance (no npm
+# token), under the latest dist-tag.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, as packages/storyteller/package.json has it (for example 1.0.0)
+        type: string
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # the attestation's signing identity
+      attestations: write
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - name: Refuse a version that is not stable, not package.json's or already published
+        working-directory: packages/storyteller
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$VERSION is not a stable version, such as 1.0.0"; exit 1
+          fi
+          current=$(node -p 'require("./package.json").version')
+          if [ "$current" != "$VERSION" ]; then
+            echo "package.json is at $current, not $VERSION"; exit 1
+          fi
+          if npm view "@clockgrove/storyteller@$VERSION" version >/dev/null 2>&1; then
+            echo "@clockgrove/storyteller@$VERSION is already on the registry"; exit 1
+          fi
+
+      - name: Build, typecheck and test
+        run: |
+          npx --yes pnpm@12.18.0 install --frozen-lockfile
+          npx --yes pnpm@12.18.0 -r run typecheck
+          npx --yes pnpm@12.18.0 -r run test
+
+      - name: Build the template copied out on its own
+        run: bash scripts/template-alone.sh "$RUNNER_TEMP/alone"
+
+      - name: Pack once
+        id: pack
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p out
+          tarball="clockgrove-storyteller-$VERSION.tgz"
+          (cd packages/storyteller && npx --yes pnpm@12.18.0 pack --out "$GITHUB_WORKSPACE/out/$tarball")
+          (cd out && sha256sum "$tarball" | tee "$tarball.sha256")
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+
+      # "./" matters: npm reads a bare "out/x.tgz" as a GitHub owner/repository shorthand.
+      - name: Dry-run the publish
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: npm publish "./out/$TARBALL" --access public --tag latest --dry-run
+
+      - name: Attest the tarball
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/${{ steps.pack.outputs.tarball }}
+
+      - name: Upload the tarball and its sha256
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: storyteller-tarball
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing: the run's OIDC identity, no npm token
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Download the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: storyteller-tarball
+          path: out
+
+      - name: Publish the tarball
+        env:
+          TARBALL: ${{ needs.pack.outputs.tarball }}
+        run: |
+          (cd out && sha256sum -c "$TARBALL.sha256")
+          npm publish "./out/$TARBALL" --access public --tag latest --provenance
+
+  # A GitHub release for each version npm publishes, so the repository's Releases list matches npm.
+  github-release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # creates the release and its tag
+    steps:
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "${TAG#v}" --generate-notes --latest
