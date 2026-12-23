@@ -1,10 +1,16 @@
 import { defineState } from "eve/context";
 
 import extension from "../extension.js";
-import { act as actIn, ask, newThread, startGame, type Wish } from "./game.ts";
+import { act as actIn, ask, newThread, startGame, type Slot, type Wish } from "./game.ts";
 import type { Json } from "./world.ts";
 
-export const thread = defineState("thread", newThread);
+const saved = defineState("thread", newThread);
+
+/** A chat that began under an earlier version keeps its game and gets what is new. */
+export const thread: Slot = {
+  get: () => ({ ...newThread(), ...saved.get() }),
+  update: (change) => saved.update((old) => change({ ...newThread(), ...old })),
+};
 
 interface ToolContext {
   readonly session: { readonly id: string; readonly turn: { readonly sequence: number } };
