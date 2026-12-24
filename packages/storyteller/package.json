@@ -21,6 +21,10 @@
     "./tools": {
       "types": "./dist/tools/index.d.ts",
       "default": "./dist/tools/index.mjs"
+    },
+    "./door": {
+      "types": "./dist/extension/lib/door.d.ts",
+      "default": "./dist/extension/lib/door.mjs"
     }
   },
   "scripts": {

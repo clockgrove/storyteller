@@ -22,9 +22,16 @@ export const cardSchema = z.object({
   group: z.boolean(),
   /** "sure" when the app vouches for who wrote each message, "unsure" when it can't. */
   who: z.enum(["sure", "unsure"]),
+  /**
+   * Set when the channel posts an invitation as a message of its own. `to` is where a friend writes, such as
+   * the phone number. It goes in the invitation and never to the model. `door` is true when the channel asks
+   * the owner's door who gets in, so a player may have to have their friend listed first.
+   */
+  invites: z.object({ to: z.string().optional(), door: z.boolean().optional() }).optional(),
 });
 
 export type Card = z.infer<typeof cardSchema>;
+export type Invites = NonNullable<Card["invites"]>;
 
 /** For a channel with no card of its own: the texting card, as the storyteller wrote before it had cards. */
 export const DEFAULT_CARD: Card = {

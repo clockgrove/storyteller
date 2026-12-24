@@ -54,6 +54,7 @@ export const card = {
 - `shows`: what the app can show besides words.
 - `group`: `true` when several people share the conversation.
 - `who`: `"sure"` when the app vouches for who wrote each message, `"unsure"` when it can't.
+- `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number. `door: true` says the channel asks `door` who gets in.
 
 A channel with no card gets this texting card. If the world gives rules for storytellers when the package connects, the model gets them word for word.
 
@@ -71,6 +72,29 @@ export default world({
 
 A store without a secret is refused. Solo play in the browser needs neither.
 
+### Friends in one game
+
+A player asks in their own words to bring a friend. The `invite` tool makes an invitation, and the channel posts it as a message of its own for the player to forward. The friend sends it to the same storyteller, and the `join` tool puts them in the same game, each in their own thread. The world must offer `invite`, `join_game` and `wait_for_perceptions`, and allow more than one visitor.
+
+To post it, handle `call.settled` in the channel, and set `invites` on its card. The message is the `forward` text in the `invite` tool's output. The model never sees it. The template's [`lib/invite.ts`](https://github.com/clockgrove/storyteller/tree/main/template/lib/invite.ts) does this. On a channel whose card has no `invites`, the storyteller says it can't invite from there.
+
+To decide who gets in, ask `door` in the channel's `onMessage`, before eve starts a turn:
+
+```ts
+import { door } from "@clockgrove/storyteller/door";
+
+const answer = await door(
+  { who: "invited", listed: ["+15551234567"], store, secret },
+  { sender: auth, name: phoneNumber, text },
+);
+if (answer !== "in") return null;
+```
+
+- `who`: `"listed"` for only the people in `listed`, `"invited"` for those and anyone holding a good invitation, or `"anyone"`. `"invited"` needs the same `store` and `secret` as the extension.
+- The answer is `"in"`, `"out"`, or `"spent"` for an invitation that is used or out of date.
+
+Pass the same setting to the extension as `door`, and set `door: true` in the `invites` of each card whose channel asks it. A player who invites someone there hears when the owner must list them first.
+
 In each channel file, set `turnPolicy: "queue"`. Then a message waits for the one before it, and messages sent together get one reply.
 
 Turn off eve's own tools with `defaultTools: false` in `agent/agent.ts`. A player has no use for them.
@@ -79,16 +103,19 @@ Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/storyteller/tr
 
 ## What it does
 
-- Each person in a conversation has their own game. The player is the channel and the sender that channel checked, as eve recorded them for the message, with how sure the channel is. The model can't name a player: no tool takes one. The game goes on when the player comes back.
+- Each person in a conversation has their own game, or shares one with friends they invite. The player is the channel and the sender that channel checked, as eve recorded them for the message, with how sure the channel is. The model can't name a player: no tool takes one. The game goes on when the player comes back.
 - The model reads the world's answers, in names and never ids, and tells them at the length and in the form the channel's card asks for.
 - Several requests in one message are done in order, up to the first refusal. "Go back to the hut" follows the way the player came. It uses the narrator voice the world asks for.
 - People in the world are quoted exactly.
 - "Start over" asks the player first. A new game begins only if their own next message says yes. Someone else's "yes" counts for nothing, and neither does one in a turn that someone else's message joined.
+- In a shared game, every answer starts with what the others did that this player perceived since the last one, from the world's own feed for that player. Nothing one player perceived reaches another's thread.
+- A friend who joins is told that an AI runs the world, who else is in the game and what the others will see of them. With a store, everyone in the game is named. Without one, the invitation carries the names its sender's chat knows: the sender, everyone they have met in the game, and friends invited before who may have joined.
+- The storyteller never writes to someone who hasn't written first. No tool takes a recipient.
 - If the world can't be reached, the player is told so.
 - If the result of an action is lost, the storyteller looks at the world before it acts again.
 - Recaps, reasons and hints appear when the world offers them.
 
-The world gives each game a secret token. The package keeps the token in your store, sealed with AES-256-GCM, or without a store in the conversation's saved state, and adds it to each call. The model never sees the token, the game's id or a phone number, and they never appear in replies or logs. Without a store your workflow store does hold the token, so protect that store. Players are saved under a keyed hash, never their sender id, which can be a phone number.
+The world gives each game a secret token. The package keeps the token in your store, sealed with AES-256-GCM, or without a store in the conversation's saved state, and adds it to each call. The model never sees the token, the game's id or a phone number, and they never appear in replies or logs. Without a store your workflow store does hold the token, so protect that store. The store keeps the world's invitations sealed too, and the names people go by in a shared game. Players are saved under a keyed hash, never their sender id, which can be a phone number.
 
 ## Live worlds
 
@@ -104,6 +131,7 @@ The world must run Clockgrove 0.210 or later and let guests into its shared spac
 - The storyteller writes only when the player does. It sends the world nothing while a player is quiet, and it has no timeout of its own. The world decides whether a quiet guest stays, moves or has to go, and the storyteller passes that on. A guest the world took out is told so, nothing they wrote is done, and they go back in only when they ask to.
 - A player who comes back gets a short catch-up, at most 12 things, taken only from what the world says they perceived. When there is more, whispers to them are kept first, then what others said, then other news.
 - Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming, trading and media are not offered yet.
+- There are no invitations: everyone is in the one place, and a friend comes in by writing to the storyteller. `door` still decides who gets an answer. With `"invited"`, only the people in `listed` and friends let in earlier do.
 - There is nothing to start over, and recaps, reasons and hints belong to private games.
 - An answer that was lost is asked for once more under the same key, so the world doesn't do it twice.
 

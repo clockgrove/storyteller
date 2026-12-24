@@ -2,7 +2,8 @@ import { defineExtension } from "eve/extension";
 import { z } from "zod";
 
 import { cardSchema } from "./lib/card.ts";
-import type { Store } from "./lib/table.ts";
+import { WHO_GETS_IN } from "./lib/door.ts";
+import type { Store } from "./lib/invitation.ts";
 
 const isStore = (value: unknown): value is Store =>
   typeof value === "object" && value !== null && typeof (value as Store).get === "function" && typeof (value as Store).set === "function";
@@ -29,6 +30,8 @@ export default defineExtension({
       live: z.boolean().optional(),
       /** Seals game tokens in the store and hides who the players are. Needed with a store: 16 characters or more. */
       secret: z.string().min(16).optional(),
+      /** Who the owner lets in, as the channels' door has it, so a player hears it when they invite a friend. */
+      door: z.enum(WHO_GETS_IN).optional(),
     })
     .refine((config) => !config.store || config.secret, { message: "A store needs a secret, so tokens are never kept in the clear.", path: ["secret"] }),
 });

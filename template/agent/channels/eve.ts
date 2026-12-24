@@ -15,6 +15,8 @@ const texting = {
   shows: "Text only.",
   group: false,
   who: "sure" as const,
+  // The chat page shows an invitation apart from the reply.
+  invites: {},
 };
 
 /** Slow, long-form play, like letters: each message can hold several moves. */
@@ -29,6 +31,7 @@ const longForm = {
   shows: "Text only.",
   group: false,
   who: "sure" as const,
+  invites: {},
 };
 
 /** What this channel can do, for the storyteller. `CARD=long-form` plays it slowly instead, as the eval does. */

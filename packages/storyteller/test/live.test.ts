@@ -21,7 +21,7 @@ function chat(saved = savedState(), sender = cy) {
     start: () => players.start(from(sender, turn++)),
     act: (...wishes: string[]) => players.act(wishes.map((wish) => ({ do: wish })), from(sender, turn++)),
     look: () => players.call("look", {}, from(sender, turn++)),
-    chatter: () => players.news(from(sender, turn++)) as Promise<Json>,
+    chatter: () => players.news(from(sender, turn++)),
   };
 }
 const sent = () => world.calls.filter(({ name }) => name !== "shared_look" && name !== "shared_join").map(({ name, arguments: { token, key, talkId, ...args } }) => ({ name, ...args }));
@@ -287,11 +287,25 @@ test("each person in a conversation is a guest of their own, and a live world le
     privately.calls.length = 0;
     assert.equal((await players.act([{ do: "take rock" }], from(cy, 3))).error, undefined);
     assert.equal(privately.calls[0]?.arguments.gameId, privately.games[0]!.gameId, "the private game goes on");
-    assert.equal(await players.news(from(cy, 4)), null, "and asks the world nothing for a message that needs nothing");
+    assert.deepEqual(await players.news(from(cy, 4)), {}, "and asks the world nothing for a message that needs nothing");
     assert.ok(privately.calls.every(({ name }) => !name.startsWith("shared_")));
   } finally {
     privately.close();
   }
+});
+
+test("a live world has no invitations: a friend writes for themselves, and an invitation to a private game opens nothing", async () => {
+  const config = { url: world.url, live: true, door: "invited" as const };
+  const players = table(() => config, savedState());
+  await players.start(from(cy, 0), "Cy");
+  world.calls.length = 0;
+  const invited = await players.invite(from(cy, 1), "Cy", { door: true });
+  assert.deepEqual([invited.error, invited.forward], ["no-invitation-needed", undefined]);
+  assert.match(String(invited.owner), /have the owner add their friend/);
+  assert.equal((await players.invite(from(cy, 2))).owner, undefined, "a channel that asks no door has nobody to list");
+  assert.equal((await players.join(from(slack("DEE"), 3), "KTRW-7MQX", "Dee")).error, "no-private-games");
+  assert.deepEqual(world.calls, [], "the world is asked for neither");
+  assert.equal((await players.start(from(slack("DEE"), 4))).place, "Market square");
 });
 
 test("the extension takes live as the owner's choice, and private games stay the default", () => {
