@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 
-import { worldRules } from "../extension/lib/world.ts";
+import { rulesInstructions, worldRules } from "../extension/lib/world.ts";
 
 /** A world whose server gives these instructions when a client connects, and answers nothing else. */
 async function worldGiving(instructions: string | undefined): Promise<{ url: string; close(): void }> {
@@ -49,4 +49,13 @@ test("a world that gives no rules adds none, and one that can't be reached is to
   const gone = await worldGiving(undefined);
   gone.close();
   assert.equal(await worldRules(gone.url), undefined);
+});
+
+test("a turn whose world can't be reached is told the rules could not be read, not given none", async () => {
+  const gone = await worldGiving(undefined);
+  gone.close();
+  const unread = rulesInstructions(await worldRules(gone.url));
+  assert.match(unread ?? "", /could not be read/);
+  assert.equal(rulesInstructions(null), null);
+  assert.equal(rulesInstructions("Never name the grue."), "The world's own rules for storytellers, as it gives them:\n\nNever name the grue.");
 });
