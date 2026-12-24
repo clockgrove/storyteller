@@ -22,6 +22,11 @@ export default defineExtension({
        * the conversation's saved state, which is all solo play in the browser needs.
        */
       store: z.custom<Store>(isStore, "A store has async get(key) and set(key, value).").optional(),
+      /**
+       * Lets people into the world's shared, live place as guests, instead of starting private games. The
+       * world must let guests in (`sharedGuests`).
+       */
+      live: z.boolean().optional(),
       /** Seals game tokens in the store and hides who the players are. Needed with a store: 16 characters or more. */
       secret: z.string().min(16).optional(),
     })

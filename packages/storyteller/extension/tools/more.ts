@@ -32,6 +32,8 @@ const tools = { recap, why, hint };
 export default defineDynamic(async (ctx) => {
   const listed = await ctx
     .memo(ctx.session.id, async () => {
+      // These read a private game. A live world has none.
+      if (extension.config.live) return [];
       const names = await listTools(extension.config.url);
       if (!names) throw new Error("The world could not be reached.");
       return names;
