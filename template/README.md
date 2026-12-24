@@ -21,9 +21,31 @@ If the chat says the storyteller can't answer right now, the model refused. Play
 
 Only people with the access code. Without a code, the chat stays closed.
 
-To let a friend play, send them the link and the code. Each browser gets its own game.
+To let a friend play, send them the link and the code. Each browser gets its own game, unless they join yours: see [Play with friends](#play-with-friends).
 
 To shut everyone out, change `ACCESS_CODE` in your Vercel project under **Settings**, then **Environment Variables**. Then redeploy.
+
+By text there is no code. You choose who gets in with `WHO_CAN_PLAY`: see [Who gets in by text](#who-gets-in-by-text).
+
+### Play with friends
+
+Ask in your own words, such as "can my friend Bo play too?". The storyteller answers with an invitation as a message of its own:
+
+> Come and play a small world with me. You explore it by writing, and an AI tells the story.
+>
+> To join, send this whole message to +1 555 010 0199, and add the name you want to go by.
+>
+> Invitation: KTRW-7MQX
+>
+> It lets one person in, within 24 hours.
+
+Forward it to one friend. They send it to the same number, or paste it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
+
+You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
+
+Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
+
+A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the code is a long one from the world, and it works the same.
 
 ### Keep games in your own store
 
@@ -111,7 +133,24 @@ npx eve add channel/linq
 
 Choose **Vercel Connect**. It creates a Linq account and number for you, or connects one you have. It also writes `agent/channels/linq.ts`.
 
-Anyone who has the number can play, and you pay. The access code does not protect it. So list who may play. Keep their phone numbers out of the code: in your Vercel project, open **Settings**, then **Environment Variables**, and add `PLAYERS` with the numbers, separated by commas, such as `+15551234567,+15557654321`.
+You pay for everyone who plays by text, and the access code does not protect the number. So choose who gets in.
+
+### Who gets in by text
+
+In your Vercel project, open **Settings**, then **Environment Variables**, and add:
+
+- `PLAYERS`: the phone numbers you let in, separated by commas, such as `+15551234567,+15557654321`. This keeps them out of the code.
+- `WHO_CAN_PLAY`: one of these.
+  - `listed`: only the numbers in `PLAYERS`. This is what you get without the setting.
+  - `invited`: those, and any friend a player invites. A friend who got in stays in, and can invite others to games they start. This needs [your own store](#keep-games-in-your-own-store). Without one, only `PLAYERS` get in.
+  - `anyone`: everyone who has the number. Set a budget first: see [What it costs](#what-it-costs-and-who-pays).
+- `STORYTELLER_NUMBER`: the storyteller's own number, such as `+1 555 010 0199`. Invitations say to write to it.
+
+A message from someone who isn't let in is dropped before any model or saved chat sees it, and gets no answer. The one exception is an invitation that is used or out of date: they are told to ask for a new one, in a fixed message.
+
+To remove a guest, set `WHO_CAN_PLAY` to `listed`.
+
+### Set up the channel
 
 Then change `agent/channels/linq.ts` to this. Keep the name that was written inside `connectLinqCredentials`:
 
@@ -119,10 +158,9 @@ Then change `agent/channels/linq.ts` to this. Keep the name that was written ins
 import { connectLinqCredentials } from "@vercel/connect/eve";
 import { defaultLinqAuth, linqChannel } from "eve/channels/linq";
 
+import { atTheDoor, SPENT } from "../../lib/door.ts";
+import { textingEvents } from "../../lib/invite.ts";
 import { screen } from "../../lib/screen.ts";
-import { troubleEvents } from "../../lib/trouble.ts";
-
-const players = (process.env.PLAYERS ?? "").split(",").map((number) => number.trim());
 
 /** What this channel can do, for the storyteller. */
 export const card = {
@@ -136,13 +174,15 @@ export const card = {
   shows: "Text only.",
   group: false,
   who: "sure" as const,
+  // This channel posts invitations as messages of their own, and a friend writes to this number.
+  invites: { to: process.env.STORYTELLER_NUMBER || undefined },
 };
 
 export default linqChannel({
   credentials: connectLinqCredentials("linq/my-world"),
   turnPolicy: "queue",
-  // When the model can't be reached, players get one plain text and never the cause.
-  events: troubleEvents,
+  // An invitation goes out on its own. When the model can't be reached, players get one plain text and never the cause.
+  events: textingEvents,
   // Linq's adapter drops blank lines when it converts markdown. Replies are plain text, so send them as they are.
   adapter(linq) {
     const post = linq.postMessage.bind(linq);
@@ -151,21 +191,26 @@ export default linqChannel({
     return linq;
   },
   async onMessage(ctx, message) {
-    if (!players.includes(message.author.userName)) return null;
-    // Files and card numbers stop here, before the storyteller or the saved chat sees them.
+    const auth = defaultLinqAuth(message);
+    // Someone not let in stops here, before any model or saved chat sees their message.
+    const answer = await atTheDoor(auth, message.author.userName, message.text);
+    if (answer === "spent") await ctx.thread.post(SPENT);
+    if (answer !== "in") return null;
+    // Files and card numbers stop here too.
     const stopped = screen(message.text, message.attachments.length);
-    if (!stopped) return { auth: defaultLinqAuth(message) };
+    if (!stopped) return { auth };
     await ctx.thread.post(stopped);
     return null;
   },
 });
 ```
 
-With no `PLAYERS`, nobody can play by text.
+With neither `PLAYERS` nor `WHO_CAN_PLAY`, nobody can play by text.
 
 Give the storyteller the card. In `agent/extensions/world.ts`, import it and add it to `cards`:
 
 ```ts
+import { WHO } from "../../lib/door.ts";
 import { ownersStore } from "../../lib/store.ts";
 import { card as eve } from "../channels/eve.ts";
 import { card as linq } from "../channels/linq.ts";
@@ -175,6 +220,7 @@ export default world({
   cards: { eve, linq },
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,
+  door: WHO,
 });
 ```
 
@@ -232,7 +278,9 @@ Then run `npx eve deploy`.
 
 Mention the app in a channel to start a game. Each person in a thread has their own game, and only you can confirm starting yours over. Mention the app each time you want it to act. You can also send it a direct message.
 
-Anyone in your Slack workspace can play, and so can outside people in shared channels. You pay.
+Anyone in your Slack workspace can play, and so can outside people in shared channels. `WHO_CAN_PLAY` doesn't apply to Slack. You pay.
+
+To let players bring friends into one game from Slack, add `events: inviteEvents`, from `lib/invite.ts`, to the channel, and `invites: {}` to its card. The invitation is posted in the same thread.
 
 **Without Vercel Connect:** choose **Use portable credentials** and make the Slack app yourself. The [eve Slack page](https://eve.dev/docs/channels/slack) lists the permissions and events. Use `https://<your site>/eve/v1/slack` as the request address. Set `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET` in your Vercel project, then deploy.
 
