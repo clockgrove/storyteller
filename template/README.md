@@ -33,7 +33,40 @@ To shut everyone out, change `ACCESS_CODE` in your Vercel project under **Settin
 
 Your world must be on the public internet, run Clockgrove 0.111 or later, and let guests start a private game.
 
+Then move the storyteller next to it: see [Keep it near your world](#keep-it-near-your-world).
+
 To give the storyteller a different manner, edit `agent/instructions.md`. How long it writes, in what form and at what pace is on each channel's card, the `card` its file in `agent/channels/` exports. `agent/extensions/world.ts` hands each card to the storyteller under the channel's file name.
+
+## Keep it near your world
+
+On Vercel the storyteller runs in Virginia (`iad1`) unless you choose a region. Keep it in the same region as your world, so each move travels a short way and the game's data stays in one place. Replies won't get much faster this way. Moving our own storyteller from Virginia to Oregon left them at about 2.2 seconds.
+
+Get the code onto your computer as in [Add iMessage](#add-imessage), then run:
+
+```sh
+npm run setup
+```
+
+Setup plays the world at `WORLD_URL`, taking it from `.env.local` or the environment, or the cave if neither is set. If the world runs on Vercel, setup reads its region from the answer. Otherwise it lists Vercel's regions and asks which one is nearest to your world. To give the region yourself, or the world's address, run:
+
+```sh
+npm run setup -- --region pdx1
+npm run setup -- https://your-world.example/mcp
+```
+
+Setup writes the region into `vercel.json`. Commit that file and push, or run `npx eve deploy`. The region takes effect on the next deployment.
+
+To change the region later, run setup again, or edit `regions` in `vercel.json` yourself, even on GitHub, and deploy again. Vercel's [list of regions](https://vercel.com/docs/regions) names each code, such as `pdx1` for Oregon or `fra1` for Frankfurt.
+
+Anything the storyteller sets up goes in that region too. Its sandbox follows `vercel.json`, and so do the stores eve's own setup creates, such as the Blob store from `npx eve add memory/file`. Run setup **before** you add one. A store made earlier stays where it was: eve keeps it so nothing is lost, and warns you. Saved chats are kept by Vercel Workflow, which Vercel runs and places itself.
+
+**Check where the storyteller runs.** In your Vercel project, open **Settings**, then **Functions**: **Function Region** shows the region. Or ask the site itself:
+
+```sh
+curl -sI https://<your site> | grep -i x-vercel-id
+```
+
+The answer looks like `pdx1::pdx1::abcde-…`. The first code is where the request came in, and the second is where the storyteller ran. Each entry on the project's **Logs** page shows its region too.
 
 ## What it costs and who pays
 
