@@ -37,11 +37,15 @@ function thread(phone: string, config: Partial<TableConfig> = {}) {
   const read: string[] = [];
   /** What the storyteller posts here besides its replies. */
   const posted: string[] = [];
+  /** The tokens this thread's calls to the world carried. */
+  const tokens = new Set<unknown>();
   return {
-    sender, read, posted,
+    sender, read, posted, tokens,
     async says(words: string, use: (players: ReturnType<typeof table>, ctx: ReturnType<typeof from>) => Promise<Json>): Promise<Json> {
       read.push(words);
+      const before = cave.calls.length;
       const answer = await use(players, from(sender, turn++, chat));
+      for (const { arguments: args } of cave.calls.slice(before)) if (args.token !== undefined) tokens.add(args.token);
       if (typeof answer.forward === "string") posted.push(answer.forward);
       const told = await forModel(answer);
       read.push(JSON.stringify(told));
@@ -60,7 +64,7 @@ test("two players in two threads part, one stops a sound, both ask what happened
 
   await ada.says("hi, I'm Ada, can i play", (players, ctx) => players.start(ctx, "Ada"));
   assert.equal(await door(owner, { sender: bo.sender, name: BO, text: "hi can i play" }), "out", "Bo is not in yet");
-  const invited = await ada.says("can my mate bo come along?", (players, ctx) => players.invite(ctx, undefined, NUMBER));
+  const invited = await ada.says("can my mate bo come along?", (players, ctx) => players.invite(ctx, undefined, { to: NUMBER, door: true }));
   assert.equal(invited.friendSees, "Ada");
   assert.equal(ada.posted.length, 1, "the invitation is one message of its own");
   assert.deepEqual([bo.posted, bo.read], [[], []], "and nothing went to Bo");
@@ -114,8 +118,9 @@ test("two players in two threads part, one stops a sound, both ask what happened
   assert.doesNotMatch(boRead, /stairs|Wet steps|Wind at|will not come loose|Smooth and pale|"take stone"/);
   assert.match(boRead, /light lantern/);
   assert.doesNotMatch(adaRead.slice(adaRead.indexOf("go down")), /lantern|Bo lit|"light/);
-  // Nor does any call for one use the other's token, or either model see a secret.
+  // Each one's calls carry only their own token, and neither model sees a secret.
   const [first, second] = cave.games[0]!.visitors;
+  assert.deepEqual([[...ada.tokens], [...bo.tokens]], [[first!.token], [second!.token]]);
   for (const secret of [first!.token, second!.token, first!.guestId, second!.guestId, cave.games[0]!.gameId]) {
     assert.ok(!adaRead.includes(secret) && !boRead.includes(secret) && !message.includes(secret));
     assert.ok(![...entries].some(([key, value]) => key.includes(secret) || (secret.startsWith("eyJ") && value.includes(secret))));
@@ -214,5 +219,34 @@ test("a world for one says so, a player with no game is told, and the owner's li
   cave = await fakeCave();
   const listed = thread(BO, { door: "listed" });
   await listed.says("play", (players, ctx) => players.start(ctx));
-  assert.match(String((await listed.says("bring cy", (players, ctx) => players.invite(ctx))).owner), /have the owner add/);
+  assert.match(String((await listed.says("bring cy", (players, ctx) => players.invite(ctx, undefined, { door: true }))).owner), /have the owner add/);
+});
+
+test("where the owner's door isn't asked, as in the browser, an invitation doesn't mention the owner's list", async () => {
+  for (const door of ["listed", "invited"] as const) {
+    const ada = thread(ADA, { door });
+    await ada.says("play", (players, ctx) => players.start(ctx));
+    const invited = await ada.says("bring bo", (players, ctx) => players.invite(ctx, undefined, {}));
+    assert.deepEqual([ada.posted.length, invited.owner], [1, undefined]);
+  }
+});
+
+test("a third player is told of the friend who joined before, by name with a store and as a maybe without", async () => {
+  cave.close();
+  cave = await fakeCave(3);
+  for (const config of [{ store: mapStore().store, secret: SECRET }, {}]) {
+    const [ada, bo, cy] = [thread(ADA, config), thread(BO, config), thread(CY, config)];
+    await ada.says("play", (players, ctx) => players.start(ctx, "Ada"));
+    await ada.says("bring bo", (players, ctx) => players.invite(ctx));
+    await bo.says("join", (players, ctx) => players.join(ctx, codeIn(ada.posted[0]!), "Bo"));
+    // Both leave the hut, so Cy sees neither on arriving.
+    await ada.says("go", does("go mouth"));
+    await bo.says("go", does("go mouth"));
+    await ada.says("bring cy", (players, ctx) => players.invite(ctx));
+    const joined = await cy.says("join", (players, ctx) => players.join(ctx, codeIn(ada.posted[1]!), "Cy"));
+    assert.equal(joined.people, undefined);
+    const { alsoInThisGame } = joined.tellThemFirst as Json;
+    if (config.store) assert.deepEqual(alsoInThisGame, ["Ada", "Bo"]);
+    else assert.match(String(alsoInThisGame), /^Whoever sent them the invitation, and maybe other friends/);
+  }
 });

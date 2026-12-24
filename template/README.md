@@ -45,7 +45,7 @@ You each keep your own chat, and it tells you only what you saw and heard yourse
 
 Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
 
-A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the code is a long one from the world, and it works the same.
+A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the code is a long one from the world, and it works the same. Your friend is then told that others may be in the game, with the names of only those in the same place.
 
 ### Keep games in your own store
 
@@ -175,7 +175,8 @@ export const card = {
   group: false,
   who: "sure" as const,
   // This channel posts invitations as messages of their own, and a friend writes to this number.
-  invites: { to: process.env.STORYTELLER_NUMBER || undefined },
+  // `door` says WHO_CAN_PLAY applies here, so a player hears when you must add their friend to PLAYERS first.
+  invites: { to: process.env.STORYTELLER_NUMBER || undefined, door: true },
 };
 
 export default linqChannel({

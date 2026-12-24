@@ -3,6 +3,7 @@
  * sender, kept in the owner's store when there is one, otherwise in the conversation's saved state.
  */
 
+import type { Invites } from "./card.ts";
 import type { WhoGetsIn } from "./door.ts";
 import { act as actIn, ask, invitation, joinGame, news, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
 import { codesIn, newCode, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
@@ -68,6 +69,10 @@ const LOCKED = refuse(
   "game-unreadable",
   "The player's saved game can no longer be opened, so it can't be played. Tell them, and offer to start a new one, which replaces it.",
 );
+
+/** Without a store, one thread can't know who joined from another, and the world shows a visitor only who is near. */
+const OTHERS_UNKNOWN =
+  "Whoever sent them the invitation, and maybe other friends that person let in before. Only those in the same place can be named, so say that there may be others.";
 
 class StoreError extends Error {}
 
@@ -153,7 +158,7 @@ export function table(config: () => TableConfig, saved: Saved) {
    * An invitation to the sender's game, as `forward`, for the channel to post on its own. The sender passes it
    * on: nothing here knows or reaches the friend. With a store it carries a short code, without one the world's own.
    */
-  async function inviteIn(slot: Slot, seat: string, called: string | undefined, to: string | undefined, signal?: AbortSignal): Promise<Json> {
+  async function inviteIn(slot: Slot, seat: string, called: string | undefined, invites: Invites, signal?: AbortSignal): Promise<Json> {
     const made = await invitation(config().url, slot, signal);
     if ("refused" in made) return made.refused;
     const { game, called: known } = slot.get();
@@ -178,10 +183,10 @@ export function table(config: () => TableConfig, saved: Saved) {
     }
     const { door } = config();
     return {
-      forward: wording(code, to, made.expiresAt),
+      forward: wording(code, invites.to, made.expiresAt),
       sent: "The invitation has gone out in this chat as a message of its own, just above your reply. Say it is there to forward to one friend, who joins by sending it here. Don't repeat it, and don't offer to send it yourself.",
       ...(name ? { friendSees: name } : {}),
-      ...(door === "listed" || (door === "invited" && !book) ? { owner: "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first." } : {}),
+      ...(invites.door && (door === "listed" || (door === "invited" && !book)) ? { owner: "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first." } : {}),
     };
   }
 
@@ -220,7 +225,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       ...joined,
       tellThemFirst: {
         ai: "An AI runs this world and tells its story.",
-        alsoInThisGame: others.length > 0 ? others : "whoever sent them the invitation",
+        alsoInThisGame: others.length > 0 ? others : OTHERS_UNKNOWN,
         othersSee: `${called ? `The name ${called}` : "A number for a name, such as Visitor 2, since they gave none"}, and, when in the same place, what they do and say there and when they come and go. Not what they write here.`,
       },
     };
@@ -228,7 +233,7 @@ export function table(config: () => TableConfig, saved: Saved) {
 
   return {
     start: (ctx: TurnContext, called?: string) => play(ctx, (slot) => startGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), called), true),
-    invite: (ctx: TurnContext, called?: string, to?: string) => play(ctx, (slot, seat) => inviteIn(slot, seat, called, to, ctx.abortSignal)),
+    invite: (ctx: TurnContext, called?: string, invites: Invites = {}) => play(ctx, (slot, seat) => inviteIn(slot, seat, called, invites, ctx.abortSignal)),
     join: (ctx: TurnContext, given: string, called?: string) => play(ctx, (slot, seat) => joinIn(slot, seat, ctx, given, called), true),
     act: (wishes: Wish[], ctx: TurnContext) => play(ctx, (slot) => actIn(config().url, slot, wishes, ctx.abortSignal)),
     call: (tool: string, args: Json, ctx: TurnContext) => play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal)),

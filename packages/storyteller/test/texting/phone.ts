@@ -10,7 +10,7 @@ import { textingEvents } from "../../lib/invite.ts";
 export const card = {
   write: { length: "Short.", first: "Short.", format: "Plain text." },
   pace: "Quick.", turn: "One message.", shows: "Text only.", group: false, who: "sure" as const,
-  invites: { to: "+1 555 010 0199" },
+  invites: { to: "+1 555 010 0199", door: true },
 };
 
 const send = (to: string, text: string) => appendFileSync(`${process.env.TRACES}/sent.jsonl`, `${JSON.stringify({ to, text })}\n`);

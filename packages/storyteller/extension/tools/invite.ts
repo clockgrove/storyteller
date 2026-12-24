@@ -16,7 +16,7 @@ export default defineTool({
   execute: async ({ called }, ctx) => {
     const { invites } = cardFor(extension.config.cards, ctx.conversation?.channel.kind);
     if (!invites) return { ok: false, error: "no-invitations-here", reason: "This app can't show an invitation. Tell them they can't bring a friend from here." };
-    return invite(ctx, called, invites.to);
+    return invite(ctx, called, invites);
   },
   toModelOutput: ({ forward: _forward, ...told }: Record<string, unknown>) => ({ type: "json", value: told as never }),
 });

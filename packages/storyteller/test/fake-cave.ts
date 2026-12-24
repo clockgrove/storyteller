@@ -19,8 +19,6 @@ interface Game { gameId: string; visitors: Visitor[]; invitations: Set<string>; 
 export interface FakeCave {
   url: string;
   calls: { name: string; arguments: Json }[];
-  /** Every answer, with the token it was for. */
-  answers: { token: unknown; text: string }[];
   games: Game[];
   /** The next answer to this tool is lost on its way, after the world has done its part. */
   lose: string | null;
@@ -33,7 +31,7 @@ const WAYS: Record<string, Record<string, string>> = {
 const LOOKS: Record<string, string> = { hut: "A hut with a cold hearth.", mouth: "Wind at the cave mouth.", stairs: "Wet steps going down." };
 
 export async function fakeCave(maximum = 2): Promise<FakeCave> {
-  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], answers: [], games: [], lose: null };
+  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null };
   const person = ({ ordinal, name }: Visitor) => ({ id: `visitor-person-${ordinal}`, name, kind: "visitor" });
   const write = (visitor: Visitor, entry: Json, cause?: number) => {
     const position = visitor.journal.length + 1;
@@ -158,9 +156,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       cave.lose = null;
       return void request.socket.destroy();
     }
-    const text = JSON.stringify(value);
-    cave.answers.push({ token: params.arguments.token ?? value.token, text });
-    send({ result: { content: [{ type: "text", text }], ...(value.ok === false ? { isError: true } : {}) } });
+    send({ result: { content: [{ type: "text", text: JSON.stringify(value) }], ...(value.ok === false ? { isError: true } : {}) } });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return Object.assign(cave, {

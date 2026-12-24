@@ -52,7 +52,7 @@ export const card = {
 - `shows`: what the app can show besides words.
 - `group`: `true` when several people share the conversation.
 - `who`: `"sure"` when the app vouches for who wrote each message, `"unsure"` when it can't.
-- `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number.
+- `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number. `door: true` says the channel asks `door` who gets in.
 
 A channel with no card gets this texting card. If the world gives rules for storytellers when the package connects, the model gets them word for word.
 
@@ -91,7 +91,7 @@ if (answer !== "in") return null;
 - `who`: `"listed"` for only the people in `listed`, `"invited"` for those and anyone holding a good invitation, or `"anyone"`. `"invited"` needs the same `store` and `secret` as the extension.
 - The answer is `"in"`, `"out"`, or `"spent"` for an invitation that is used or out of date.
 
-Pass the same setting to the extension as `door`, and a player who invites someone hears when the owner must list them first.
+Pass the same setting to the extension as `door`, and set `door: true` in the `invites` of each card whose channel asks it. A player who invites someone there hears when the owner must list them first.
 
 In each channel file, set `turnPolicy: "queue"`. Then a message waits for the one before it, and messages sent together get one reply.
 
@@ -107,7 +107,7 @@ Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/storyteller/tr
 - People in the world are quoted exactly.
 - "Start over" asks the player first. A new game begins only if their own next message says yes. Someone else's "yes" counts for nothing, and neither does one in a turn that someone else's message joined.
 - In a shared game, every answer starts with what the others did that this player perceived since the last one, from the world's own feed for that player. Nothing one player perceived reaches another's thread.
-- A friend who joins is told that an AI runs the world, who else is in the game and what the others will see of them.
+- A friend who joins is told that an AI runs the world, who else is in the game and what the others will see of them. Naming everyone needs a store. Without one, they are told that other friends may be there too, and the names of those in the same place.
 - The storyteller never writes to someone who hasn't written first. No tool takes a recipient.
 - If the world can't be reached, the player is told so.
 - If the result of an action is lost, the storyteller looks at the world before it acts again.
