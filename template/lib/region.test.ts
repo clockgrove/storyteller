@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, readFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { promisify } from "node:util";
 
+import { VercelSandbox } from "eve/sandbox/vercel";
+
 import vercel from "../vercel.json" with { type: "json" };
-import { REGION, regionFromVercelId, withRegion } from "./region.ts";
+import { regionFromVercelId, withRegion } from "./region.ts";
 
 const run = promisify(execFile);
 const template = new URL("..", import.meta.url).pathname;
@@ -21,7 +23,8 @@ async function copy() {
 }
 
 async function setup(dir: string, ...args: string[]) {
-  const env = { ...process.env, WORLD_URL: "" };
+  const env = { ...process.env };
+  delete env.WORLD_URL;
   return run(process.execPath, [join(dir, "scripts/setup.ts"), ...args], { cwd: dir, env });
 }
 
@@ -72,6 +75,23 @@ test("setup works out the region of a world on Vercel", async () => {
   }
 });
 
+test("setup reads the world's address from .env.local as dotenv writes it", async () => {
+  const world = createServer((_, response) => {
+    response.writeHead(405, { "x-vercel-id": "fra1::cdg1::abcde-1766534400000-0123456789ab" }).end();
+  });
+  await new Promise<void>((resolve) => world.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = world.address() as { port: number };
+    const dir = await copy();
+    await writeFile(join(dir, ".env.local"), `# my world\nexport WORLD_URL="http://127.0.0.1:${port}/mcp" # the cave\n`);
+    const { stdout } = await setup(dir);
+    assert.match(stdout, new RegExp(`Your world http://127\\.0\\.0\\.1:${port}/mcp runs in cdg1`));
+    assert.deepEqual(await regions(dir), ["cdg1"]);
+  } finally {
+    world.close();
+  }
+});
+
 test("setup asks, and changes nothing, when it can't tell where the world runs", async () => {
   const world = createServer((_, response) => response.writeHead(405).end());
   await new Promise<void>((resolve) => world.listen(0, "127.0.0.1", resolve));
@@ -85,6 +105,13 @@ test("setup asks, and changes nothing, when it can't tell where the world runs",
   }
 });
 
-test("the sandbox and anything else the storyteller creates use the functions' region", () => {
-  assert.equal(REGION, vercel.regions[0]);
+test("the sandbox is created in the functions' region", async () => {
+  const environment = mock.method(VercelSandbox, "environment");
+  try {
+    await import("../agent/sandbox.ts");
+    assert.equal(environment.mock.callCount(), 1);
+    assert.equal(environment.mock.calls[0].arguments[0]?.region, vercel.regions[0]);
+  } finally {
+    environment.mock.restore();
+  }
 });

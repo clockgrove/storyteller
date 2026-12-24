@@ -2,7 +2,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
-import { parseArgs } from "node:util";
+import { parseArgs, parseEnv } from "node:util";
 
 import { isRegion, REGIONS, regionFromVercelId, regionOf, withRegion } from "../lib/region.ts";
 
@@ -10,7 +10,7 @@ const CAVE = "https://cave.clockgrove.dev/mcp";
 const file = new URL("../vercel.json", import.meta.url);
 
 const { values, positionals } = parseArgs({ options: { region: { type: "string" } }, allowPositionals: true });
-const world = positionals[0] ?? process.env.WORLD_URL ?? (await fromEnvFile()) ?? CAVE;
+const world = positionals[0] || process.env.WORLD_URL || (await fromEnvFile()) || CAVE;
 const text = await readFile(file, "utf8").catch(() => "");
 const now = regionOf(text.trim() ? JSON.parse(text) : {});
 
@@ -33,8 +33,7 @@ console.log("Commit vercel.json and deploy again for it to take effect.");
 /** WORLD_URL from .env.local, where `npx eve link` and the guide keep it. */
 async function fromEnvFile(): Promise<string | undefined> {
   const env = await readFile(new URL("../.env.local", import.meta.url), "utf8").catch(() => "");
-  const line = env.split("\n").find((l) => l.startsWith("WORLD_URL="));
-  return line?.slice("WORLD_URL=".length).trim().replace(/^["']|["']$/g, "") || undefined;
+  return parseEnv(env).WORLD_URL || undefined;
 }
 
 /** The region a world on Vercel answers from, or nothing for a world hosted elsewhere or out of reach. */
