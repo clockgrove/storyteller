@@ -54,6 +54,8 @@ function thread(phone: string, config: Partial<TableConfig> = {}) {
   };
 }
 const does = (...wishes: string[]) => (players: ReturnType<typeof table>, ctx: ReturnType<typeof from>) => players.act(wishes.map((wish) => ({ do: wish })), ctx);
+/** All that follows "Invitation:", as the join tool asks for it. */
+const lineIn = (message: string) => message.match(/Invitation: (.+)/)![1]!;
 const codeIn = (message: string) => message.match(/Invitation: (\S+)/)![1]!;
 
 test("two players in two threads part, one stops a sound, both ask what happened, and they win", async () => {
@@ -231,22 +233,59 @@ test("where the owner's door isn't asked, as in the browser, an invitation doesn
   }
 });
 
-test("a third player is told of the friend who joined before, by name with a store and as a maybe without", async () => {
+test("a third player is told of the friend who joined before, whom nobody there can see", async () => {
   cave.close();
   cave = await fakeCave(3);
   for (const config of [{ store: mapStore().store, secret: SECRET }, {}]) {
     const [ada, bo, cy] = [thread(ADA, config), thread(BO, config), thread(CY, config)];
     await ada.says("play", (players, ctx) => players.start(ctx, "Ada"));
     await ada.says("bring bo", (players, ctx) => players.invite(ctx));
-    await bo.says("join", (players, ctx) => players.join(ctx, codeIn(ada.posted[0]!), "Bo"));
+    await bo.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[0]!), "Bo"));
     // Both leave the hut, so Cy sees neither on arriving.
     await ada.says("go", does("go mouth"));
     await bo.says("go", does("go mouth"));
     await ada.says("bring cy", (players, ctx) => players.invite(ctx));
-    const joined = await cy.says("join", (players, ctx) => players.join(ctx, codeIn(ada.posted[1]!), "Cy"));
+    const joined = await cy.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[1]!), "Cy"));
     assert.equal(joined.people, undefined);
-    const { alsoInThisGame } = joined.tellThemFirst as Json;
-    if (config.store) assert.deepEqual(alsoInThisGame, ["Ada", "Bo"]);
-    else assert.match(String(alsoInThisGame), /^Whoever sent them the invitation, and maybe other friends/);
+    assert.deepEqual((joined.tellThemFirst as Json).alsoInThisGame, ["Ada", "Bo"], config.store ? "with a store" : "without one");
   }
+});
+
+test("without a store, a friend who joined out of the inviter's sight is told of as one who may be there", async () => {
+  cave.close();
+  cave = await fakeCave(4);
+  const [ada, bo, cy, dee] = [thread(ADA), thread(BO), thread(CY), thread("+15550001111")];
+  await ada.says("play", (players, ctx) => players.start(ctx));
+  // Ada gives a name only now, and is away when Bo comes.
+  await ada.says("it's Ada, bring bo", (players, ctx) => players.invite(ctx, "Ada", {}, "Bo"));
+  assert.match(ada.posted[0]!, /\nInvitation: \S{43} \(in the game: Ada\)\n/);
+  await ada.says("go", does("go mouth", "go stairs"));
+  await bo.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[0]!), "Bo"));
+  await bo.says("go", does("go mouth"));
+  await ada.says("bring my sister", (players, ctx) => players.invite(ctx, undefined, {}, "+1 555 000 1111"));
+  assert.match(ada.posted[1]!, /\(in the game: Ada; also invited: Bo\)\n/);
+  const joined = await cy.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[1]!), "Cy"));
+  const told = joined.tellThemFirst as Json;
+  assert.deepEqual([told.alsoInThisGame, told.mayAlsoBeInThisGame], [["Ada"], ["Bo"]]);
+  assert.match(String(told.note), /invited after that may be in the game too/);
+  // Ada meets Bo, who is then sure, and never Cy, whose number goes no further.
+  await ada.says("go", does("go mouth"));
+  await ada.says("bring dee", (players, ctx) => players.invite(ctx, undefined, {}, "Dee"));
+  assert.match(ada.posted[2]!, /\(in the game: Ada, Bo; also invited: someone else\)\n/);
+  assert.equal((await dee.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[2]!), "bo"))).error, "name-taken");
+  // The code alone still lets them in.
+  const bare = await dee.says("join", (players, ctx) => players.join(ctx, codeIn(ada.posted[2]!), "Dee"));
+  assert.match(String((bare.tellThemFirst as Json).alsoInThisGame), /^Whoever sent them the invitation/);
+});
+
+test("without a store, an inviter who never gave a name is listed as the world names them", async () => {
+  cave.close();
+  cave = await fakeCave(3);
+  const [ada, bo, cy] = [thread(ADA), thread(BO), thread(CY)];
+  await ada.says("play", (players, ctx) => players.start(ctx));
+  await ada.says("bring bo", (players, ctx) => players.invite(ctx));
+  await bo.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[0]!), "Bo"));
+  await ada.says("bring cy", (players, ctx) => players.invite(ctx));
+  const joined = await cy.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[1]!), "Cy"));
+  assert.deepEqual([(joined.tellThemFirst as Json).alsoInThisGame, joined.people], [["Visitor 1", "Bo"], ["Visitor 1", "Bo"]]);
 });

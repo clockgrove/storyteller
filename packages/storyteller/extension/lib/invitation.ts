@@ -48,13 +48,58 @@ export function codesIn(text: string): string[] {
   return [...new Set([...text.toUpperCase().matchAll(CODE)].map(([, a, b]) => `${a}-${b}`))].slice(0, 3);
 }
 
+/** Who else is in a game, as far as the inviter's thread knows when it makes an invitation. */
+export interface Others {
+  /** The inviter first, then everyone they have met there. */
+  playing: string[];
+  /** Friends invited before who may have joined out of the inviter's sight. */
+  invited: string[];
+}
+
+const UNNAMED = "someone else";
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** A name fit for the invitation's list, or null. A run of digits may be a phone number, which goes to nobody. */
+export function nameFor(name: string | null | undefined): string | null {
+  const plain = (name ?? "").replace(/[\s(),;:]+/g, " ").trim();
+  return plain && (plain.match(/\d/g) ?? []).length < 5 ? plain : null;
+}
+
+/** Without a store, what the inviter's thread knows of the game: `met` is certain, and `invited` may have come unseen. */
+export function othersFor(inviter: string, met: string[], invited: (string | null)[], friend: string | null): Others {
+  const seen = met.flatMap((name) => nameFor(name) ?? []);
+  const unseen = invited.filter((name) => name === null || !seen.some((other) => same(other, name)));
+  // Someone met under a name no invitation was for is one of the friends who weren't named.
+  for (const name of seen) {
+    if (!invited.some((other) => other !== null && same(other, name)) && unseen.includes(null)) unseen.splice(unseen.indexOf(null), 1);
+  }
+  return {
+    playing: [inviter, ...seen],
+    // With as many met as invited, nobody is left to have come unseen.
+    invited: seen.length >= invited.length ? [] : [...new Set(unseen.filter((name) => !(name && friend && same(name, friend))).map((name) => name ?? UNNAMED))],
+  };
+}
+
+/** The names that follow the code on the invitation's line, so they reach the friend's thread with no store. */
+const listed = ({ playing, invited }: Others): string => {
+  const parts = [...(playing.length > 0 ? [`in the game: ${playing.join(", ")}`] : []), ...(invited.length > 0 ? [`also invited: ${invited.join(", ")}`] : [])];
+  return parts.length > 0 ? ` (${parts.join("; ")})` : "";
+};
+
+/** The names `listed` wrote, from the invitation's line as the friend sent it. */
+export function othersIn(line: string): Others {
+  const after = (label: string) =>
+    (line.match(new RegExp(`${label}:([^;:()]*)`, "i"))?.[1] ?? "").split(",").flatMap((name) => nameFor(name) ?? []).slice(0, 8);
+  return { playing: after("in the game"), invited: after("also invited") };
+}
+
 /** The message a player forwards, in their voice, since it reaches the friend from them. */
-export function wording(code: string, to: string | undefined, expiresAt: string | null, now = Date.now()): string {
+export function wording(code: string, to: string | undefined, expiresAt: string | null, others: Others = { playing: [], invited: [] }, now = Date.now()): string {
   const hours = expiresAt ? Math.floor((Date.parse(expiresAt) - now) / 3_600_000 + 0.1) : 0;
   return [
     "Come and play a small world with me. You explore it by writing, and an AI tells the story.",
     `To join, send this whole message to ${to ?? "the storyteller I play with (ask me where)"}, and add the name you want to go by.`,
-    `Invitation: ${code}`,
+    `Invitation: ${code}${listed(others)}`,
     `It lets one person in${hours > 0 ? `, within ${hours === 1 ? "an hour" : `${hours} hours`}` : ""}.`,
   ].join("\n\n");
 }

@@ -45,7 +45,11 @@ You each keep your own chat, and it tells you only what you saw and heard yourse
 
 Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
 
-A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the code is a long one from the world, and it works the same. Your friend is then told that others may be in the game, with the names of only those in the same place.
+A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the code is a long one from the world, and the names you know follow it:
+
+> Invitation: q3Zk…9Tw (in the game: Ada, Bo; also invited: Dee)
+
+Those are you, the friends you have met in the game, and friends you invited before who may have joined since. Your friend is told all of them, and that someone invited later may be there too. Say who each invitation is for, so that the next friend can be told.
 
 ### Keep games in your own store
 

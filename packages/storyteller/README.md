@@ -109,7 +109,7 @@ Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/storyteller/tr
 - People in the world are quoted exactly.
 - "Start over" asks the player first. A new game begins only if their own next message says yes. Someone else's "yes" counts for nothing, and neither does one in a turn that someone else's message joined.
 - In a shared game, every answer starts with what the others did that this player perceived since the last one, from the world's own feed for that player. Nothing one player perceived reaches another's thread.
-- A friend who joins is told that an AI runs the world, who else is in the game and what the others will see of them. Naming everyone needs a store. Without one, they are told that other friends may be there too, and the names of those in the same place.
+- A friend who joins is told that an AI runs the world, who else is in the game and what the others will see of them. With a store, everyone in the game is named. Without one, the invitation carries the names its sender's chat knows: the sender, everyone they have met in the game, and friends invited before who may have joined.
 - The storyteller never writes to someone who hasn't written first. No tool takes a recipient.
 - If the world can't be reached, the player is told so.
 - If the result of an action is lost, the storyteller looks at the world before it acts again.

@@ -6,7 +6,7 @@
 import type { Invites } from "./card.ts";
 import type { WhoGetsIn } from "./door.ts";
 import { act as actIn, ask, invitation, joinGame, news as newsIn, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
-import { codesIn, newCode, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
+import { codesIn, nameFor, newCode, othersFor, othersIn, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { actLive, enter, lookLive, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { seal, unseal } from "./seal.ts";
@@ -73,9 +73,10 @@ const LOCKED = refuse(
   "The player's saved game can no longer be opened, so it can't be played. Tell them, and offer to start a new one, which replaces it.",
 );
 
-/** Without a store, one thread can't know who joined from another, and the world shows a visitor only who is near. */
-const OTHERS_UNKNOWN =
-  "Whoever sent them the invitation, and maybe other friends that person let in before. Only those in the same place can be named, so say that there may be others.";
+/** For an invitation that came without its names. */
+const OTHERS_UNKNOWN = "Whoever sent them the invitation, and maybe other friends that person let in. Say that there may be others.";
+/** An invitation's names are from when it was made, and the world lists nobody. */
+const OTHERS_SINCE = "These are from when the invitation was made. Someone invited after that may be in the game too.";
 
 const OWNER_LISTS = "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first.";
 
@@ -172,16 +173,25 @@ export function table(config: () => TableConfig, saved: Saved) {
    * An invitation to the sender's game, as `forward`, for the channel to post on its own. The sender passes it
    * on: nothing here knows or reaches the friend. With a store it carries a short code, without one the world's own.
    */
-  async function inviteIn(slot: Slot, seat: string, called: string | undefined, invites: Invites, signal?: AbortSignal): Promise<Json> {
+  async function inviteIn(slot: Slot, seat: string, called: string | undefined, invites: Invites, friend: string | undefined, signal?: AbortSignal): Promise<Json> {
     const made = await invitation(config().url, slot, signal);
     if ("refused" in made) return made.refused;
-    const { game, called: known } = slot.get();
+    const { game, called: known, met, invited } = slot.get();
     // Only a private game gets here, and it has an id.
     const gameId = game!.gameId!;
     const book = kept();
     let code = made.invitation;
     let name = known;
-    if (book) {
+    let others;
+    if (!book) {
+      // Only who started the game can invite, so this thread knows of every friend it was opened to, and the world
+      // calls them "Visitor 1" when they gave no name.
+      name ??= called ?? null;
+      const guest = nameFor(friend);
+      others = othersFor(nameFor(name) ?? "Visitor 1", met, invited, guest);
+      const again = guest !== null && invited.some((other) => other?.toLowerCase() === guest.toLowerCase());
+      slot.update((thread) => ({ ...thread, called: name, invited: again ? invited : [...invited, guest] }));
+    } else {
       code = newCode();
       try {
         const people = (await book.people(gameId)) ?? { starter: seat, names: [known ?? "Visitor 1"], aliases: {} };
@@ -199,7 +209,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     }
     const { door } = config();
     return {
-      forward: wording(code, invites.to, made.expiresAt),
+      forward: wording(code, invites.to, made.expiresAt, others),
       sent: "The invitation has gone out in this chat as a message of its own, just above your reply. Say it is there to forward to one friend, who joins by sending it here. Don't repeat it, and don't offer to send it yourself.",
       ...(name ? { friendSees: name } : {}),
       ...(invites.door && (door === "listed" || (door === "invited" && !book)) ? { owner: OWNER_LISTS } : {}),
@@ -229,13 +239,15 @@ export function table(config: () => TableConfig, saved: Saved) {
     if (found && (found.used || (found.takenBy && found.takenBy !== seat))) {
       return refuse("invitation-refused", "Someone has already used this invitation. Say so, and that their friend can ask for a new one.");
     }
-    if (called && people?.names.some((name) => name.toLowerCase() === called.toLowerCase())) {
+    // Without the store's list, the names came with the invitation.
+    const carried = people ? null : othersIn(given);
+    const others = people?.names ?? carried!.playing;
+    if (called && others.some((name) => name.toLowerCase() === called.toLowerCase())) {
       return refuse("name-taken", "Someone in the game already has that name. Ask what else they want to be called.");
     }
     const invited = found?.invitation ?? given.match(/[\w-]{20,}/)?.[0] ?? given.trim();
-    const joined = await joinGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), invited, called, people?.aliases);
+    const joined = await joinGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), invited, called, people?.aliases ?? (others[0] ? { "Visitor 1": others[0] } : {}));
     if (joined.error) return joined;
-    const others = people?.names ?? [];
     if (book && code && found) {
       try {
         await book.setInvitation(code, { ...found, takenBy: seat, used: true });
@@ -249,6 +261,8 @@ export function table(config: () => TableConfig, saved: Saved) {
       tellThemFirst: {
         ai: "An AI runs this world and tells its story.",
         alsoInThisGame: others.length > 0 ? others : OTHERS_UNKNOWN,
+        ...(carried?.invited.length ? { mayAlsoBeInThisGame: carried.invited } : {}),
+        ...(carried && others.length > 0 ? { note: OTHERS_SINCE } : {}),
         othersSee: `${called ? `The name ${called}` : "A number for a name, such as Visitor 2, since they gave none"}, and, when in the same place, what they do and say there and when they come and go. Not what they write here.`,
       },
     };
@@ -259,8 +273,8 @@ export function table(config: () => TableConfig, saved: Saved) {
       play(ctx, (slot) => config().live
         ? enter(config().url, slot, ctx.abortSignal)
         : startGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), called), true),
-    invite: async (ctx: TurnContext, called?: string, invites: Invites = {}): Promise<Json> =>
-      config().live ? noneToInviteTo(invites) : play(ctx, (slot, seat) => inviteIn(slot, seat, called, invites, ctx.abortSignal)),
+    invite: async (ctx: TurnContext, called?: string, invites: Invites = {}, friend?: string): Promise<Json> =>
+      config().live ? noneToInviteTo(invites) : play(ctx, (slot, seat) => inviteIn(slot, seat, called, invites, friend, ctx.abortSignal)),
     join: async (ctx: TurnContext, given: string, called?: string): Promise<Json> =>
       config().live ? NONE_TO_JOIN : play(ctx, (slot, seat) => joinIn(slot, seat, ctx, given, called), true),
     act: (wishes: Wish[], ctx: TurnContext) =>

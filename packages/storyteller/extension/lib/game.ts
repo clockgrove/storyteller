@@ -34,11 +34,15 @@ export interface Thread {
   called: string | null;
   /** The names people go by, for those the world only numbers, such as "Visitor 1". */
   aliases: Record<string, string>;
+  /** The other visitors this player has met in the game. */
+  met: string[];
+  /** Whom this player made invitations for, null for a friend they didn't name. */
+  invited: (string | null)[];
 }
 
 export const newThread = (): Thread => ({
   game: null, askedInTurn: null, resultLost: false, over: false, scene: null, known: newKnown(), score: null,
-  shared: false, after: 0, called: null, aliases: {},
+  shared: false, after: 0, called: null, aliases: {}, met: [], invited: [],
 });
 
 /** The part of an eve state handle this file needs. */
@@ -58,6 +62,13 @@ export const UNREACHABLE = refuse(
 async function ownCall(url: string, slot: Slot, game: Game, tool: string, args: Json = {}, signal?: AbortSignal): Promise<WorldReply> {
   const reply = await callTool(url, tool, { ...args, gameId: game.gameId, token: game.token }, signal);
   return reply.reached ? { reached: true, value: renamed(reply.value, slot.get().aliases) as Json } : reply;
+}
+
+/** Remembers the other visitors among these people by name. */
+function meet(slot: Slot, game: Game, people: unknown[]): void {
+  const names = people.filter(isJson).flatMap(({ id, kind, name }) => (kind === "visitor" && id !== game.guestId && typeof name === "string" ? [name] : []));
+  const met = [...new Set([...slot.get().met, ...names])];
+  if (met.length > slot.get().met.length) slot.update((thread) => ({ ...thread, met }));
 }
 
 function renamed(value: unknown, aliases: Record<string, string>): unknown {
@@ -119,6 +130,7 @@ async function look(url: string, slot: Slot, game: Game, full: boolean, signal?:
   const reply = await ownCall(url, slot, game, "look", {}, signal);
   if (!reply.reached) return UNREACHABLE;
   if (reply.value.ok === false || reply.value.error) return lost(slot, reply.value);
+  if (Array.isArray(reply.value.people)) meet(slot, game, reply.value.people);
   const { scene, known } = readScene(reply.value, slot.get().known, game.guestId);
   const view = showScene(scene, known, full);
   const ended = isJson(reply.value.answer) && finished(reply.value.answer);
@@ -251,6 +263,7 @@ export async function news(url: string, slot: Slot, signal?: AbortSignal): Promi
   if (!reply.reached || !Array.isArray(reply.value.perceptions)) return {};
   const entries = reply.value.perceptions.filter(isJson);
   if (entries.length === 0) return {};
+  meet(slot, game, entries.map(({ perception }) => isJson(perception) && perception.person));
   // An entry that is its own cause is someone else's doing. One that names an earlier position is the player's.
   const fresh = entries.filter((entry) => resultLost || entry.cause === entry.position);
   const won = fresh.some(({ perception }) => isJson(perception) && perception.kind === "won");
