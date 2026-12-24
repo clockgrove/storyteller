@@ -10,5 +10,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["extension/**/*.ts", "test/**/*.ts"]
+  "include": ["extension/**/*.ts", "test/**/*.ts"],
+  // Laid over a copy of the template, where eve compiles them.
+  "exclude": ["test/texting"]
 }

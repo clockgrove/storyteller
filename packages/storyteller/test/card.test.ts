@@ -38,6 +38,7 @@ test("a card says how to write, the pace, one turn, what it shows, the group and
   const alone = showCard({ ...slack, group: false, who: "sure" });
   assert.match(alone, /One person plays/);
   assert.match(alone, /tells you who wrote each message, and you can trust it/);
+  assert.equal(showCard({ ...slack, invites: { to: "+1 555 010 0199" } }), told, "where a friend writes is not for the model");
 });
 
 test("each channel gets its own card, and a channel with none gets the texting card", () => {
@@ -49,7 +50,7 @@ test("each channel gets its own card, and a channel with none gets the texting c
 
 test("the template's eve channel exports the texting card, and the long-form card on CARD=long-form", async () => {
   const texting = await eveCard(undefined);
-  assert.deepEqual(texting, DEFAULT_CARD, "texting stays as it was");
+  assert.deepEqual(texting, { ...DEFAULT_CARD, invites: {} }, "texting stays as it was, and the page shows invitations");
   assert.match(showCard(texting), /at most 3 short sentences, about 300 characters/);
   assert.match(showCard(texting), /Plain text for a phone/);
 

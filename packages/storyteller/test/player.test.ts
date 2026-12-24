@@ -6,6 +6,8 @@ import { z } from "zod";
 import { NOBODY, playerOf, seatOf } from "../extension/lib/player.ts";
 import { table } from "../extension/lib/table.ts";
 import act from "../extension/tools/act.ts";
+import invite from "../extension/tools/invite.ts";
+import join from "../extension/tools/join.ts";
 import look from "../extension/tools/look.ts";
 import more from "../extension/tools/more.ts";
 import nothingToDo from "../extension/tools/nothing_to_do.ts";
@@ -51,8 +53,8 @@ test("no tool lets the model name a player: the player comes only from eve's rec
   const offered = await (more as unknown as Record<symbol, (ctx: object) => Promise<Record<string, { inputSchema: z.ZodType }>>>)[dynamic]!({
     session: { id: "chat-1" }, memo: () => Promise.resolve(["recap", "why", "hint"]),
   });
-  const tools = { act, look, start, nothing_to_do: nothingToDo, ...offered };
-  assert.deepEqual(Object.keys(tools).sort(), ["act", "hint", "look", "nothing_to_do", "recap", "start", "why"]);
+  const tools = { act, invite, join, look, start, nothing_to_do: nothingToDo, ...offered };
+  assert.deepEqual(Object.keys(tools).sort(), ["act", "hint", "invite", "join", "look", "nothing_to_do", "recap", "start", "why"]);
   const fields = (schema: unknown): string[] => {
     if (Array.isArray(schema)) return schema.flatMap(fields);
     if (typeof schema !== "object" || schema === null) return [];
