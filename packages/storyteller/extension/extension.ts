@@ -1,9 +1,23 @@
 import { defineExtension } from "eve/extension";
 import { z } from "zod";
 
+import type { Store } from "./lib/table.ts";
+
+const isStore = (value: unknown): value is Store =>
+  typeof value === "object" && value !== null && typeof (value as Store).get === "function" && typeof (value as Store).set === "function";
+
 export default defineExtension({
-  config: z.object({
-    /** The world's MCP address, such as https://cave.clockgrove.dev/mcp. */
-    url: z.url(),
-  }),
+  config: z
+    .object({
+      /** The world's MCP address, such as https://cave.clockgrove.dev/mcp. */
+      url: z.url(),
+      /**
+       * Where each person's games are kept, such as Redis or a database table. Without one, a game stays in
+       * the conversation's saved state, which is all solo play in the browser needs.
+       */
+      store: z.custom<Store>(isStore, "A store has async get(key) and set(key, value).").optional(),
+      /** Seals game tokens in the store and hides who the players are. Needed with a store: 16 characters or more. */
+      secret: z.string().min(16).optional(),
+    })
+    .refine((config) => !config.store || config.secret, { message: "A store needs a secret, so tokens are never kept in the clear.", path: ["secret"] }),
 });
