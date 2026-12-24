@@ -61,7 +61,7 @@ test("a saved two-player trace holds no token, game id or phone number", async (
 
   assert.equal(world.games.length, 2, "both players played");
   assert.ok(world.calls.some((call) => call.name === "act"), "actions reached the world");
-  assert.ok(trace.some(({ read }) => JSON.stringify(read).includes("[hidden]")), "the world's secrets were in its answers, and hidden");
+  assert.ok(trace.some(({ read }) => JSON.stringify(read).includes("Call [hidden] if lost.")), "the world's number was in its answers, and hidden");
   const digits = (text: string) => text.replace(/\D/g, "");
   const savedDigits = digits(saved);
   for (const { gameId, token, guestId } of world.games) {

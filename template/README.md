@@ -23,6 +23,10 @@ Only people with the access code. Without a code, the chat stays closed.
 
 To let a friend play, send them the link and the code. Each browser gets its own game.
 
+### Keep games in your own store
+
+At first each game is kept with its chat, which needs nothing from you. To keep each person's games in your own store, such as Redis, return it from `ownersStore` in `lib/store.ts`, and add `STORYTELLER_SECRET` (16 characters or more) in your Vercel project under **Settings**, then **Environment Variables**. The secret seals each game's token in the store. The store also keeps each person's spending for the day across chats.
+
 To shut everyone out, change `ACCESS_CODE` in your Vercel project under **Settings**, then **Environment Variables**. Then redeploy.
 
 ## Point it at your own world
@@ -44,7 +48,10 @@ You pay, not your players. Vercel bills your account for the model and for hosti
 
 There are two limits:
 
-- **One conversation** stops after $1 of model use. The player sees "This chat has reached its limit" and can start a new chat, which begins a new game. Change the amount in `agent/agent.ts`.
+- **One conversation** gets $1 of model use. Then whoever writes is told the chat has used all it has, and gets no more answers there. Their game is kept.
+- **One person** gets $3 of model use a day. Then they are told to come back tomorrow, and their game is kept. Other people in the chat play on. Without a store (see above), a person's total is counted per chat.
+
+Change the amounts in `lib/spend.ts`. A chat that somehow reaches $2 stops for good, with its game: "This chat has reached its limit". Change that backstop there too.
 - **Everything together** has no limit until you set one, except your credit. Open **AI Gateway**, then **Budgets**, then **Projects** in Vercel. Pick this project, enter an amount and choose **daily**. When it is spent, players see that the storyteller can't answer right now. Their games are kept, and they can go on when the budget resets.
 
 You can choose another model in `agent/agent.ts`. If it hasn't started to answer after 4 seconds, a second model takes over for the next 5 minutes. That one is named in `lib/loop.ts`. Some models need credits you have bought.
@@ -141,7 +148,7 @@ Choose **Vercel Connect**. It creates a Slack app and asks you to install it in 
 
 Then run `npx eve deploy`.
 
-Mention the app in a channel to start a game. Each thread is one game, and everyone in the thread shares it. Mention the app each time you want it to act. You can also send it a direct message.
+Mention the app in a channel to start a game. Each person in a thread has their own game, and only you can confirm starting yours over. Mention the app each time you want it to act. You can also send it a direct message.
 
 Anyone in your Slack workspace can play, and so can outside people in shared channels. You pay.
 

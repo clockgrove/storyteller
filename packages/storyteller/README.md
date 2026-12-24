@@ -18,7 +18,21 @@ import world from "@clockgrove/storyteller";
 export default world({ url: "https://cave.clockgrove.dev/mcp" });
 ```
 
-`url` is the only setting. It is the world's address, and it ends in `/mcp`. The world must run Clockgrove 0.111 or later and let guests start a private game.
+`url` is the world's address, and it ends in `/mcp`. The world must run Clockgrove 0.111 or later and let guests start a private game.
+
+To keep each person's games in your own store instead of the conversation's saved state, add `store` and `secret`:
+
+```ts
+export default world({
+  url: "https://cave.clockgrove.dev/mcp",
+  // Any async key-value store of strings, such as Redis.
+  store: { get: (key) => redis.get(key), set: (key, value) => redis.set(key, value) },
+  // 16 characters or more. It seals each game's token in the store.
+  secret: process.env.STORYTELLER_SECRET,
+});
+```
+
+A store without a secret is refused. Solo play in the browser needs neither.
 
 In each channel file, set `turnPolicy: "queue"`. Then a message waits for the one before it, and messages sent together get one reply.
 
@@ -28,16 +42,16 @@ Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/storyteller/tr
 
 ## What it does
 
-- Each conversation has its own game. The game goes on when the player comes back.
+- Each person in a conversation has their own game. The player is the channel and the sender that channel checked, as eve recorded them for the message, with how sure the channel is. The model can't name a player: no tool takes one. The game goes on when the player comes back.
 - The model reads the world's answers, in names and never ids, and puts them in a few short sentences.
 - Several requests in one message are done in order, up to the first refusal. "Go back to the hut" follows the way the player came. It uses the narrator voice the world asks for.
 - People in the world are quoted exactly.
-- "Start over" asks the player first. A new game begins only if their next message says yes.
+- "Start over" asks the player first. A new game begins only if their own next message says yes. Someone else's "yes" counts for nothing, and neither does one in a turn that someone else's message joined.
 - If the world can't be reached, the player is told so.
 - If the result of an action is lost, the storyteller looks at the world before it acts again.
 - Recaps, reasons and hints appear when the world offers them.
 
-The world gives each game a secret token. The package keeps the token in the conversation's saved state and adds it to each call. The model never sees it, and it never appears in replies, events or logs. Your workflow store does hold it, so protect that store.
+The world gives each game a secret token. The package keeps the token in your store, sealed with AES-256-GCM, or without a store in the conversation's saved state, and adds it to each call. The model never sees the token, the game's id or a phone number, and they never appear in replies or logs. Without a store your workflow store does hold the token, so protect that store. Players are saved under a keyed hash, never their sender id, which can be a phone number.
 
 ## Cost
 

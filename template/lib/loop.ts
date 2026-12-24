@@ -1,5 +1,7 @@
 import { defaultCoreHarness, defineHarness } from "eve/experimental/harness";
 
+import { limits } from "./spend.ts";
+
 /** A reply takes two model calls or more. When one has not begun by now, another model takes over. */
 const SLOW_MS = 4_000;
 const BACKUP = "openai/gpt-6-luna";
@@ -42,5 +44,8 @@ export const rules = defineHarness({
   },
 });
 
-/** The rules go inside eve's own loop. Outside it, eve would try a slow model five times before the backup's turn. */
-export const loop = { replace: defineHarness({ use: [defaultCoreHarness, rules] }) };
+/**
+ * The rules go inside eve's own loop. Outside it, eve would try a slow model five times before the backup's turn.
+ * The spending limits go outside it all, so a chat or person at a limit gets no model call.
+ */
+export const loop = { replace: defineHarness({ use: [limits(), defaultCoreHarness, rules] }) };

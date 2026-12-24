@@ -16,7 +16,7 @@ export interface FakeWorld {
   games: { gameId: string; token: string; guestId: string }[];
   /** Every JSON-RPC method the world was asked for, such as `initialize`. */
   methods: string[];
-  /** Text the world adds to every answer to an action. */
+  /** Text the world adds to every answer to an action, as a sound and after its JSON. */
   aside: string;
   close(): void;
 }
@@ -61,7 +61,8 @@ export async function fakeWorld(): Promise<FakeWorld> {
     const answer = { gameId: game.gameId, guestId: game.guestId, outcome: "playing", turn: world.calls.length };
     if (name === "look") return send({ result: structured({ answer, ...place(game.guestId) }) });
     if (name === "recap") return send({ result: structured({ gameId: game.gameId, token: game.token, place: { name: "Yard" }, score: 0, answers: [] }) });
-    return send({ result: { content: [{ type: "text", text: `${JSON.stringify({ answer: { ...answer, sounds: ["A bird sings."] } })} ${world.aside}` }] } });
+    const sounds = ["A bird sings.", ...(world.aside ? [world.aside] : [])];
+    return send({ result: { content: [{ type: "text", text: `${JSON.stringify({ answer: { ...answer, sounds } })} ${world.aside}` }] } });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return Object.assign(world, {
