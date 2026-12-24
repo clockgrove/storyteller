@@ -32,6 +32,7 @@
     "app/**/*.tsx",
     "lib/**/*.ts",
     "evals/**/*.ts",
+    "scripts/**/*.ts",
     "next.config.ts",
     ".next/dev/types/**/*.ts"
   ],
