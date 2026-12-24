@@ -33,7 +33,7 @@ test("a card says how to write, the pace, one turn, what it shows, the group and
   for (const words of [slack.write.length, slack.write.first, slack.write.format, slack.pace, slack.turn, slack.shows]) {
     assert.ok(told.includes(words), words);
   }
-  assert.match(told, /Several people write in this conversation and share one game/);
+  assert.match(told, /Several people write in this conversation\. Say who did what/);
   assert.match(told, /can't be sure who wrote a message/);
   const alone = showCard({ ...slack, group: false, who: "sure" });
   assert.match(alone, /One person plays/);

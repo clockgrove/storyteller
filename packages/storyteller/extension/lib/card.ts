@@ -18,7 +18,7 @@ export const cardSchema = z.object({
   turn: z.string(),
   /** What the app can show besides words, or that it shows only text. */
   shows: z.string(),
-  /** Whether several people share the conversation and its game. */
+  /** Whether several people share the conversation. */
   group: z.boolean(),
   /** "sure" when the app vouches for who wrote each message, "unsure" when it can't. */
   who: z.enum(["sure", "unsure"]),
@@ -57,7 +57,7 @@ export function showCard(card: Card): string {
     `- One turn: ${card.turn}`,
     `- What it can show: ${card.shows}`,
     card.group
-      ? "- Several people write in this conversation and share one game. Say who did what, and answer the person who asked."
+      ? "- Several people write in this conversation. Say who did what, and answer the person who asked."
       : "- One person plays in this conversation.",
     card.who === "sure"
       ? "- The app tells you who wrote each message, and you can trust it."

@@ -1,6 +1,7 @@
 import { defineAgent } from "eve";
 
 import { loop } from "../lib/loop.ts";
+import { BACKSTOP } from "../lib/spend.ts";
 
 export default defineAgent({
   // Any gateway model that can use tools works here.
@@ -9,7 +10,8 @@ export default defineAgent({
   defaultTools: false,
   experimental: { harness: loop },
   limits: {
-    // One conversation stops after this much model use, in US dollars.
-    sessionUsage: { limit: ({ total }) => (total.costUsd ?? 0) >= 1, onExceed: "fail" },
+    // The spending limits per chat and per person are in lib/spend.ts. This one ends a chat and its game,
+    // so it sits above them as a backstop.
+    sessionUsage: { limit: ({ total }) => (total.costUsd ?? 0) >= BACKSTOP, onExceed: "fail" },
   },
 });

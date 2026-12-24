@@ -1,7 +1,7 @@
 import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
-import extension from "../extension.js";
+import extension from "../extension.ts";
 import { call } from "../lib/thread.ts";
 import { listTools } from "../lib/world.ts";
 

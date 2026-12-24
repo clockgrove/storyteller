@@ -1,4 +1,4 @@
-/** One thread's game: starts it, plays it, and keeps its secrets out of everything returned. */
+/** One player's game in one thread: starts it, plays it, and keeps its secrets out of everything returned. */
 
 import { actionFor, learn, lookAt, newKnown, readScene, showAnswer, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
 import { callTool, isJson, type Json } from "./world.ts";
@@ -11,9 +11,10 @@ export interface Game {
   narrator: unknown;
 }
 
+/** One player's game in one thread. Every player has their own, so nobody else's message touches it. */
 export interface Thread {
   game: Game | null;
-  /** The turn in which the player was asked to confirm starting over. */
+  /** The turn in which this player was asked to confirm starting over. */
   askedInTurn: number | null;
   /** An action was sent and its result was lost. */
   resultLost: boolean;
@@ -43,11 +44,16 @@ const UNREACHABLE = refuse(
   "The world could not be reached. Tell the player, and say nothing about what is in the world. They can try again soon.",
 );
 
-export async function startGame(url: string, slot: Slot, turn: number): Promise<Json> {
+/**
+ * Starts a new game for the player. Over a game still going, it first asks them. Only their own next
+ * message in the thread confirms, and not when someone else's message joined that turn (`steered`).
+ */
+export async function startGame(url: string, slot: Slot, turn: number, steered = false): Promise<Json> {
   const { game, askedInTurn } = slot.get();
+  const confirmed = askedInTurn === turn - 1 && !steered;
   // The world knows best whether anything is left to lose: a friend may have won, or the game may be gone.
-  if (game && !slot.get().over && askedInTurn !== turn - 1) await look(url, slot, game, false);
-  if (game && !slot.get().over && askedInTurn !== turn - 1) {
+  if (game && !slot.get().over && !confirmed) await look(url, slot, game, false);
+  if (game && !slot.get().over && !confirmed) {
     slot.update((thread) => ({ ...thread, askedInTurn: turn }));
     return refuse(
       "confirm-first",
@@ -193,7 +199,14 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
 
 const HIDDEN_KEYS = new Set(["gameId", "token", "guestId", "narrator"]);
 
-/** A copy without the game's id or token, in which every other id reads as the name it stands for. */
+/**
+ * A phone number: 7 to 15 digits after a "+" or a bracketed area code, with spaces, dots, dashes or brackets
+ * between them, or a plain 3-3-4 number such as 555-987-6543. Other runs of digits, a date or a puzzle's code,
+ * are the world's own words and stay.
+ */
+const PHONE = /(?<![\w+])(?:\+\d|\(\d{2,5}\)\s?\d)(?:[\s.()-]{0,2}\d){5,14}(?!\w)|(?<![\w.+-])\d{3}([.-])\d{3}\1\d{4}(?![\w-])/g;
+
+/** A copy without the game's id or token or any phone number, in which every other id reads as the name it stands for. */
 export function hide(value: Json, game: Game, { names }: Known): Json {
   const whole = (id: string) => new RegExp(`(?<![\\w.-])${id.replace(/[^\w]/g, "\\$&")}(?![\\w-])`, "g");
   const swaps = Object.entries(names).map(([id, name]) => [whole(id), name] as const);
@@ -202,7 +215,7 @@ export function hide(value: Json, game: Game, { names }: Known): Json {
       let text = item.replaceAll(game.token, "[hidden]").replaceAll(game.gameId, "[hidden]");
       if (game.guestId) text = text.replaceAll(game.guestId, "you");
       for (const [id, name] of swaps) text = text.replace(id, () => name);
-      return text;
+      return text.replace(PHONE, "[hidden]");
     }
     if (Array.isArray(item)) return item.map(clean);
     if (!isJson(item)) return item;
