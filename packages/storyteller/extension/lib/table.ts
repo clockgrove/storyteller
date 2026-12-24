@@ -4,6 +4,7 @@
  */
 
 import { act as actIn, ask, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
+import { actLive, enter, lookLive, news } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { seal, unseal } from "./seal.ts";
 import type { Json } from "./world.ts";
@@ -18,6 +19,8 @@ export interface TableConfig {
   readonly url: string;
   readonly store?: Store | undefined;
   readonly secret?: string | undefined;
+  /** Players enter the world's shared, live place instead of games of their own. */
+  readonly live?: boolean | undefined;
 }
 
 /** One player's game, and how many times the chat had been shortened when it was saved. */
@@ -74,6 +77,8 @@ class StoreError extends Error {}
 
 export function table(config: () => TableConfig, saved: Saved) {
   const secret = () => config().secret ?? NO_SECRET;
+  /** A guest in the live world is another seat, so turning `live` on or off leaves private games as they were. */
+  const seatIn = (ctx: SeatContext) => `${config().live ? "live-" : ""}${seatOf(playerOf(ctx.session.auth.current), secret())}`;
   const keyOf = (seat: string, ctx: SeatContext) => `storyteller:game:${seat}:${ctx.session.id}`;
 
   /** The store's copy holds the token sealed. One that won't open, after a new secret or an alteration, is marked locked. */
@@ -91,7 +96,7 @@ export function table(config: () => TableConfig, saved: Saved) {
   };
 
   async function load(ctx: SeatContext): Promise<{ seat: string; thread: Thread; locked: boolean }> {
-    const seat = seatOf(playerOf(ctx.session.auth.current), secret());
+    const seat = seatIn(ctx);
     const { store } = config();
     let kept: (Seat & { locked?: boolean }) | undefined;
     try {
@@ -143,9 +148,16 @@ export function table(config: () => TableConfig, saved: Saved) {
 
   return {
     start: (ctx: TurnContext) =>
-      play(ctx, (slot) => startGame(config().url, slot, ctx.session.turn.sequence, (ctx.session.auth.steeredBy ?? []).length > 0), true),
-    act: (wishes: Wish[], ctx: TurnContext) => play(ctx, (slot) => actIn(config().url, slot, wishes, ctx.abortSignal)),
-    call: (tool: string, args: Json, ctx: TurnContext) => play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal)),
+      play(ctx, (slot) => config().live
+        ? enter(config().url, slot, ctx.abortSignal)
+        : startGame(config().url, slot, ctx.session.turn.sequence, (ctx.session.auth.steeredBy ?? []).length > 0), true),
+    act: (wishes: Wish[], ctx: TurnContext) =>
+      play(ctx, (slot) => (config().live ? actLive : actIn)(config().url, slot, wishes, ctx.abortSignal)),
+    call: (tool: string, args: Json, ctx: TurnContext) =>
+      play(ctx, (slot) => config().live ? lookLive(config().url, slot, ctx.abortSignal) : ask(config().url, slot, tool, args, ctx.abortSignal)),
+    /** What went on around the sender since their last message, for a turn that does nothing. Null in a private game, which waits. */
+    news: async (ctx: TurnContext): Promise<Json | null> =>
+      config().live ? play(ctx, (slot) => news(config().url, slot, ctx.abortSignal)) : null,
     /** The sender's game as it stands, or null. */
     game: async (ctx: SeatContext) => (await load(ctx).catch(() => null))?.thread.game ?? null,
     /** eve shortened the chat, so every game's places are told again. */

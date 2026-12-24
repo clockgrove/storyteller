@@ -4,7 +4,8 @@ import { actionFor, learn, lookAt, newKnown, readScene, showAnswer, showRecap, s
 import { callTool, isJson, type Json } from "./world.ts";
 
 export interface Game {
-  gameId: string;
+  /** Null for a guest in a live world, where there is no game: only a place and a token. */
+  gameId: string | null;
   token: string;
   /** The player's own id in the world. The model sees and sends "you" instead. */
   guestId: string | null;
@@ -37,9 +38,9 @@ export interface Slot {
   update(change: (thread: Thread) => Thread): void;
 }
 
-const refuse = (error: string, reason: string): Json => ({ ok: false, error, reason });
+export const refuse = (error: string, reason: string): Json => ({ ok: false, error, reason });
 
-const UNREACHABLE = refuse(
+export const UNREACHABLE = refuse(
   "world-unreachable",
   "The world could not be reached. Tell the player, and say nothing about what is in the world. They can try again soon.",
 );
@@ -212,7 +213,8 @@ export function hide(value: Json, game: Game, { names }: Known): Json {
   const swaps = Object.entries(names).map(([id, name]) => [whole(id), name] as const);
   const clean = (item: unknown): unknown => {
     if (typeof item === "string") {
-      let text = item.replaceAll(game.token, "[hidden]").replaceAll(game.gameId, "[hidden]");
+      let text = item.replaceAll(game.token, "[hidden]");
+      if (game.gameId) text = text.replaceAll(game.gameId, "[hidden]");
       if (game.guestId) text = text.replaceAll(game.guestId, "you");
       for (const [id, name] of swaps) text = text.replace(id, () => name);
       return text.replace(PHONE, "[hidden]");

@@ -5,6 +5,8 @@ import { card as eve } from "../channels/eve.ts";
 
 export default world({
   url: process.env.WORLD_URL || "https://cave.clockgrove.dev/mcp",
+  // Set WORLD_LIVE=true to let players into the world's shared, live place instead of games of their own.
+  live: process.env.WORLD_LIVE === "true",
   // Each channel's card, under its file name. A channel you add brings its own.
   cards: { eve },
   store: ownersStore(),

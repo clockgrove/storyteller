@@ -33,10 +33,10 @@ export interface Known {
 
 export const newKnown = (): Known => ({ ways: {}, names: {}, heard: [], told: [], described: [] });
 
-const text = (value: unknown) => (typeof value === "string" ? value : "");
-const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isJson) : []);
-const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
-const same = (a: string, b: string) => plain(a) === plain(b);
+export const text = (value: unknown) => (typeof value === "string" ? value : "");
+export const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isJson) : []);
+export const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
+export const same = (a: string, b: string) => plain(a) === plain(b);
 /** Names are compared without case, spare spaces or a leading "the". */
 const plain = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/\bthe /g, "");
 
@@ -47,7 +47,7 @@ const parts = (looks: string) => [...sentences.segment(looks)].map(({ segment })
  * Gives each thing one name of its own. Things of one name are told apart by what only their own
  * description says, such as "box (Red tape)", and by a number when that says nothing.
  */
-function nameAll(entries: Json[], names: Record<string, string>): Record<string, string> {
+export function nameAll(entries: Json[], names: Record<string, string>): Record<string, string> {
   const next = { ...names };
   for (const { id, name, description } of entries) {
     if (typeof id !== "string" || typeof name !== "string") continue;
@@ -159,7 +159,7 @@ export function wayTo(scene: Scene, { ways }: Known, wanted: string): string[] |
 /** Open to the player nearly everywhere, so worth doing when asked and seldom worth suggesting. */
 const ALWAYS = new Set(["listen", "touch", "wait"]);
 
-const drop = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([, item]) =>
+export const drop = (value: Json): Json => Object.fromEntries(Object.entries(value).filter(([, item]) =>
   item !== undefined && item !== null && item !== "" && !(Array.isArray(item) && item.length === 0)));
 
 /** The place as the model sees it. A place it already knows comes without its description. */
@@ -184,7 +184,7 @@ export function showScene(scene: Scene, known: Known, full: boolean): Json {
 }
 
 // Refusals about how the engine is set up, not about the world. Its words for them mean nothing to a player.
-const NO_RULE = new Set(["referee-off", "referee-unavailable", "referee-budget", "no-effect"]);
+export const NO_RULE = new Set(["referee-off", "referee-unavailable", "referee-budget", "no-effect"]);
 
 const burning = (answer: Json) => list(answer.inventory).some((item) => item.lit === true);
 
