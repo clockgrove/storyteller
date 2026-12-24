@@ -1,6 +1,7 @@
 import { defineExtension } from "eve/extension";
 import { z } from "zod";
 
+import { cardSchema } from "./lib/card.ts";
 import type { Store } from "./lib/table.ts";
 
 const isStore = (value: unknown): value is Store =>
@@ -11,6 +12,11 @@ export default defineExtension({
     .object({
       /** The world's MCP address, such as https://cave.clockgrove.dev/mcp. */
       url: z.url(),
+      /**
+       * Each channel's card, keyed by its file name in `agent/channels/`, such as `eve` for `eve.ts`.
+       * A channel with no card gets the texting card.
+       */
+      cards: z.record(z.string(), cardSchema).optional(),
       /**
        * Where each person's games are kept, such as Redis or a database table. Without one, a game stays in
        * the conversation's saved state, which is all solo play in the browser needs.

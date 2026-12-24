@@ -37,7 +37,40 @@ To shut everyone out, change `ACCESS_CODE` in your Vercel project under **Settin
 
 Your world must be on the public internet, run Clockgrove 0.111 or later, and let guests start a private game.
 
-To give the storyteller a different manner, edit `agent/instructions.md`.
+Then move the storyteller next to it: see [Keep it near your world](#keep-it-near-your-world).
+
+To give the storyteller a different manner, edit `agent/instructions.md`. How long it writes, in what form and at what pace is on each channel's card, the `card` its file in `agent/channels/` exports. `agent/extensions/world.ts` hands each card to the storyteller under the channel's file name.
+
+## Keep it near your world
+
+On Vercel the storyteller runs in Virginia (`iad1`) unless you choose a region. Keep it in the same region as your world, so each move travels a short way and the game's data stays in one place. Replies won't get much faster this way. Moving our own storyteller from Virginia to Oregon left them at about 2.2 seconds.
+
+Get the code onto your computer as in [Add iMessage](#add-imessage), then run:
+
+```sh
+npm run setup
+```
+
+Setup plays the world at `WORLD_URL`, taking it from `.env.local` or the environment, or the cave if neither is set. If the world runs on Vercel, setup reads its region from the answer. Otherwise it lists Vercel's regions and asks which one is nearest to your world. To give the region yourself, or the world's address, run:
+
+```sh
+npm run setup -- --region pdx1
+npm run setup -- https://your-world.example/mcp
+```
+
+Setup writes the region into `vercel.json`. Commit that file and push, or run `npx eve deploy`. The region takes effect on the next deployment.
+
+To change the region later, run setup again, or edit `regions` in `vercel.json` yourself, even on GitHub, and deploy again. Vercel's [list of regions](https://vercel.com/docs/regions) names each code, such as `pdx1` for Oregon or `fra1` for Frankfurt.
+
+Anything the storyteller sets up goes in that region too. Its sandbox follows `vercel.json`, and so do the stores eve's own setup creates, such as the Blob store from `npx eve add memory/file`. Run setup **before** you add one. A store made earlier stays where it was: eve keeps it so nothing is lost, and warns you. Saved chats are kept by Vercel Workflow, which Vercel runs and places itself.
+
+**Check where the storyteller runs.** In your Vercel project, open **Settings**, then **Functions**: **Function Region** shows the region. Or ask the site itself:
+
+```sh
+curl -sI https://<your site> | grep -i x-vercel-id
+```
+
+The answer looks like `pdx1::pdx1::abcde-…`. The first code is where the request came in, and the second is where the storyteller ran. Each entry on the project's **Logs** page shows its region too.
 
 ## What it costs and who pays
 
@@ -91,6 +124,20 @@ import { troubleEvents } from "../../lib/trouble.ts";
 
 const players = (process.env.PLAYERS ?? "").split(",").map((number) => number.trim());
 
+/** What this channel can do, for the storyteller. */
+export const card = {
+  write: {
+    length: "After the first reply, at most 3 short sentences, about 300 characters.",
+    first: "Three short parts with a blank line between them, about 450 characters in all.",
+    format: "Plain text for a phone. No headings, lists or markdown.",
+  },
+  pace: "Quick and casual, like texting. Each message wants a reply soon.",
+  turn: "One message is one turn. Messages sent together are one turn, and get one reply.",
+  shows: "Text only.",
+  group: false,
+  who: "sure" as const,
+};
+
 export default linqChannel({
   credentials: connectLinqCredentials("linq/my-world"),
   turnPolicy: "queue",
@@ -115,6 +162,15 @@ export default linqChannel({
 ```
 
 With no `PLAYERS`, nobody can play by text.
+
+Give the storyteller the card. In `agent/extensions/world.ts`, import it and add it to `cards`:
+
+```ts
+import { card as eve } from "../channels/eve.ts";
+import { card as linq } from "../channels/linq.ts";
+
+export default world({ url: process.env.WORLD_URL || "https://cave.clockgrove.dev/mcp", cards: { eve, linq } });
+```
 
 Deploy it:
 
@@ -146,6 +202,26 @@ Choose **Vercel Connect**. It creates a Slack app and asks you to install it in 
   turnPolicy: "queue",
 ```
 
+Then add the channel's card to the same file:
+
+```ts
+/** What this channel can do, for the storyteller. */
+export const card = {
+  write: {
+    length: "After the first reply, at most 4 short sentences.",
+    first: "Three short parts with a blank line between them, about 500 characters in all.",
+    format: "Slack text: *bold* for a name that matters, and no headings or tables.",
+  },
+  pace: "Bursts of messages while people are around, then quiet for hours.",
+  turn: "A message that mentions you is one turn. Messages in between don't reach you.",
+  shows: "Text and emoji.",
+  group: true,
+  who: "sure" as const,
+};
+```
+
+In `agent/extensions/world.ts`, import it as you would Linq's, and add `slack` to `cards`.
+
 Then run `npx eve deploy`.
 
 Mention the app in a channel to start a game. Each person in a thread has their own game, and only you can confirm starting yours over. Mention the app each time you want it to act. You can also send it a direct message.
@@ -164,7 +240,7 @@ npm run dev
 
 Open the address it prints. No access code is needed there. Set `WORLD_URL` in `.env.local` to play a world on your own machine.
 
-`npm run eval` plays the whole cave with a real model, and costs about 2 cents.
+`npm run eval` plays the whole cave with a real model, and costs about 2 cents. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
 
 ## How it is made
 

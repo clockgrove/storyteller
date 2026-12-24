@@ -55,6 +55,26 @@ export async function listTools(url: string): Promise<string[] | undefined> {
 }
 
 /**
+ * The world's own rules for whoever tells it, exactly as its server gives them when it connects. Null when it
+ * gives none, and undefined when it can't be reached.
+ */
+export async function worldRules(url: string): Promise<string | null | undefined> {
+  const reply = await once(url, async (client) => client.getInstructions());
+  if (!reply || !("answer" in reply)) return undefined;
+  return reply.answer?.trim() ? reply.answer : null;
+}
+
+/**
+ * What the storyteller is told of the world's rules: them as the world gives them, nothing when it gives none, and
+ * that they could not be read when the world can't be reached, so a turn told without them says so.
+ */
+export function rulesInstructions(given: string | null | undefined): string | null {
+  if (given === null) return null;
+  if (given === undefined) return "The world's own rules for storytellers could not be read this turn: the world could not be reached.";
+  return `The world's own rules for storytellers, as it gives them:\n\n${given}`;
+}
+
+/**
  * Reads the world's answer. Text that isn't JSON, such as "You have won." after the
  * answer, is kept as `message`.
  */

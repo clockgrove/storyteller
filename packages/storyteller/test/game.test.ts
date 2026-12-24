@@ -232,7 +232,7 @@ test("a world that can't be reached is reported, and the current game is kept", 
   assert.equal(thread.thread.game?.token, TOKEN);
 });
 
-test("after a lost result the host must look before it acts again", async () => {
+test("after a lost result the storyteller must look before it acts again", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
   respond = () => "drop";

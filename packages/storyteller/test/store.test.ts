@@ -64,7 +64,7 @@ test("a save that fails after the world was called says it may have happened", a
 });
 
 test("a store that can't be reached is told without its words, and the game waits there", async () => {
-  const store: Store = { get: async () => { throw new Error("redis://user:pw@host refused key storyteller:game:x"); }, set: async () => {} };
+  const store: Store = { get: async () => { throw new Error("redis://user:pw@db refused key storyteller:game:x"); }, set: async () => {} };
   const told = await table(() => ({ url: world.url, store, secret: SECRET }), savedState()).start(from(slack("ANN"), 0));
   assert.equal(told.error, "store-unreachable");
   assert.doesNotMatch(JSON.stringify(told), /redis|pw@|storyteller:game/);
