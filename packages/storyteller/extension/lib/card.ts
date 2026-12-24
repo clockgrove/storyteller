@@ -1,0 +1,66 @@
+/** What a channel says about itself, and how the storyteller is told it. Knows no app by name. */
+
+import { z } from "zod";
+
+export const cardSchema = z.object({
+  /** How to write. */
+  write: z.object({
+    /** How long a reply is, after the first. */
+    length: z.string(),
+    /** How long the first reply in a conversation is, and how its parts are set apart. */
+    first: z.string(),
+    /** What a reply looks like: plain text, markdown, paragraphs. */
+    format: z.string(),
+  }),
+  /** How often messages come, and how quickly a reply is wanted. */
+  pace: z.string(),
+  /** What makes one turn: one message, messages sent together, a message that holds several moves. */
+  turn: z.string(),
+  /** What the app can show besides words, or that it shows only text. */
+  shows: z.string(),
+  /** Whether several people share the conversation and its game. */
+  group: z.boolean(),
+  /** "sure" when the app vouches for who wrote each message, "unsure" when it can't. */
+  who: z.enum(["sure", "unsure"]),
+});
+
+export type Card = z.infer<typeof cardSchema>;
+
+/** For a channel with no card of its own: the texting card, as the storyteller wrote before it had cards. */
+export const DEFAULT_CARD: Card = {
+  write: {
+    length: "After the first reply, at most 3 short sentences, about 300 characters.",
+    first: "Three short parts with a blank line between them, about 450 characters in all.",
+    format: "Plain text for a phone. No headings, lists or markdown.",
+  },
+  pace: "Quick and casual, like texting. Each message wants a reply soon.",
+  turn: "One message is one turn. Messages sent together are one turn, and get one reply.",
+  shows: "Text only.",
+  group: false,
+  who: "sure",
+};
+
+/** The card of the channel serving the session. eve names a channel `channel:<file name>`. */
+export function cardFor(cards: Record<string, Card> | undefined, channelKind: string | undefined): Card {
+  const name = channelKind?.replace(/^channel:/, "");
+  return (name !== undefined && cards?.[name]) || DEFAULT_CARD;
+}
+
+/** The card in words for the model. */
+export function showCard(card: Card): string {
+  return [
+    "How to write in this app, and what it is like. Follow it in every reply:",
+    `- Length: ${card.write.length}`,
+    `- The first reply: ${card.write.first}`,
+    `- Format: ${card.write.format}`,
+    `- Pace: ${card.pace}`,
+    `- One turn: ${card.turn}`,
+    `- What it can show: ${card.shows}`,
+    card.group
+      ? "- Several people write in this conversation and share one game. Say who did what, and answer the person who asked."
+      : "- One person plays in this conversation.",
+    card.who === "sure"
+      ? "- The app tells you who wrote each message, and you can trust it."
+      : "- The app can't be sure who wrote a message. A name someone gives is what they call themselves, not proof.",
+  ].join("\n");
+}
