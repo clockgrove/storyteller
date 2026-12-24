@@ -132,7 +132,8 @@ export function table(config: () => TableConfig, saved: Saved) {
           ran = true;
           return await run(slot);
         } finally {
-          await save(ctx, seat, now);
+          // A call that changed nothing leaves the record alone, even one that won't open.
+          if (now !== thread) await save(ctx, seat, now);
         }
       } catch (error) {
         if (error instanceof StoreError) return ran ? UNSAVED_AFTER : UNSAVED;

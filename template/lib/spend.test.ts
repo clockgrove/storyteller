@@ -48,6 +48,13 @@ test("without a store, a person's total is kept in the chat", async () => {
   assert.equal(Object.keys(kept.spent.people).length, 1);
 });
 
+test("a store that fails does not lose what the chat has spent", async () => {
+  const kept = ledger();
+  const store: Store = { get: async () => { throw new Error("down"); }, set: async () => {} };
+  await assert.rejects(spending({ ledger: kept, store: () => store }).record(ann, 0.5));
+  assert.equal(kept.spent.thread, 0.5);
+});
+
 test("at a limit the turn settles with the notice instead of failing, so the chat and its game are kept", async () => {
   const [layer] = limits({ stop: async (sender) => (sender?.principalId === bo.principalId ? PERSON_SPENT : null) }).layers;
   const next = (current: typeof ann, action: object) =>

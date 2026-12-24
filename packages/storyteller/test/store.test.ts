@@ -47,6 +47,9 @@ test("with the owner's store, each person's game lives there, its token sealed, 
   assert.equal((await players.act([{ do: "wait" }], from(ann, 4))).error, "game-unreadable");
   assert.equal((await players.call("look", {}, from(ann, 5))).error, "game-unreadable");
   assert.deepEqual(entries, altered, "the locked record is not overwritten");
+  const nowhere = table(() => ({ url: "http://127.0.0.1:1/mcp", store, secret: SECRET }), savedState());
+  assert.equal((await nowhere.start(from(ann, 6))).error, "world-unreachable");
+  assert.deepEqual(entries, altered, "nor by a new game that could not start");
   assert.equal((await players.start(from(ann, 6))).error, undefined, "a new game replaces it");
   assert.equal((await players.act([{ do: "take rock" }], from(ann, 7))).error, undefined);
 });

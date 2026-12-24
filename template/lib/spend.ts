@@ -51,12 +51,14 @@ export function spending(options: { ledger: Ledger; store?: () => Store | undefi
     /** Adds one model call's cost to the chat's total and to the sender's total for today. */
     async record(sender: Sender | null, usd: number): Promise<void> {
       if (!(usd > 0)) return;
+      // The chat's total comes first, so a store that fails can't lose it.
+      ledger.update((now) => ({ ...now, thread: now.thread + usd }));
       const person = personOf(sender);
       const day = await dayOf(person);
       const spent = { day: day.day, usd: day.usd + usd };
       const kept = store();
       if (kept) await kept.set(keyOf(person), JSON.stringify(spent));
-      ledger.update((now) => ({ thread: now.thread + usd, people: kept ? now.people : { ...now.people, [person]: spent } }));
+      else ledger.update((now) => ({ ...now, people: { ...now.people, [person]: spent } }));
     },
     /** What to tell the sender instead of answering, when the chat or they have reached a limit. */
     async stop(sender: Sender | null): Promise<string | null> {
