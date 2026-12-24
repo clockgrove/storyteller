@@ -3,21 +3,20 @@
  * sender, kept in the owner's store when there is one, otherwise in the conversation's saved state.
  */
 
-import { act as actIn, ask, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
+import type { WhoGetsIn } from "./door.ts";
+import { act as actIn, ask, invitation, joinGame, news, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
+import { codesIn, newCode, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { seal, unseal } from "./seal.ts";
 import type { Json } from "./world.ts";
 
-/** Where the owner keeps games: any async key-value store of strings, such as Redis or a database table. */
-export interface Store {
-  get(key: string): Promise<string | null | undefined>;
-  set(key: string, value: string): Promise<unknown>;
-}
+export type { Store };
 
 export interface TableConfig {
   readonly url: string;
   readonly store?: Store | undefined;
   readonly secret?: string | undefined;
+  readonly door?: WhoGetsIn | undefined;
 }
 
 /** One player's game, and how many times the chat had been shortened when it was saved. */
@@ -100,7 +99,8 @@ export function table(config: () => TableConfig, saved: Saved) {
       // The store's error is dropped: it can quote the key or the record.
       throw new StoreError();
     }
-    const thread = kept?.thread ?? newThread();
+    // A game saved by an earlier version lacks what was added since.
+    const thread = { ...newThread(), ...kept?.thread };
     const told = !kept || kept.shortened === saved.get().shortened;
     return { seat, locked: kept?.locked === true, thread: told ? thread : { ...thread, known: { ...thread.known, described: [] } } };
   }
@@ -119,8 +119,9 @@ export function table(config: () => TableConfig, saved: Saved) {
   /**
    * Runs one tool call on the sender's own game, one call at a time per conversation. A saved game that
    * won't open is refused rather than played as none, unless the call starts a new game (`fresh`).
+   * In a shared game, every answer begins with what the others did that this player perceived.
    */
-  const play = (ctx: SeatContext, run: (slot: Slot) => Promise<Json>, fresh = false): Promise<Json> =>
+  const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, fresh = false): Promise<Json> =>
     inOrder(ctx.session.id, async () => {
       let ran = false;
       try {
@@ -130,7 +131,8 @@ export function table(config: () => TableConfig, saved: Saved) {
         const slot: Slot = { get: () => now, update: (change) => void (now = change(now)) };
         try {
           ran = true;
-          return await run(slot);
+          const since = await news(config().url, slot, ctx.abortSignal);
+          return { ...since, ...(await run(slot, seat)) };
         } finally {
           // A call that changed nothing leaves the record alone, even one that won't open.
           if (now !== thread) await save(ctx, seat, now);
@@ -141,11 +143,100 @@ export function table(config: () => TableConfig, saved: Saved) {
       }
     });
 
+  const steered = (ctx: TurnContext) => (ctx.session.auth.steeredBy ?? []).length > 0;
+  const kept = () => {
+    const { store } = config();
+    return store && records(store, secret());
+  };
+
+  /**
+   * An invitation to the sender's game, as `forward`, for the channel to post on its own. The sender passes it
+   * on: nothing here knows or reaches the friend. With a store it carries a short code, without one the world's own.
+   */
+  async function inviteIn(slot: Slot, seat: string, called: string | undefined, to: string | undefined, signal?: AbortSignal): Promise<Json> {
+    const made = await invitation(config().url, slot, signal);
+    if ("refused" in made) return made.refused;
+    const { game, called: known } = slot.get();
+    const book = kept();
+    let code = made.invitation;
+    let name = known;
+    if (book) {
+      code = newCode();
+      try {
+        const people = (await book.people(game!.gameId)) ?? { starter: seat, names: [known ?? "Visitor 1"], aliases: {} };
+        // The world numbers someone who started without a name. Their friends can still know who it is.
+        if (called && !known && people.starter === seat) {
+          people.names[0] = called;
+          people.aliases = { "Visitor 1": called };
+        }
+        name ??= people.starter === seat ? people.names[0]! : null;
+        await book.setPeople(game!.gameId, people);
+        await book.setInvitation(code, { ...made, by: seat, gameId: game!.gameId });
+      } catch {
+        return UNSAVED;
+      }
+    }
+    const { door } = config();
+    return {
+      forward: wording(code, to, made.expiresAt),
+      sent: "The invitation has gone out in this chat as a message of its own, just above your reply. Say it is there to forward to one friend, who joins by sending it here. Don't repeat it, and don't offer to send it yourself.",
+      ...(name ? { friendSees: name } : {}),
+      ...(door === "listed" || (door === "invited" && !book) ? { owner: "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first." } : {}),
+    };
+  }
+
+  /** Puts the sender in the game the invitation is for, with all a joining friend must be told. */
+  async function joinIn(slot: Slot, seat: string, ctx: TurnContext, given: string, called: string | undefined): Promise<Json> {
+    const book = kept();
+    const code = codesIn(given)[0];
+    let found: Invitation | null = null;
+    let people: People | null = null;
+    try {
+      if (book && code) found = await book.invitation(code);
+      if (book && found) people = await book.people(found.gameId);
+    } catch {
+      return UNSAVED;
+    }
+    if (found?.by === seat) return refuse("own-invitation", "This is their own invitation, for a friend. Tell them to forward it instead.");
+    if (found && (found.used || (found.takenBy && found.takenBy !== seat))) {
+      return refuse("invitation-refused", "Someone has already used this invitation. Say so, and that their friend can ask for a new one.");
+    }
+    if (called && people?.names.some((name) => name.toLowerCase() === called.toLowerCase())) {
+      return refuse("name-taken", "Someone in the game already has that name. Ask what else they want to be called.");
+    }
+    const invited = found?.invitation ?? given.match(/[\w-]{20,}/)?.[0] ?? given.trim();
+    const joined = await joinGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), invited, called, people?.aliases);
+    if (joined.error) return joined;
+    const others = people?.names ?? [];
+    if (book && code && found) {
+      try {
+        await book.setInvitation(code, { ...found, takenBy: seat, used: true });
+        if (people) await book.setPeople(found.gameId, { ...people, names: [...others, called ?? `Visitor ${others.length + 1}`] });
+      } catch {
+        // They are in the game. The world itself refuses this invitation a second time.
+      }
+    }
+    return {
+      ...joined,
+      tellThemFirst: {
+        ai: "An AI runs this world and tells its story.",
+        alsoInThisGame: others.length > 0 ? others : "whoever sent them the invitation",
+        othersSee: `${called ? `The name ${called}` : "A number for a name, such as Visitor 2, since they gave none"}, and, when in the same place, what they do and say there and when they come and go. Not what they write here.`,
+      },
+    };
+  }
+
   return {
-    start: (ctx: TurnContext) =>
-      play(ctx, (slot) => startGame(config().url, slot, ctx.session.turn.sequence, (ctx.session.auth.steeredBy ?? []).length > 0), true),
+    start: (ctx: TurnContext, called?: string) => play(ctx, (slot) => startGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), called), true),
+    invite: (ctx: TurnContext, called?: string, to?: string) => play(ctx, (slot, seat) => inviteIn(slot, seat, called, to, ctx.abortSignal)),
+    join: (ctx: TurnContext, given: string, called?: string) => play(ctx, (slot, seat) => joinIn(slot, seat, ctx, given, called), true),
     act: (wishes: Wish[], ctx: TurnContext) => play(ctx, (slot) => actIn(config().url, slot, wishes, ctx.abortSignal)),
     call: (tool: string, args: Json, ctx: TurnContext) => play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal)),
+    /** Only what the others did that the sender perceived. A store that can't be read says nothing here. */
+    news: async (ctx: TurnContext): Promise<Json> => {
+      const told = await play(ctx, async () => ({}));
+      return told.error ? {} : told;
+    },
     /** The sender's game as it stands, or null. */
     game: async (ctx: SeatContext) => (await load(ctx).catch(() => null))?.thread.game ?? null,
     /** eve shortened the chat, so every game's places are told again. */

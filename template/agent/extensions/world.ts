@@ -1,5 +1,6 @@
 import world from "@clockgrove/storyteller";
 
+import { WHO } from "../../lib/door.ts";
 import { ownersStore } from "../../lib/store.ts";
 import { card as eve } from "../channels/eve.ts";
 
@@ -9,4 +10,6 @@ export default world({
   cards: { eve },
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,
+  // Who gets in by text, so a player who invites a friend hears whether the owner must add them first.
+  door: WHO,
 });

@@ -3,6 +3,7 @@
 import { useEveAgent } from "eve/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { paragraphs } from "./paragraphs.ts";
 import { explain } from "./problem.ts";
 
 const SAVED = "storyteller-session";
@@ -52,15 +53,13 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
   return (
     <main className="chat">
       <div aria-live="polite" className="messages">
-        {agent.messages.map((message) => {
-          // Only words. Tool calls carry the world's ids, which players should not see.
-          const text = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("").trim();
-          return text ? (
-            <p className={message.role} key={message.id}>
+        {agent.messages.flatMap((message) =>
+          paragraphs(message.parts).map((text, n) => (
+            <p className={message.role} key={`${message.id}-${n}`}>
               {text}
             </p>
-          ) : null;
-        })}
+          )),
+        )}
         {agent.status === "busy" ? <p className="assistant waiting">…</p> : null}
         {problem ? (
           <p role="alert">

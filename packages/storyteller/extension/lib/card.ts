@@ -22,6 +22,11 @@ export const cardSchema = z.object({
   group: z.boolean(),
   /** "sure" when the app vouches for who wrote each message, "unsure" when it can't. */
   who: z.enum(["sure", "unsure"]),
+  /**
+   * Set when the channel posts an invitation as a message of its own. `to` is where a friend writes, such as
+   * the phone number. It goes in the invitation and never to the model.
+   */
+  invites: z.object({ to: z.string().optional() }).optional(),
 });
 
 export type Card = z.infer<typeof cardSchema>;

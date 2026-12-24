@@ -1,0 +1,81 @@
+/** Invitations: the message a player forwards, and what the owner's store keeps so that it works in another thread. */
+
+import { createHmac, randomInt } from "node:crypto";
+
+import { seal, unseal } from "./seal.ts";
+
+/** Where the owner keeps games: any async key-value store of strings, such as Redis or a database table. */
+export interface Store {
+  get(key: string): Promise<string | null | undefined>;
+  set(key: string, value: string): Promise<unknown>;
+}
+
+/** One friend's way into one game. */
+export interface Invitation {
+  /** The world's own invitation. The store holds it sealed. */
+  invitation: string;
+  expiresAt: string | null;
+  /** The seat of the player who asked for it. */
+  by: string;
+  gameId: string;
+  /** The seat it let in. */
+  takenBy?: string;
+  /** That person is in the game. */
+  used?: boolean;
+}
+
+/** Who has been in a shared game, in the order they came. */
+export interface People {
+  /** The seat of the player who started it. */
+  starter: string;
+  names: string[];
+  /** What to call someone the world only numbers. */
+  aliases: Record<string, string>;
+}
+
+// No vowels, so a code spells no word and no word reads as a code, and nothing that looks like something else.
+const LETTERS = "BCDFGHJKMNPQRSTVWXZ23456789";
+const CODE = new RegExp(`(?<![A-Z0-9])([${LETTERS}]{4})[-\\u2010-\\u2015]([${LETTERS}]{4})(?![A-Z0-9])`, "g");
+
+/** A new code, such as KTRW-7MQX: one in 280 billion, for an invitation that lasts a day. */
+export function newCode(): string {
+  const four = () => Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
+  return `${four()}-${four()}`;
+}
+
+/** The codes in a message, however it was typed or forwarded. Only the first few, since each is looked up. */
+export function codesIn(text: string): string[] {
+  return [...new Set([...text.toUpperCase().matchAll(CODE)].map(([, a, b]) => `${a}-${b}`))].slice(0, 3);
+}
+
+/** The message a player forwards, in their voice, since it reaches the friend from them. */
+export function wording(code: string, to: string | undefined, expiresAt: string | null, now = Date.now()): string {
+  const hours = expiresAt ? Math.floor((Date.parse(expiresAt) - now) / 3_600_000 + 0.1) : 0;
+  return [
+    "Come and play a small world with me. You explore it by writing, and an AI tells the story.",
+    `To join, send this whole message to ${to ?? "the storyteller I play with (ask me where)"}, and add the name you want to go by.`,
+    `Invitation: ${code}`,
+    `It lets one person in${hours > 0 ? `, within ${hours === 1 ? "an hour" : `${hours} hours`}` : ""}.`,
+  ].join("\n\n");
+}
+
+/** What the store keeps about invitations. No key or value shows a sender, a code or the world's own invitation. */
+export function records(store: Store, secret: string) {
+  const keyOf = (kind: string, id: string) =>
+    `storyteller:${kind}:${createHmac("sha256", secret).update(`${kind}\n${id}`).digest("base64url").slice(0, 22)}`;
+  const read = async <T>(key: string) => JSON.parse((await store.get(key)) ?? "null") as T | null;
+  return {
+    async invitation(code: string): Promise<Invitation | null> {
+      const kept = await read<Invitation>(keyOf("invitation", code));
+      const invitation = kept && unseal(kept.invitation, secret);
+      return kept && invitation ? { ...kept, invitation } : null;
+    },
+    setInvitation: (code: string, kept: Invitation) =>
+      store.set(keyOf("invitation", code), JSON.stringify({ ...kept, invitation: seal(kept.invitation, secret) })),
+    people: (gameId: string) => read<People>(keyOf("people", gameId)),
+    setPeople: (gameId: string, people: People) => store.set(keyOf("people", gameId), JSON.stringify(people)),
+    /** Whether an invitation has let this seat in before. */
+    isGuest: async (seat: string) => (await read(keyOf("guest", seat))) === true,
+    setGuest: (seat: string) => store.set(keyOf("guest", seat), "true"),
+  };
+}

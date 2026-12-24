@@ -1,7 +1,7 @@
 /** One player's game in one thread: starts it, plays it, and keeps its secrets out of everything returned. */
 
-import { actionFor, learn, lookAt, newKnown, readScene, showAnswer, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
-import { callTool, isJson, type Json } from "./world.ts";
+import { actionFor, learn, lookAt, newKnown, readScene, showAnswer, showPerception, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
+import { callTool, isJson, type Json, type WorldReply } from "./world.ts";
 
 export interface Game {
   gameId: string;
@@ -25,10 +25,19 @@ export interface Thread {
   known: Known;
   /** The last score the model was told. */
   score: string | null;
+  /** Someone else is in this game, or was invited to it. */
+  shared: boolean;
+  /** How far into the world's feed of what this player perceived the model has been told. */
+  after: number;
+  /** The name the others see, when the player gave one. */
+  called: string | null;
+  /** The names people go by, for those the world only numbers, such as "Visitor 1". */
+  aliases: Record<string, string>;
 }
 
 export const newThread = (): Thread => ({
   game: null, askedInTurn: null, resultLost: false, over: false, scene: null, known: newKnown(), score: null,
+  shared: false, after: 0, called: null, aliases: {},
 });
 
 /** The part of an eve state handle this file needs. */
@@ -44,11 +53,40 @@ const UNREACHABLE = refuse(
   "The world could not be reached. Tell the player, and say nothing about what is in the world. They can try again soon.",
 );
 
+/** One call on the player's own game, with everyone in the answer under the name they go by. */
+async function ownCall(url: string, slot: Slot, game: Game, tool: string, args: Json = {}, signal?: AbortSignal): Promise<WorldReply> {
+  const reply = await callTool(url, tool, { ...args, gameId: game.gameId, token: game.token }, signal);
+  return reply.reached ? { reached: true, value: renamed(reply.value, slot.get().aliases) as Json } : reply;
+}
+
+function renamed(value: unknown, aliases: Record<string, string>): unknown {
+  const swaps = Object.entries(aliases);
+  if (swaps.length === 0) return value;
+  if (typeof value === "string") return swaps.reduce((text, [from, to]) => text.replace(new RegExp(`\\b${from}\\b`, "g"), () => to), value);
+  if (Array.isArray(value)) return value.map((item) => renamed(item, aliases));
+  return isJson(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renamed(item, aliases)])) : value;
+}
+
+/** Starts a new game for the player. */
+export const startGame = (url: string, slot: Slot, turn: number, steered = false, called?: string): Promise<Json> =>
+  begin(url, slot, turn, steered, "start_game", {}, { called: called ?? null });
+
+/** Puts the player in a friend's game, with the world's own invitation to it. */
+export const joinGame = (url: string, slot: Slot, turn: number, steered: boolean, invitation: string, called?: string, aliases: Record<string, string> = {}): Promise<Json> =>
+  begin(url, slot, turn, steered, "join_game", { invitation }, { called: called ?? null, aliases, shared: true });
+
+const NOT_BEGUN: Record<string, string> = {
+  "name-invalid": "That name can't be used. Ask what else they want to be called.",
+  "name-taken": "Someone in the game already has that name. Ask what else they want to be called.",
+  "invitation-refused": "This invitation can't be used any more. Say so, and that their friend can ask for a new one. They can also start a game of their own.",
+  "game-finished": "Their friend's game has already ended. Say so, and offer to start a new one of their own.",
+};
+
 /**
- * Starts a new game for the player. Over a game still going, it first asks them. Only their own next
+ * Begins a game, new or a friend's. Over a game still going, it first asks the player. Only their own next
  * message in the thread confirms, and not when someone else's message joined that turn (`steered`).
  */
-export async function startGame(url: string, slot: Slot, turn: number, steered = false): Promise<Json> {
+async function begin(url: string, slot: Slot, turn: number, steered: boolean, tool: string, args: Json, as: Partial<Thread>): Promise<Json> {
   const { game, askedInTurn } = slot.get();
   const confirmed = askedInTurn === turn - 1 && !steered;
   // The world knows best whether anything is left to lose: a friend may have won, or the game may be gone.
@@ -57,16 +95,17 @@ export async function startGame(url: string, slot: Slot, turn: number, steered =
     slot.update((thread) => ({ ...thread, askedInTurn: turn }));
     return refuse(
       "confirm-first",
-      "The player already has a game, and starting over ends it for good. Ask if they are sure. Call this again only if their next message says yes.",
+      `The player already has a game, and ${tool === "join_game" ? "joining another" : "starting over"} ends it for good. Ask if they are sure. Call this again only if their next message says yes.`,
     );
   }
-  const reply = await callTool(url, "start_game", {});
+  const reply = await callTool(url, tool, { ...args, ...(as.called ? { name: as.called } : {}) });
   if (!reply.reached) return UNREACHABLE;
-  const { gameId, token, narrator = null, answer } = reply.value;
+  const { gameId, token, narrator = null, answer, error } = reply.value;
+  if (typeof error === "string" && NOT_BEGUN[error]) return refuse(error, NOT_BEGUN[error]);
   if (typeof gameId !== "string" || typeof token !== "string") return refuse("world-refused", "The world would not start a game.");
   const guestId = isJson(answer) && typeof answer.guestId === "string" ? answer.guestId : null;
   const started: Game = { gameId, token, guestId, narrator };
-  slot.update(() => ({ ...newThread(), game: started }));
+  slot.update(() => ({ ...newThread(), ...as, game: started }));
   // Everything a first reply needs, so the model has nothing left to ask for.
   return hide({ opening: reply.value.opening, goal: reply.value.goal, ...(await look(url, slot, started, true)) }, started, slot.get().known);
 }
@@ -76,7 +115,7 @@ const finished = (answer: Json): boolean => typeof answer.outcome === "string" &
 
 /** Asks the world where the player is, remembers it, and says it in names. */
 async function look(url: string, slot: Slot, game: Game, full: boolean, signal?: AbortSignal): Promise<Json> {
-  const reply = await callTool(url, "look", { gameId: game.gameId, token: game.token }, signal);
+  const reply = await ownCall(url, slot, game, "look", {}, signal);
   if (!reply.reached) return UNREACHABLE;
   if (reply.value.ok === false || reply.value.error) return lost(slot, reply.value);
   const { scene, known } = readScene(reply.value, slot.get().known, game.guestId);
@@ -150,7 +189,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   if (!action) {
     return { told: { unmatched: wish.do, at: before.place }, now: {}, stop: true };
   }
-  const reply = await callTool(url, "act", { action, gameId: game.gameId, token: game.token }, signal);
+  const reply = await ownCall(url, slot, game, "act", { action }, signal);
   if (!reply.reached) {
     slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
     const told = refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`);
@@ -191,10 +230,48 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
   const { game, known } = slot.get();
   if (!game) return NO_GAME;
   if (tool === "look") return hide(await look(url, slot, game, true, signal), game, slot.get().known);
-  const reply = await callTool(url, tool, { ...args, gameId: game.gameId, token: game.token }, signal);
+  const reply = await ownCall(url, slot, game, tool, args, signal);
   if (!reply.reached) return UNREACHABLE;
   if (reply.value.error) return hide(lost(slot, reply.value), game, slot.get().known);
   return hide(tool === "recap" ? showRecap(reply.value, known) : reply.value, game, slot.get().known);
+}
+
+/**
+ * What the others in a shared game did that this player perceived since the last answer, from the world's own
+ * feed for them. What came of the player's own action is left out, since its answer told it, unless that
+ * answer was lost. When the feed can't be read, it all waits for the next answer.
+ */
+export async function news(url: string, slot: Slot, signal?: AbortSignal): Promise<Json> {
+  const { game, shared, after, resultLost, scene, over } = slot.get();
+  if (!game || !shared) return {};
+  // Someone may have moved things where this player could not see it, so the next action looks first.
+  if (scene) slot.update((thread) => ({ ...thread, scene: null }));
+  const reply = await ownCall(url, slot, game, "wait_for_perceptions", { after }, signal);
+  if (!reply.reached || !Array.isArray(reply.value.perceptions)) return {};
+  const entries = reply.value.perceptions.filter(isJson);
+  if (entries.length === 0) return {};
+  // An entry that is its own cause is someone else's doing. One that names an earlier position is the player's.
+  const fresh = entries.filter((entry) => resultLost || entry.cause === entry.position);
+  const won = fresh.some(({ perception }) => isJson(perception) && perception.kind === "won");
+  slot.update((thread) => ({ ...thread, after: Math.max(after, ...entries.map(({ position }) => Number(position))), over: over || won }));
+  const since = fresh.map(({ perception }) => showPerception(perception)).filter((line) => line !== null);
+  return since.length > 0 ? hide({ since, ...(won ? { gameOver: "won" } : {}) }, game, slot.get().known) : {};
+}
+
+/** The world's own invitation to the player's game, for one friend, or why there is none. */
+export async function invitation(url: string, slot: Slot, signal?: AbortSignal): Promise<{ invitation: string; expiresAt: string | null } | { refused: Json }> {
+  const { game } = slot.get();
+  if (!game) return { refused: NO_GAME };
+  const reply = await ownCall(url, slot, game, "invite", {}, signal);
+  if (!reply.reached) return { refused: UNREACHABLE };
+  const { invitation, expiresAt, error, reason } = reply.value;
+  if (typeof invitation !== "string") {
+    if (error === "invalid-token" || error === "unknown-game") return { refused: lost(slot, reply.value) };
+    const why = typeof reason === "string" ? reason : "This world can't take a friend into the game.";
+    return { refused: hide(refuse("no-invitation", `${why} No invitation was made. Tell them why.`), game, slot.get().known) };
+  }
+  slot.update((thread) => ({ ...thread, shared: true }));
+  return { invitation, expiresAt: typeof expiresAt === "string" ? expiresAt : null };
 }
 
 const HIDDEN_KEYS = new Set(["gameId", "token", "guestId", "narrator"]);

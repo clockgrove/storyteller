@@ -230,13 +230,27 @@ export function learn(known: Known, answer: Json, action: Json, before: Scene | 
   return { ...known, heard, ways, told: [...new Set([...known.told, ...news])] };
 }
 
-/** The whole game so far in a few lines, from the world's own journal. */
+/** One thing the player saw or heard of someone else, in a line, or null when the world gives it no words. */
+export function showPerception(perception: unknown): string | null {
+  if (!isJson(perception)) return null;
+  const who = isJson(perception.person) ? text(perception.person.name) : isJson(perception.speaker) ? text(perception.speaker.name) : "";
+  switch (perception.kind) {
+    case "speech": return `${who} ${perception.private === true ? "whispered to the player" : "said"}: "${text(perception.text)}"`;
+    case "arrived": return `${who} arrived.`;
+    case "left": return `${who} left.`;
+  }
+  return text(perception.text) || null;
+}
+
+/** The whole game so far in a few lines, from the world's own journal of what this player did and perceived. */
 export function showRecap(recap: Json, known: Known): Json {
   const name = (id: unknown) => known.names[text(id)] ?? text(id);
-  const steps = list(recap.answers).filter((entry) => entry.kind === "action" && isJson(entry.action)).map((entry) => {
+  const steps = list(recap.answers).map((entry) => {
+    if (entry.kind === "perception") return entry.cause === entry.position ? showPerception(entry.perception) : null;
+    if (entry.kind !== "action" || !isJson(entry.action)) return text(entry.text) || null;
     const did = words(entry.action as Json, name) ?? "";
     return (entry.action as Json).kind === "move" ? `${did}, to ${text(entry.place)}` : did;
-  });
+  }).filter((line) => line !== null);
   return drop({
     place: isJson(recap.place) ? recap.place.name : undefined,
     carrying: list(recap.carried).length > 0 ? list(recap.carried).map(({ id, name: called }) => known.names[text(id)] ?? text(called)) : "nothing",
