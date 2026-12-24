@@ -33,7 +33,7 @@ To shut everyone out, change `ACCESS_CODE` in your Vercel project under **Settin
 
 Your world must be on the public internet, run Clockgrove 0.111 or later, and let guests start a private game.
 
-To give the storyteller a different manner, edit `agent/instructions.md`.
+To give the storyteller a different manner, edit `agent/instructions.md`. How long it writes, in what form and at what pace is on each channel's card, the `card` its file in `agent/channels/` exports. `agent/extensions/world.ts` hands each card to the storyteller under the channel's file name.
 
 ## What it costs and who pays
 
@@ -84,6 +84,20 @@ import { troubleEvents } from "../../lib/trouble.ts";
 
 const players = (process.env.PLAYERS ?? "").split(",").map((number) => number.trim());
 
+/** What this channel can do, for the storyteller. */
+export const card = {
+  write: {
+    length: "After the first reply, at most 3 short sentences, about 300 characters.",
+    first: "Three short parts with a blank line between them, about 450 characters in all.",
+    format: "Plain text for a phone. No headings, lists or markdown.",
+  },
+  pace: "Quick and casual, like texting. Each message wants a reply soon.",
+  turn: "One message is one turn. Messages sent together are one turn, and get one reply.",
+  shows: "Text only.",
+  group: false,
+  who: "sure" as const,
+};
+
 export default linqChannel({
   credentials: connectLinqCredentials("linq/my-world"),
   turnPolicy: "queue",
@@ -108,6 +122,15 @@ export default linqChannel({
 ```
 
 With no `PLAYERS`, nobody can play by text.
+
+Give the storyteller the card. In `agent/extensions/world.ts`, import it and add it to `cards`:
+
+```ts
+import { card as eve } from "../channels/eve.ts";
+import { card as linq } from "../channels/linq.ts";
+
+export default world({ url: process.env.WORLD_URL || "https://cave.clockgrove.dev/mcp", cards: { eve, linq } });
+```
 
 Deploy it:
 
@@ -139,6 +162,26 @@ Choose **Vercel Connect**. It creates a Slack app and asks you to install it in 
   turnPolicy: "queue",
 ```
 
+Then add the channel's card to the same file:
+
+```ts
+/** What this channel can do, for the storyteller. */
+export const card = {
+  write: {
+    length: "After the first reply, at most 4 short sentences.",
+    first: "Three short parts with a blank line between them, about 500 characters in all.",
+    format: "Slack text: *bold* for a name that matters, and no headings or tables.",
+  },
+  pace: "Bursts of messages while people are around, then quiet for hours.",
+  turn: "A message that mentions you is one turn. Messages in between don't reach you.",
+  shows: "Text and emoji.",
+  group: true,
+  who: "sure" as const,
+};
+```
+
+In `agent/extensions/world.ts`, import it as you would Linq's, and add `slack` to `cards`.
+
 Then run `npx eve deploy`.
 
 Mention the app in a channel to start a game. Each thread is one game, and everyone in the thread shares it. Mention the app each time you want it to act. You can also send it a direct message.
@@ -157,7 +200,7 @@ npm run dev
 
 Open the address it prints. No access code is needed there. Set `WORLD_URL` in `.env.local` to play a world on your own machine.
 
-`npm run eval` plays the whole cave with a real model, and costs about 2 cents.
+`npm run eval` plays the whole cave with a real model, and costs about 2 cents. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
 
 ## How it is made
 
