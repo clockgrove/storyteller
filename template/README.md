@@ -59,6 +59,16 @@ At first each game is kept with its chat, which needs nothing from you. To keep 
 
 Your world must be on the public internet, run Clockgrove 0.111 or later, and let guests start a private game.
 
+### Enter a live world
+
+A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.210 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
+
+Each player comes in as a guest. The world keeps going between their messages, and each reply begins with what they missed. The storyteller doesn't message them on its own. What happens to a player who goes quiet is up to the world.
+
+There are no invitations here. A friend comes in by writing to the storyteller too. By text, `WHO_CAN_PLAY` still decides who gets in, and with `invited` you add new friends to `PLAYERS` yourself.
+
+Private games are kept as they were, and go on when you take `WORLD_LIVE` away.
+
 Then move the storyteller next to it: see [Keep it near your world](#keep-it-near-your-world).
 
 To give the storyteller a different manner, edit `agent/instructions.md`. How long it writes, in what form and at what pace is on each channel's card, the `card` its file in `agent/channels/` exports. `agent/extensions/world.ts` hands each card to the storyteller under the channel's file name.
@@ -218,6 +228,7 @@ import { card as linq } from "../channels/linq.ts";
 
 export default world({
   url: process.env.WORLD_URL || "https://cave.clockgrove.dev/mcp",
+  live: process.env.WORLD_LIVE === "true",
   cards: { eve, linq },
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,

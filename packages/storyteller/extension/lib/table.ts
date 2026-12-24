@@ -5,8 +5,9 @@
 
 import type { Invites } from "./card.ts";
 import type { WhoGetsIn } from "./door.ts";
-import { act as actIn, ask, invitation, joinGame, news, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
+import { act as actIn, ask, invitation, joinGame, news as newsIn, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
 import { codesIn, newCode, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
+import { actLive, enter, lookLive, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { seal, unseal } from "./seal.ts";
 import type { Json } from "./world.ts";
@@ -18,6 +19,8 @@ export interface TableConfig {
   readonly store?: Store | undefined;
   readonly secret?: string | undefined;
   readonly door?: WhoGetsIn | undefined;
+  /** Players enter the world's shared, live place instead of games of their own. */
+  readonly live?: boolean | undefined;
 }
 
 /** One player's game, and how many times the chat had been shortened when it was saved. */
@@ -74,10 +77,20 @@ const LOCKED = refuse(
 const OTHERS_UNKNOWN =
   "Whoever sent them the invitation, and maybe other friends that person let in before. Only those in the same place can be named, so say that there may be others.";
 
+const OWNER_LISTS = "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first.";
+
+/** A live world is one place for everyone, so an invitation, which is to a private game, has nothing to open there. */
+const NONE_TO_JOIN = refuse(
+  "no-private-games",
+  "That invitation is to a private game, and there are none here now: everyone shares one live place. Let them in with the start tool instead, and say so.",
+);
+
 class StoreError extends Error {}
 
 export function table(config: () => TableConfig, saved: Saved) {
   const secret = () => config().secret ?? NO_SECRET;
+  /** A guest in the live world is another seat, so turning `live` on or off leaves private games as they were. */
+  const seatIn = (ctx: SeatContext) => `${config().live ? "live-" : ""}${seatOf(playerOf(ctx.session.auth.current), secret())}`;
   const keyOf = (seat: string, ctx: SeatContext) => `storyteller:game:${seat}:${ctx.session.id}`;
 
   /** The store's copy holds the token sealed. One that won't open, after a new secret or an alteration, is marked locked. */
@@ -95,7 +108,7 @@ export function table(config: () => TableConfig, saved: Saved) {
   };
 
   async function load(ctx: SeatContext): Promise<{ seat: string; thread: Thread; locked: boolean }> {
-    const seat = seatOf(playerOf(ctx.session.auth.current), secret());
+    const seat = seatIn(ctx);
     const { store } = config();
     let kept: (Seat & { locked?: boolean }) | undefined;
     try {
@@ -136,7 +149,8 @@ export function table(config: () => TableConfig, saved: Saved) {
         const slot: Slot = { get: () => now, update: (change) => void (now = change(now)) };
         try {
           ran = true;
-          const since = await news(config().url, slot, ctx.abortSignal);
+          // A live world's own answers hold what went on.
+          const since = config().live ? {} : await newsIn(config().url, slot, ctx.abortSignal);
           return { ...since, ...(await run(slot, seat)) };
         } finally {
           // A call that changed nothing leaves the record alone, even one that won't open.
@@ -162,21 +176,23 @@ export function table(config: () => TableConfig, saved: Saved) {
     const made = await invitation(config().url, slot, signal);
     if ("refused" in made) return made.refused;
     const { game, called: known } = slot.get();
+    // Only a private game gets here, and it has an id.
+    const gameId = game!.gameId!;
     const book = kept();
     let code = made.invitation;
     let name = known;
     if (book) {
       code = newCode();
       try {
-        const people = (await book.people(game!.gameId)) ?? { starter: seat, names: [known ?? "Visitor 1"], aliases: {} };
+        const people = (await book.people(gameId)) ?? { starter: seat, names: [known ?? "Visitor 1"], aliases: {} };
         // The world numbers someone who started without a name. Their friends can still know who it is.
         if (called && !known && people.starter === seat) {
           people.names[0] = called;
           people.aliases = { "Visitor 1": called };
         }
         name ??= people.starter === seat ? people.names[0]! : null;
-        await book.setPeople(game!.gameId, people);
-        await book.setInvitation(code, { ...made, by: seat, gameId: game!.gameId });
+        await book.setPeople(gameId, people);
+        await book.setInvitation(code, { ...made, by: seat, gameId });
       } catch {
         return UNSAVED;
       }
@@ -186,9 +202,16 @@ export function table(config: () => TableConfig, saved: Saved) {
       forward: wording(code, invites.to, made.expiresAt),
       sent: "The invitation has gone out in this chat as a message of its own, just above your reply. Say it is there to forward to one friend, who joins by sending it here. Don't repeat it, and don't offer to send it yourself.",
       ...(name ? { friendSees: name } : {}),
-      ...(invites.door && (door === "listed" || (door === "invited" && !book)) ? { owner: "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first." } : {}),
+      ...(invites.door && (door === "listed" || (door === "invited" && !book)) ? { owner: OWNER_LISTS } : {}),
     };
   }
+
+  /** Why there is no invitation in a live world, and how a friend gets in. */
+  const noneToInviteTo = (invites: Invites): Json => ({
+    ...refuse("no-invitation-needed", "Everyone here shares one live place, so there is no game to invite a friend to, and no invitation was made. Tell them their friend comes in by writing to the storyteller themselves."),
+    // No invitation can let a friend in, so with `invited` too the owner has to list them.
+    ...(invites.door && config().door && config().door !== "anyone" ? { owner: OWNER_LISTS } : {}),
+  });
 
   /** Puts the sender in the game the invitation is for, with all a joining friend must be told. */
   async function joinIn(slot: Slot, seat: string, ctx: TurnContext, given: string, called: string | undefined): Promise<Json> {
@@ -232,13 +255,24 @@ export function table(config: () => TableConfig, saved: Saved) {
   }
 
   return {
-    start: (ctx: TurnContext, called?: string) => play(ctx, (slot) => startGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), called), true),
-    invite: (ctx: TurnContext, called?: string, invites: Invites = {}) => play(ctx, (slot, seat) => inviteIn(slot, seat, called, invites, ctx.abortSignal)),
-    join: (ctx: TurnContext, given: string, called?: string) => play(ctx, (slot, seat) => joinIn(slot, seat, ctx, given, called), true),
-    act: (wishes: Wish[], ctx: TurnContext) => play(ctx, (slot) => actIn(config().url, slot, wishes, ctx.abortSignal)),
-    call: (tool: string, args: Json, ctx: TurnContext) => play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal)),
-    /** Only what the others did that the sender perceived. A store that can't be read says nothing here. */
+    start: (ctx: TurnContext, called?: string) =>
+      play(ctx, (slot) => config().live
+        ? enter(config().url, slot, ctx.abortSignal)
+        : startGame(config().url, slot, ctx.session.turn.sequence, steered(ctx), called), true),
+    invite: async (ctx: TurnContext, called?: string, invites: Invites = {}): Promise<Json> =>
+      config().live ? noneToInviteTo(invites) : play(ctx, (slot, seat) => inviteIn(slot, seat, called, invites, ctx.abortSignal)),
+    join: async (ctx: TurnContext, given: string, called?: string): Promise<Json> =>
+      config().live ? NONE_TO_JOIN : play(ctx, (slot, seat) => joinIn(slot, seat, ctx, given, called), true),
+    act: (wishes: Wish[], ctx: TurnContext) =>
+      play(ctx, (slot) => (config().live ? actLive : actIn)(config().url, slot, wishes, ctx.abortSignal)),
+    call: (tool: string, args: Json, ctx: TurnContext) =>
+      play(ctx, (slot) => config().live ? lookLive(config().url, slot, ctx.abortSignal) : ask(config().url, slot, tool, args, ctx.abortSignal)),
+    /**
+     * What went on around the sender since their last message, for a turn that does nothing. In a private game that is
+     * only what the others did that they perceived, or nothing: a store that can't be read says nothing here.
+     */
     news: async (ctx: TurnContext): Promise<Json> => {
+      if (config().live) return play(ctx, (slot) => newsLive(config().url, slot, ctx.abortSignal));
       const told = await play(ctx, async () => ({}));
       return told.error ? {} : told;
     },

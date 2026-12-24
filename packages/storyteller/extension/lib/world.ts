@@ -4,8 +4,8 @@ import { Client, ProtocolError, SdkHttpError, StreamableHTTPClientTransport } fr
 
 export type Json = Record<string, unknown>;
 
-/** `reached` is false when nobody can say whether the world handled the call. */
-export type WorldReply = { reached: true; value: Json } | { reached: false };
+/** `reached` is false when nobody can say whether the world handled the call. `value` is what a failing world still said. */
+export type WorldReply = { reached: true; value: Json } | { reached: false; value?: Json };
 
 const TIMEOUT_MS = 20_000;
 
@@ -45,7 +45,7 @@ export async function callTool(url: string, name: string, args: Json, signal?: A
   if (!reply) return { reached: false };
   if ("refused" in reply) return { reached: true, value: { ok: false, error: "world-refused-call" } };
   const value = readAnswer(reply.answer as Json);
-  return typeof value.status === "number" && value.status >= 500 ? { reached: false } : { reached: true, value };
+  return typeof value.status === "number" && value.status >= 500 ? { reached: false, value } : { reached: true, value };
 }
 
 /** Tool names the world offers, or undefined when it can't be reached. */
