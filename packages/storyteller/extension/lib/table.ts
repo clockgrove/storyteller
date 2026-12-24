@@ -61,29 +61,39 @@ const NO_SECRET = "storyteller";
 const refuse = (error: string, reason: string): Json => ({ ok: false, error, reason });
 const UNSAVED = refuse("store-unreachable", "The player's game could not be read or saved just now. Tell them, and that they can try again soon.");
 
+const UNSAVED_AFTER = refuse(
+  "store-unwritable",
+  "The world may or may not have done this, but the player's game could not be saved just now. Tell them, and that they should look before trying it again.",
+);
+const LOCKED = refuse(
+  "game-unreadable",
+  "The player's saved game can no longer be opened, so it can't be played. Tell them, and offer to start a new one, which replaces it.",
+);
+
 class StoreError extends Error {}
 
 export function table(config: () => TableConfig, saved: Saved) {
   const secret = () => config().secret ?? NO_SECRET;
   const keyOf = (seat: string, ctx: SeatContext) => `storyteller:game:${seat}:${ctx.session.id}`;
 
-  /** The store's copy holds the token sealed. One that won't open, after a new secret, is no game. */
+  /** The store's copy holds the token sealed. One that won't open, after a new secret or an alteration, is marked locked. */
   const write = (seat: Seat) => {
     const { game } = seat.thread;
     return JSON.stringify({ ...seat, thread: { ...seat.thread, game: game && { ...game, token: seal(game.token, secret()) } } });
   };
-  const read = (text: string | null | undefined): Seat | undefined => {
+  const read = (text: string | null | undefined): (Seat & { locked: boolean }) | undefined => {
     if (!text) return undefined;
     const seat = JSON.parse(text) as Seat;
     const { game } = seat.thread;
     const token = game ? unseal(game.token, secret()) : null;
-    return { ...seat, thread: { ...seat.thread, game: game && token !== null ? { ...game, token } : null } };
+    const locked = game !== null && token === null;
+    return { ...seat, locked, thread: { ...seat.thread, game: game && token !== null ? { ...game, token } : null } };
   };
 
-  async function load(ctx: SeatContext): Promise<{ seat: string; thread: Thread }> {
+  async function load(ctx: SeatContext): Promise<{ seat: string; thread: Thread; locked: boolean }> {
     const seat = seatOf(playerOf(ctx.session.auth.current), secret());
     const { store } = config();
-    let kept: Seat | undefined;
+    let kept: (Seat & { locked?: boolean }) | undefined;
     try {
       kept = store ? read(await store.get(keyOf(seat, ctx))) : saved.get().seats[seat];
     } catch {
@@ -92,7 +102,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     }
     const thread = kept?.thread ?? newThread();
     const told = !kept || kept.shortened === saved.get().shortened;
-    return { seat, thread: told ? thread : { ...thread, known: { ...thread.known, described: [] } } };
+    return { seat, locked: kept?.locked === true, thread: told ? thread : { ...thread, known: { ...thread.known, described: [] } } };
   }
 
   async function save(ctx: SeatContext, seat: string, thread: Thread): Promise<void> {
@@ -106,27 +116,33 @@ export function table(config: () => TableConfig, saved: Saved) {
     }
   }
 
-  /** Runs one tool call on the sender's own game, one call at a time per conversation. */
-  const play = (ctx: SeatContext, run: (slot: Slot) => Promise<Json>): Promise<Json> =>
+  /**
+   * Runs one tool call on the sender's own game, one call at a time per conversation. A saved game that
+   * won't open is refused rather than played as none, unless the call starts a new game (`fresh`).
+   */
+  const play = (ctx: SeatContext, run: (slot: Slot) => Promise<Json>, fresh = false): Promise<Json> =>
     inOrder(ctx.session.id, async () => {
+      let ran = false;
       try {
-        const { seat, thread } = await load(ctx);
+        const { seat, thread, locked } = await load(ctx);
+        if (locked && !fresh) return LOCKED;
         let now = thread;
         const slot: Slot = { get: () => now, update: (change) => void (now = change(now)) };
         try {
+          ran = true;
           return await run(slot);
         } finally {
           await save(ctx, seat, now);
         }
       } catch (error) {
-        if (error instanceof StoreError) return UNSAVED;
+        if (error instanceof StoreError) return ran ? UNSAVED_AFTER : UNSAVED;
         throw error;
       }
     });
 
   return {
     start: (ctx: TurnContext) =>
-      play(ctx, (slot) => startGame(config().url, slot, ctx.session.turn.sequence, (ctx.session.auth.steeredBy ?? []).length > 0)),
+      play(ctx, (slot) => startGame(config().url, slot, ctx.session.turn.sequence, (ctx.session.auth.steeredBy ?? []).length > 0), true),
     act: (wishes: Wish[], ctx: TurnContext) => play(ctx, (slot) => actIn(config().url, slot, wishes, ctx.abortSignal)),
     call: (tool: string, args: Json, ctx: TurnContext) => play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal)),
     /** The sender's game as it stands, or null. */

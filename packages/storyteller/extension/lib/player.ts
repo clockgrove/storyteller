@@ -35,9 +35,6 @@ export function playerOf(sender: Sender | null | undefined): Player {
   return { channel: sender.authenticator, sender: sender.principalId, sure };
 }
 
-/** Whether two records name the same player. */
-export const same = (a: Sender, b: Sender) => a.authenticator === b.authenticator && a.principalId === b.principalId;
-
 /** What a player is saved under: a keyed hash that says nothing about who they are. */
 export function seatOf(player: Player, secret: string): string {
   return createHmac("sha256", secret).update(`${player.channel}\n${player.sender}`).digest("base64url").slice(0, 22);

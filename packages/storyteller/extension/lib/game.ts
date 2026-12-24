@@ -199,8 +199,12 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
 
 const HIDDEN_KEYS = new Set(["gameId", "token", "guestId", "narrator"]);
 
-/** A phone number: 7 to 15 digits, maybe after a "+", with spaces, dots, dashes or brackets between them. */
-const PHONE = /(?<![\w+])\+?\(?\d(?:[\s.()-]{0,2}\d){6,14}(?!\w)/g;
+/**
+ * A phone number: 7 to 15 digits after a "+" or a bracketed area code, with spaces, dots, dashes or brackets
+ * between them, or a plain 3-3-4 number such as 555-987-6543. Other runs of digits, a date or a puzzle's code,
+ * are the world's own words and stay.
+ */
+const PHONE = /(?<![\w+])(?:\+\d|\(\d{2,5}\)\s?\d)(?:[\s.()-]{0,2}\d){5,14}(?!\w)|(?<![\w.+-])\d{3}([.-])\d{3}\1\d{4}(?![\w-])/g;
 
 /** A copy without the game's id or token or any phone number, in which every other id reads as the name it stands for. */
 export function hide(value: Json, game: Game, { names }: Known): Json {

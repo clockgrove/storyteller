@@ -35,9 +35,32 @@ test("with the owner's store, each person's game lives there, its token sealed, 
   world.calls.length = 0;
   await table(() => ({ url: world.url, store, secret: SECRET }), savedState()).act([{ do: "take rock" }], from(ann, 2));
   assert.deepEqual(world.calls[0]?.arguments, { action: { kind: "pickup", objectId: "yard.rock" }, gameId: annGame!.gameId, token: annGame!.token });
-  // Under another secret the token won't open, so there is no game to play.
-  const other = await table(() => ({ url: world.url, store, secret: "another secret entirely" }), savedState()).act([{ do: "wait" }], from(ann, 3));
-  assert.equal(other.error, "no-game");
+  // Under another secret the seat is another key, so there is no game to play, and the old record stays as it was.
+  const before = new Map(entries);
+  const rotated = table(() => ({ url: world.url, store, secret: "another secret entirely" }), savedState());
+  assert.equal((await rotated.act([{ do: "wait" }], from(ann, 3))).error, "no-game");
+  for (const [key, value] of before) assert.equal(entries.get(key), value);
+  // A record whose token won't open is told as such, and kept until the player starts anew.
+  const [annKey, annValue] = [...entries].find(([, value]) => value.includes(annGame!.gameId))!;
+  entries.set(annKey, annValue.replace(/"token":"v1\.[^".]*/, '"token":"v1.AAAAAAAAAAAAAAAA'));
+  const altered = new Map(entries);
+  assert.equal((await players.act([{ do: "wait" }], from(ann, 4))).error, "game-unreadable");
+  assert.equal((await players.call("look", {}, from(ann, 5))).error, "game-unreadable");
+  assert.deepEqual(entries, altered, "the locked record is not overwritten");
+  assert.equal((await players.start(from(ann, 6))).error, undefined, "a new game replaces it");
+  assert.equal((await players.act([{ do: "take rock" }], from(ann, 7))).error, undefined);
+});
+
+test("a save that fails after the world was called says it may have happened", async () => {
+  const { entries, store } = mapStore();
+  const players = table(() => ({ url: world.url, store, secret: SECRET }), savedState());
+  const ann = slack("ANN");
+  await players.start(from(ann, 0));
+  assert.equal(entries.size, 1);
+  const failing: Store = { get: store.get, set: async () => { throw new Error("full"); } };
+  const told = await table(() => ({ url: world.url, store: failing, secret: SECRET }), savedState()).act([{ do: "take rock" }], from(ann, 1));
+  assert.equal(told.error, "store-unwritable");
+  assert.match(String(told.reason), /may or may not/);
 });
 
 test("a store that can't be reached is told without its words, and the game waits there", async () => {

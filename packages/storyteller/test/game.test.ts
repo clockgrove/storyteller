@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 
-import { act, ask, newThread, startGame, type Slot, type Thread } from "../extension/lib/game.ts";
+import { act, ask, hide, newThread, startGame, type Slot, type Thread } from "../extension/lib/game.ts";
 import { readAnswer, type Json } from "../extension/lib/world.ts";
 
 const TOKEN = "eyJ.secret-token.sig";
@@ -264,4 +264,14 @@ test("a game the world has forgotten can be replaced without asking", async () =
   assert.equal((await ask(url, thread, "look", {})).error, "game-gone");
   respond = world;
   assert.equal((await startGame(url, thread, 9)).error, undefined);
+});
+
+test("hide takes out phone numbers but leaves the world's other numbers", () => {
+  const game = { gameId: "g-1", token: "t-1", guestId: null, narrator: null };
+  const known = newThread().known;
+  const text = "Call +1 (555) 987-6543, +447700900123, (020) 7946 0958 or 555-987-6543. The plaque reads 1066-1087; the dial shows 4 8 15 16 23 42.";
+  assert.equal(
+    hide({ text }, game, known).text,
+    "Call [hidden], [hidden], [hidden] or [hidden]. The plaque reads 1066-1087; the dial shows 4 8 15 16 23 42.",
+  );
 });
