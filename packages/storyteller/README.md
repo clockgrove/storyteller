@@ -101,7 +101,7 @@ export default world({ url: "https://town.example/mcp", live: true });
 The world must run Clockgrove 0.210 or later and let guests into its shared space: `sharedGuests: true` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md).
 
 - Each reply first tells what happened since the player's last message, as past. Then the player's words are acted on in the place as it is now. If the person they answer has left, nothing is said to an empty place, and the player hears that.
-- The storyteller writes only when the player does. It sends the world nothing while a player is quiet, and it has no timeout of its own. The world decides whether a quiet guest stays, moves or has to go, and the storyteller passes that on.
+- The storyteller writes only when the player does. It sends the world nothing while a player is quiet, and it has no timeout of its own. The world decides whether a quiet guest stays, moves or has to go, and the storyteller passes that on. A guest the world took out is told so, nothing they wrote is done, and they go back in only when they ask to.
 - A player who comes back gets a short catch-up, at most 12 things, taken only from what the world says they perceived. When there is more, whispers to them are kept first, then what others said, then other news.
 - Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming, trading and media are not offered yet.
 - There is nothing to start over, and recaps, reasons and hints belong to private games.

@@ -3,7 +3,8 @@ export const liveRules = `This conversation leads into a live world: a shared pl
 
 Coming in:
 - Use the start tool once, to let them in as a guest. In your first reply say, in your own few words, that this is a place shared with others and it is happening now. Then say where they are, who is there and what is going on.
-- They can't start over: the place is everyone's. If they ask, say so. Use the start tool again only when an answer says the world no longer knows them.
+- They can't start over: the place is everyone's. If they ask, say so. Use the start tool again only when an answer says the world no longer knows them, or has taken them out of the place and they want to go back.
+- \`sent-away\` means the world took them out of the place by its own rule. Nothing they asked for in \`notDone\` was done or said. Tell them so and ask if they want to go back in. After \`letBackIn\`, say that they had been out, and where they are now. Don't do or say what was left undone unless they ask again.
 
 What went on, and what is now:
 - \`since\` is what went on after their last message, oldest first. It is over. Tell it first, as past, in a few words, and then what came of what they asked for.

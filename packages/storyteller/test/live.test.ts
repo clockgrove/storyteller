@@ -140,21 +140,55 @@ test("a quiet player is the world's to rule on: the storyteller sends nothing, a
   const moved = await player.act("wait");
   assert.equal((moved.now as Json).place, "The Heron");
 
-  // Taken out of the place, the same guest asks the world to come back, and goes where the world puts them.
+  // Taken out of the place, the player is told so, and stays out until they ask to go back.
   world.pass(1440);
   world.calls.length = 0;
-  const back = await player.look();
+  assert.equal((await player.look()).error, "sent-away");
+  assert.equal((await player.chatter()).error, "sent-away");
+  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_look", "shared_look"]);
+  // Then the same guest asks the world, and goes where the world puts them.
+  world.calls.length = 0;
+  const back = await player.start();
   assert.deepEqual(world.calls, [{ name: "shared_look", arguments: { token } }, { name: "shared_join", arguments: { token } }]);
-  assert.equal((back.now as Json).place, "Market square");
+  assert.match(String(back.letBackIn), /taken them out/);
+  assert.deepEqual([back.place, back.alreadyHere], ["Market square", undefined]);
   assert.equal(world.guests.length, 1);
 
   // When the world says no, that is the answer, and the guest is kept for another day.
   world.pass(1440);
   world.readmits = false;
-  assert.deepEqual(await player.look(), { ok: false, error: "not-let-in", reason: "The gate is shut for the night." });
+  assert.deepEqual(await player.start(), { ok: false, error: "not-let-in", reason: "The gate is shut for the night." });
   world.readmits = true;
-  assert.equal(((await player.look()).now as Json).place, "Market square");
+  assert.equal((await player.start()).place, "Market square");
   assert.equal(world.guests.length, 1);
+});
+
+test("a guest the world took out is told so, and their words are not said anywhere", async () => {
+  const bo = world.person("Bo");
+  world.rule = (guest, minutes) => void (minutes >= 1440 && world.move(guest, null));
+  const player = chat();
+  await player.start();
+  await player.act("go north");
+  world.pass(1440);
+  world.calls.length = 0;
+  const told = await player.act("say: Marta, here is my secret.", "wait");
+  assert.deepEqual([told.error, told.notDone], ["sent-away", ["say: Marta, here is my secret.", "wait"]]);
+  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_look"], "no way back in was asked for, and nothing was said");
+  assert.equal(world.guests[0]!.at, null);
+
+  // Asked back in, they hear that they had been out, and only new words are said.
+  assert.match(String((await player.start()).letBackIn), /taken them out/);
+  assert.deepEqual(sent(), []);
+  assert.equal(step(await player.act("whisper to Bo: Hello.")).did, "whisper to Bo: Hello.");
+  assert.deepEqual(sent(), [{ name: "shared_whisper", personId: bo.id, text: "Hello." }]);
+
+  // Taken out in the instant between the look and the words, it is the same.
+  world.calls.length = 0;
+  world.next.push({ tool: "shared_say", what: "before", then: () => world.move(world.guests[0]!, null) });
+  const cut = await player.act("say: Anyone?", "wait");
+  assert.match(String(step(cut).refused), /not done/);
+  assert.deepEqual([(cut.now as Json).error, cut.notDone], ["sent-away", ["wait"]]);
+  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_look", "shared_say"]);
 });
 
 test("a world with no rule for quiet players keeps them where they are, however long", async () => {
