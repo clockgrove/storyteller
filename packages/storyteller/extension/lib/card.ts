@@ -28,10 +28,13 @@ export const cardSchema = z.object({
    * the owner's door who gets in, so a player may have to have their friend listed first.
    */
   invites: z.object({ to: z.string().optional(), door: z.boolean().optional() }).optional(),
+  /** Set when the channel sends the world's pictures, voice messages or both, with `deliver` from `./media`. */
+  media: z.object({ pictures: z.boolean(), sound: z.boolean() }).optional(),
 });
 
 export type Card = z.infer<typeof cardSchema>;
 export type Invites = NonNullable<Card["invites"]>;
+export type Shows = NonNullable<Card["media"]>;
 
 /** For a channel with no card of its own: the texting card, as the storyteller wrote before it had cards. */
 export const DEFAULT_CARD: Card = {
@@ -52,6 +55,10 @@ export function cardFor(cards: Record<string, Card> | undefined, channelKind: st
   const name = channelKind?.replace(/^channel:/, "");
   return (name !== undefined && cards?.[name]) || DEFAULT_CARD;
 }
+
+/** What the channel serving the session can show from the world's media desk, or null where the words are all there is. */
+export const mediaFor = (config: { cards?: Record<string, Card> | undefined; desk?: string | undefined; live?: boolean | undefined }, channelKind: string | undefined): Shows | null =>
+  (config.desk && !config.live && cardFor(config.cards, channelKind).media) || null;
 
 /** The card in words for the model. */
 export function showCard(card: Card): string {

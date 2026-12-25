@@ -14,7 +14,11 @@
   },
   "dependencies": {
     "@clockgrove/storyteller": "^0.1.0",
+    "@linqapp/sdk": "0.94.0",
+    "@resvg/resvg-wasm": "2.6.2",
+    "@vercel/functions": "4.0.8",
     "ai": "^7.1.4",
+    "dejavu-fonts-ttf": "2.37.3",
     "eve": "1.24.0",
     "next": "16.5.1",
     "react": "19.3.1",

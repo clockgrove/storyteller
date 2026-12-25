@@ -3,12 +3,14 @@ import { z } from "zod";
 
 import extension from "../extension.ts";
 import { call } from "../lib/thread.ts";
+import { toModelOutput } from "../lib/ticket.ts";
 import { listTools } from "../lib/world.ts";
 
 const recap = defineTool({
   description: "The whole game so far: what the player did, what people told them, what they carry and their score. Use it when you are asked about something you can no longer see here.",
   inputSchema: z.object({}),
   label: false,
+  toModelOutput,
   execute: (_input, ctx) => call("recap", {}, ctx),
 });
 
@@ -16,6 +18,7 @@ const why = defineTool({
   description: "The world's own reason for its last refusal, or for the player's score.",
   inputSchema: z.object({ topic: z.enum(["refusal", "score"]) }),
   label: false,
+  toModelOutput,
   execute: (input, ctx) => call("why", input, ctx),
 });
 
@@ -23,6 +26,7 @@ const hint = defineTool({
   description: "The world's own hint, when the player asks for help. Start with nudge. Go further only when they ask for more.",
   inputSchema: z.object({ level: z.enum(["nudge", "pointer", "answer"]) }),
   label: false,
+  toModelOutput,
   execute: (input, ctx) => call("hint", input, ctx),
 });
 
