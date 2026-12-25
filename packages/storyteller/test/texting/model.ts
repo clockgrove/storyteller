@@ -10,6 +10,9 @@ function toolFor(text: string): { name: string; input: unknown } {
   if (/i'm ada/i.test(text)) return { name: "world__start", input: { called: "Ada" } };
   if (/bring/i.test(text)) return { name: "world__invite", input: {} };
   if (/what happened/i.test(text)) return { name: "world__recap", input: {} };
+  if (/pictures/i.test(text)) return { name: "world__pictures_and_sound", input: { pictures: /stop|no more/i.test(text) ? "off" : "on" } };
+  if (/how does it sound/i.test(text)) return { name: "world__pictures_and_sound", input: { play: true } };
+  if (/look/i.test(text)) return { name: "world__look", input: {} };
   if (text.startsWith("do ")) return { name: "world__act", input: { steps: text.slice(3).split(", ").map((wish) => ({ do: wish })), leftOut: [] } };
   return { name: "world__nothing_to_do", input: { because: "they are only chatting or asking how to play" } };
 }

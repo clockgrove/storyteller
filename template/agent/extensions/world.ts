@@ -14,4 +14,6 @@ export default world({
   secret: process.env.STORYTELLER_SECRET || undefined,
   // Who gets in by text, so a player who invites a friend hears whether the owner must add them first.
   door: WHO,
+  // The world's media desk, for pictures and sound on each channel whose card has `media`. Needs the secret.
+  desk: process.env.MEDIA_DESK_URL || undefined,
 });
