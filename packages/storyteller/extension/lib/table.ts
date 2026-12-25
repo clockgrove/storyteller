@@ -9,7 +9,7 @@ import { act as actIn, ask, check, invitation, joinGame, news as newsIn, newThre
 import { codesIn, nameFor, newCode, othersFor, othersIn, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { actLive, enter, lookLive, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
-import { askForPass, NO_MEDIA, type Kind, type Pass } from "./pass.ts";
+import { askForPass, NONE, UNASKED, type Kind, type Pass } from "./pass.ts";
 import { seal, unseal } from "./seal.ts";
 import { due, newShowing, opened, type Pair, type Showing } from "./showing.ts";
 import { sealTicket, withTicket } from "./ticket.ts";
@@ -102,6 +102,11 @@ const OTHERS_SINCE = "These are from when the invitation was made. Someone invit
 const OWNER_LISTS = "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first.";
 
 /** A live world is one place for everyone, so an invitation, which is to a private game, has nothing to open there. */
+/** Media never costs the player their words, so a failure is one line for the owner. */
+const noTicket = (error: unknown) => {
+  console.error(`The storyteller could not make a ticket for pictures and sound (${error instanceof Error ? error.name : "unknown"}).`);
+  return null;
+};
 const NONE_TO_JOIN = refuse(
   "no-private-games",
   "That invitation is to a private game, and there are none here now: everyone shares one live place. Let them in with the start tool instead, and say so.",
@@ -176,7 +181,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           // A live world's own answers hold what went on.
           const since = config().live ? {} : await newsIn(config().url, slot, ctx.abortSignal);
           const told = { ...since, ...(await run(slot, seat)) };
-          return shows ? withTicket(told, await ticketFor(slot, ctx, seat, shows).catch(() => null)) : told;
+          return shows ? withTicket(told, await ticketFor(slot, ctx, seat, shows).catch(noTicket)) : told;
         } finally {
           // A call that changed nothing leaves the record alone, even one that won't open.
           if (now !== begun || (begun !== thread && !locked)) await save(ctx, seat, now);
@@ -192,12 +197,11 @@ export function table(config: () => TableConfig, saved: Saved) {
   /** The world's pass, from this thread while it is good. Null when the world gives none or can't be asked. */
   async function passIn(slot: Slot): Promise<Pass> {
     const { game, showing } = slot.get();
-    const none: Pass = { pass: null, refused: { picture: NO_MEDIA, ambient_sound: NO_MEDIA, voice: NO_MEDIA } };
-    if (!game || !showing) return none;
+    if (!game || !showing) return NONE;
     const kept = showing.pass;
     if (kept && kept.until > Date.now()) return { pass: kept.sealed && unseal(kept.sealed, secret()), refused: kept.refused };
     const asked = await askForPass(config().url, game.token, AbortSignal.timeout(PASS_WAIT_MS));
-    const found = asked ?? none;
+    const found = asked ?? UNASKED;
     const pass = { until: Date.now() + (asked ? PASS_KEPT_MS : PASS_RETRY_MS), sealed: found.pass && seal(found.pass, secret()), refused: found.refused };
     slot.update((thread) => ({ ...thread, showing: thread.showing && { ...thread.showing, pass } }));
     return found;

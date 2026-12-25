@@ -11,6 +11,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { MEDIA_KINDS } from "@clockgrove/client";
+
 import type { Json } from "../extension/lib/world.ts";
 
 interface Visitor { token: string; guestId: string; ordinal: number; name: string; place: string; journal: Json[]; turn: number }
@@ -24,6 +26,8 @@ export interface FakeCave {
   lose: string | null;
   /** What the world lets guests have from its media desk, or null when it lets no guest into its shared space. */
   media: { pass: string; refused: Record<string, string> } | null;
+  /** Statuses for the guest routes, by path, instead of their usual answers. */
+  guestStatus: Record<string, number>;
   close(): void;
 }
 
@@ -33,7 +37,7 @@ const WAYS: Record<string, Record<string, string>> = {
 const LOOKS: Record<string, string> = { hut: "A hut with a cold hearth.", mouth: "Wind at the cave mouth.", stairs: "Wet steps going down." };
 
 export async function fakeCave(maximum = 2): Promise<FakeCave> {
-  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null };
+  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, guestStatus: {} };
   const person = ({ ordinal, name }: Visitor) => ({ id: `visitor-person-${ordinal}`, name, kind: "visitor" });
   const write = (visitor: Visitor, entry: Json, cause?: number) => {
     const position = visitor.journal.length + 1;
@@ -151,15 +155,19 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
   const guest = (path: string, authorization: string | undefined, body: string, send: (status: number, value: Json) => void) => {
     const token = authorization?.replace(/^Bearer /, "") ?? "";
     if (!cave.games.some(({ visitors }) => visitors.some((visitor) => visitor.token === token))) return send(401, { error: "invalid-token" });
+    if (cave.guestStatus[path]) return send(cave.guestStatus[path], { error: "not-now" });
     if (!cave.media) return send(403, { error: "guests-not-shared" });
     if (path === "/v1/private-games/guest") return send(200, { issuer: "cave", subject: "guest", scope });
-    const { version, presents, forms, ...named } = JSON.parse(body);
+    const { version, presents: _, forms, ...named } = JSON.parse(body);
     if (JSON.stringify(named) !== JSON.stringify(scope)) return send(400, { error: "invalid" });
-    if (path === "/v1/runtime/guests/join") return joined.add(token), send(200, { joined: true });
+    if (path === "/v1/runtime/guests/join") return joined.add(token), send(200, { principalId: "guest:1", personaId: "persona-1" });
     if (path !== "/v1/runtime/settings" || !joined.has(token)) return send(403, { error: "not-a-visitor" });
     const { pass, refused } = cave.media;
-    const media = Object.fromEntries(["picture", "ambient_sound", "voice"].map((kind) => [kind, refused[kind] ? { allowed: false, reason: refused[kind] } : { allowed: true }]));
-    send(200, { version, presents, forms, media, mediaPass: pass });
+    const media = Object.fromEntries(MEDIA_KINDS.map((kind) => [kind, refused[kind] ? { allowed: false, reason: refused[kind] } : { allowed: true }]));
+    send(200, {
+      version, ...scope, privacyCeiling: { version: 1, allowedCategories: ["public_scene"] },
+      safety: { rules: [], freeText: { status: "allowed" } }, forms, media, mediaPass: pass,
+    });
   };
   const server = createServer(async (request, response) => {
     let body = "";

@@ -1,9 +1,10 @@
 /**
  * The world's pass for its media desk, asked for with the player's own game token. The engine gives one with its
- * Settings, to a guest who has joined the world's shared space. No tool or SDK call does this.
+ * Settings, to a guest who has joined the world's shared space. The client reads the Settings, but has no call that
+ * finds a guest's place or joins it.
  */
 
-import { MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
+import { ApiRefusal, decodeBrowserScope, MEDIA_REFUSAL_SENTENCES, WorldClient } from "@clockgrove/client";
 
 import { isJson, type Json } from "./world.ts";
 
@@ -18,38 +19,41 @@ export interface Pass {
 }
 
 export const NO_MEDIA = "This world sends no pictures or sound here, so it comes in words.";
-const NONE: Pass = { pass: null, refused: Object.fromEntries(KINDS.map((kind) => [kind, NO_MEDIA])) };
+const inWords = (why: string): Pass => ({ pass: null, refused: Object.fromEntries(KINDS.map((kind) => [kind, why])) });
+export const NONE = inWords(NO_MEDIA);
+/** For a world that couldn't be asked, which may still have media. */
+export const UNASKED = inWords("The world couldn't be asked for pictures and sound just now, so it comes in words. They can ask again in a minute.");
 
-/** The world's answer about media, or null when it couldn't be asked. */
+/** The world's answer about media, or null when it couldn't be asked. Only a 403 is its no: a full or busy world may say yes later. */
 export async function askForPass(mcp: string, token: string, signal: AbortSignal): Promise<Pass | null> {
-  const ask = async (path: string, body?: Json) => {
-    const response = await fetch(new URL(`v1/${path}`, mcp), {
+  const at = (path: string) => new URL(`v1/${path}`, mcp);
+  const ask = async (path: string, body?: Json): Promise<unknown> => {
+    const response = await fetch(at(path), {
       method: body ? "POST" : "GET", signal, redirect: "error",
       headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (response.status >= 500) throw new Error("The world could not answer.");
-    const answer: unknown = response.ok ? await response.json() : null;
-    return isJson(answer) ? answer : null;
+    if (!response.ok) throw new ApiRefusal(response.status);
+    return response.json();
   };
   try {
     const guest = await ask("private-games/guest");
-    if (!isJson(guest?.scope)) return NONE;
-    const { tenantId, worldId, timelineId, spaceId } = guest.scope;
-    const scope = { tenantId, worldId, timelineId, spaceId };
-    if (!(await ask("runtime/guests/join", scope))) return NONE;
-    const settings = await ask("runtime/settings", { version: 1, ...scope, presents: "both", forms: ["descriptions"] });
-    if (!isJson(settings?.media)) return NONE;
-    const refused: Pass["refused"] = {};
+    const { tenantId, worldId, timelineId, spaceId } = isJson(guest) && isJson(guest.scope) ? guest.scope : {};
+    const scope = decodeBrowserScope({ tenantId, worldId, timelineId, spaceId });
+    await ask("runtime/guests/join", { ...scope });
+    // The client asks at the root of the address, but a world may be served below it. The token follows no redirect.
+    const world = new WorldClient(new URL(mcp).origin, { fetch: (_, init) => fetch(at("runtime/settings"), { ...init, redirect: "error" }) });
+    const { media, mediaPass } = await world.readSettings(async () => token, { ...scope, presents: "both", forms: ["descriptions"] }, signal);
+    const refused: Pass["refused"] = mediaPass ? {} : { ...NONE.refused };
     for (const kind of KINDS) {
-      const given = settings.media[kind];
-      if (isJson(given) && given.allowed === true) continue;
-      const reason = isJson(given) ? String(given.reason) : "";
-      refused[kind] = Object.hasOwn(MEDIA_REFUSAL_SENTENCES, reason) ? MEDIA_REFUSAL_SENTENCES[reason as keyof typeof MEDIA_REFUSAL_SENTENCES] : NO_MEDIA;
+      const given = media[kind];
+      if (!given.allowed) refused[kind] = MEDIA_REFUSAL_SENTENCES[given.reason];
     }
-    return typeof settings.mediaPass === "string" ? { pass: settings.mediaPass, refused } : { pass: null, refused: { ...NONE.refused, ...refused } };
-  } catch {
-    // The error is dropped: it can quote the request.
+    return { pass: mediaPass ?? null, refused };
+  } catch (error) {
+    if (error instanceof ApiRefusal && error.status === 403) return NONE;
+    // Only its status or name: the error itself can quote the request.
+    console.error(`The storyteller could not ask the world for its media pass (${error instanceof ApiRefusal ? error.status : error instanceof Error ? error.name : "unknown"}).`);
     return null;
   }
 }

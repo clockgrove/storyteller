@@ -22,6 +22,7 @@ before(async () => void ([cave, desk] = await Promise.all([fakeCave(), fakeDesk(
 after(() => (cave.close(), desk.close()));
 beforeEach(() => {
   cave.media = { pass: PASS, refused: {} };
+  cave.guestStatus = {};
   Object.assign(desk, { asked: [], answers: {}, painting: Promise.resolve() });
 });
 
@@ -219,6 +220,27 @@ test("the words still come when the world or its desk gives nothing", async () =
     posted.push(text);
   } }, () => {});
   assert.deepEqual(posted, ["Words."]);
+});
+
+test("a world that could not answer about media is asked again in a minute, and one that said no is not", async (t) => {
+  t.after(() => mock.timers.reset());
+  for (const [path, status] of [["/v1/private-games/guest", 429], ["/v1/runtime/guests/join", 409], ["/v1/runtime/settings", 401], ["/v1/runtime/settings", 400]] as const) {
+    cave.guestStatus = { [path]: status };
+    const ada = phone();
+    await ada.says(ada.start);
+    const { told } = await ada.says(ada.media({ pictures: "on" }));
+    assert.match(JSON.stringify(told.cannot), /couldn't be asked/, `${path} ${status}`);
+    cave.guestStatus = {};
+    wait(61_000);
+    assert.ok((await ada.says(ada.act("go mouth"))).first[0]!.picture, `${path} ${status}`);
+  }
+
+  cave.media = null;
+  const bo = phone();
+  await bo.says(bo.start);
+  cave.media = { pass: PASS, refused: {} };
+  wait(61_000);
+  assert.match(JSON.stringify((await bo.says(bo.media({ pictures: "on" }))).told.cannot), /sends no pictures or sound here/);
 });
 
 test("a painting that comes after the player's next message is dropped", async () => {
