@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@clockgrove/storyteller": "^0.1.0",
-    "@linqapp/sdk": "0.94.0",
+    "@linqapp/sdk": "^0.47.1",
     "@resvg/resvg-wasm": "2.6.2",
     "@vercel/functions": "4.0.8",
     "ai": "^7.1.4",

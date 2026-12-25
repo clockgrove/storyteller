@@ -189,7 +189,7 @@ importers:
         version: 26.6.12
       eve:
         specifier: 1.24.0
-        version: 1.24.0(@linqapp/sdk@0.94.0)(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        version: 1.24.0(@linqapp/sdk@0.47.1)(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       typescript:
         specifier: 7.1.2
         version: 7.1.2
@@ -200,8 +200,8 @@ importers:
         specifier: ^0.1.0
         version: link:../packages/storyteller
       '@linqapp/sdk':
-        specifier: 0.94.0
-        version: 0.94.0
+        specifier: ^0.47.1
+        version: 0.47.1
       '@resvg/resvg-wasm':
         specifier: 2.6.2
         version: 2.6.2
@@ -216,7 +216,7 @@ importers:
         version: 2.37.3
       eve:
         specifier: 1.24.0
-        version: 1.24.0(@linqapp/sdk@0.94.0)(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        version: 1.24.0(@linqapp/sdk@0.47.1)(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       next:
         specifier: 16.5.1
         version: 16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -434,8 +434,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@linqapp/sdk@0.94.0':
-    resolution: {integrity: sha512-yGo6OdBzDAsjrRNp3Ps2JoxaY291oIfREc6n6TLT8YqmFDmDcJ47KMtyfSWeqxoYqZb4MSGEqwJSjPnRxystVA==}
+  '@linqapp/sdk@0.47.1':
+    resolution: {integrity: sha512-jXBZdXccuL5Sm3s9URtxzSnhQdSFQhZ1R2W2Aw33+RhAzKIsplPmQcyBKdXhv9tY7n17xitjO6MPv+mSk0Ytcg==}
 
   '@modelcontextprotocol/client@2.6.0':
     resolution: {integrity: sha512-I7lOxh0EitQQ8NkzuA7uQ5iF2adnJerxi0TVoLm5ARl7SnlrzpxeO6oH5QjedITWgndGT/j1gJJeUDLbqPOY3A==}
@@ -1317,7 +1317,7 @@ snapshots:
   '@img/sharp-win32-x64@0.35.6':
     optional: true
 
-  '@linqapp/sdk@0.94.0':
+  '@linqapp/sdk@0.47.1':
     dependencies:
       standardwebhooks: 1.4.2
 
@@ -1619,7 +1619,7 @@ snapshots:
       crossws: 0.4.17(srvx@1.0.11)
       srvx: 1.0.11
 
-  eve@1.24.0(@linqapp/sdk@0.94.0)(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1):
+  eve@1.24.0(@linqapp/sdk@0.47.1)(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1):
     dependencies:
       '@opentelemetry/api': 1.10.0
       ai: 7.1.16(zod@4.6.7)
@@ -1627,7 +1627,7 @@ snapshots:
       rolldown: 1.5.1
       zod: 4.6.7
     optionalDependencies:
-      '@linqapp/sdk': 0.94.0
+      '@linqapp/sdk': 0.47.1
       next: 16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
 
