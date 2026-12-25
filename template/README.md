@@ -172,8 +172,8 @@ import { connectLinqCredentials } from "@vercel/connect/eve";
 import { defaultLinqAuth, linqChannel } from "eve/channels/linq";
 
 import { atTheDoor, SPENT } from "../../lib/door.ts";
-import { linqEvents } from "../../lib/linq.ts";
-import { screen } from "../../lib/screen.ts";
+import { screenWithFiles } from "../../lib/files.ts";
+import { linqEvents, takeFiles } from "../../lib/linq.ts";
 
 /** What this channel can do, for the storyteller. */
 export const card = {
@@ -192,6 +192,8 @@ export const card = {
   invites: { to: process.env.STORYTELLER_NUMBER || undefined, door: true },
   // Pictures and voice memos come once MEDIA_DESK_URL is set.
   media: { pictures: true, sound: true },
+  // Players can send photos and voice memos, where the world takes them.
+  files: true,
 };
 
 const credentials = connectLinqCredentials("linq/my-world");
@@ -210,16 +212,21 @@ export default linqChannel({
     return linq;
   },
   async onMessage(ctx, message) {
+    // Files come off first, so no model or saved chat ever gets one.
+    const files = takeFiles(message);
     const auth = defaultLinqAuth(message);
     // Someone not let in stops here, before any model or saved chat sees their message.
     const answer = await atTheDoor(auth, message.author.userName, message.text);
     if (answer === "spent") await ctx.thread.post(SPENT);
     if (answer !== "in") return null;
-    // Files and card numbers stop here too.
-    const stopped = screen(message.text, message.attachments.length);
-    if (!stopped) return { auth };
-    await ctx.thread.post(stopped);
-    return null;
+    // Card numbers stop here too, and so do files the world doesn't take.
+    const screened = await screenWithFiles(auth, message.text, files);
+    if (screened.stopped !== null) {
+      await ctx.thread.post(screened.stopped);
+      return null;
+    }
+    message.text = screened.text;
+    return { auth: screened.auth };
   },
 });
 ```
@@ -231,12 +238,13 @@ Give the storyteller the card. In `agent/extensions/world.ts`, import it and add
 ```ts
 import { WHO } from "../../lib/door.ts";
 import { ownersStore } from "../../lib/store.ts";
+import { LIVE, WORLD } from "../../lib/world.ts";
 import { card as eve } from "../channels/eve.ts";
 import { card as linq } from "../channels/linq.ts";
 
 export default world({
-  url: process.env.WORLD_URL || "https://cave.clockgrove.dev/mcp",
-  live: process.env.WORLD_LIVE === "true",
+  url: WORLD,
+  live: LIVE,
   cards: { eve, linq },
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,
@@ -278,6 +286,18 @@ The world must run Clockgrove 0.244 or later and allow guests this media: `share
 A player says "no more pictures" or "turn the sound on" in their own words. With sound on, each message brings a clip too, with voices made by AI. The words always tell everything. iMessage takes no alt text for pictures.
 
 The desk's owner pays for paintings and voices. When its budget is spent, the player is told and goes on in words. Live worlds, the browser page and Slack get words only.
+
+### Photos and voice memos from players
+
+Players can text a photo or a voice memo, and leave it in the world for others to find. The world must run Clockgrove 0.244 or later and take photos or recordings from its players. Set `STORYTELLER_SECRET`, 16 characters or more. You don't need `MEDIA_DESK_URL` for this. A world that takes no files turns them away politely.
+
+- Before the first one, the player reads who will see it and what checks it, in the world's own words. It goes nowhere until they say yes in their next message.
+- They hear that it is being checked, and then that it passed or why it didn't.
+- Once it has passed, they say where to leave it: "leave my photo here". They can ask to delete it later.
+- A photo that someone finds comes as a picture with its words, and a recording as a voice memo.
+- A message with words and a photo is one turn, and gets one reply.
+
+The storyteller's model never gets the file. It goes from Linq to the world's media desk, and the storyteller then deletes Linq's copy. A file that never reached the desk, because the player said no or the check couldn't be made, stays at Linq for as long as Linq keeps it. Videos and other files are turned away.
 
 ## Add Slack
 
