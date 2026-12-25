@@ -14,8 +14,9 @@ import type { AddressInfo } from "node:net";
 import { MEDIA_KINDS } from "@clockgrove/client";
 
 import type { Json } from "../extension/lib/world.ts";
+import type { FakeFiles } from "./fake-files.ts";
 
-interface Visitor { token: string; guestId: string; ordinal: number; name: string; place: string; journal: Json[]; turn: number }
+export interface Visitor { token: string; guestId: string; ordinal: number; name: string; place: string; journal: Json[]; turn: number }
 interface Game { gameId: string; visitors: Visitor[]; invitations: Set<string>; lit: boolean; stone: Visitor | null; outcome: "playing" | "won" }
 
 export interface FakeCave {
@@ -28,6 +29,8 @@ export interface FakeCave {
   media: { pass: string; refused: Record<string, string> } | null;
   /** Statuses for the guest routes, by path, instead of their usual answers. */
   guestStatus: Record<string, number>;
+  /** What players bring, or null in a world with no tools for it. */
+  files: FakeFiles | null;
   close(): void;
 }
 
@@ -37,7 +40,7 @@ const WAYS: Record<string, Record<string, string>> = {
 const LOOKS: Record<string, string> = { hut: "A hut with a cold hearth.", mouth: "Wind at the cave mouth.", stairs: "Wet steps going down." };
 
 export async function fakeCave(maximum = 2): Promise<FakeCave> {
-  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, guestStatus: {} };
+  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, guestStatus: {}, files: null };
   const person = ({ ordinal, name }: Visitor) => ({ id: `visitor-person-${ordinal}`, name, kind: "visitor" });
   const write = (visitor: Visitor, entry: Json, cause?: number) => {
     const position = visitor.journal.length + 1;
@@ -50,21 +53,21 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
   };
   const answer = (game: Game, visitor: Visitor, more: Json = {}): Json => ({
     gameId: game.gameId, guestId: visitor.guestId, turn: visitor.turn, outcome: game.outcome, score: game.lit ? 1 : 0, maximumScore: 1,
-    sounds: game.lit ? [] : ["A low hum."], people: near(game, visitor).map(person), light: "daylight", inventory: game.stone === visitor ? [{ id: "cave.stone", name: "stone", description: "Smooth and pale." }] : [],
+    sounds: game.lit ? [] : ["A low hum."], people: near(game, visitor).map(person), light: "daylight", inventory: game.stone === visitor ? [{ id: "cave.stone", name: "stone", description: "Smooth and pale." }] : [], ...cave.files?.carried(visitor),
     look: {
       ok: true, spaceId: `cave.${visitor.place}`, name: visitor.place, description: LOOKS[visitor.place],
       exits: Object.entries(WAYS[visitor.place]!).map(([name, to]) => ({ name, to: `cave.${to}`, destination: to })),
       entities: visitor.place === "hut" ? [{ id: "cave.lantern", name: "lantern", description: "Tin.", lit: game.lit }]
-        : visitor.place === "stairs" && !game.stone ? [{ id: "cave.stone", name: "stone", description: "Smooth and pale." }] : [],
+        : visitor.place === "stairs" && !game.stone ? [{ id: "cave.stone", name: "stone", description: "Smooth and pale." }] : cave.files?.lying(visitor) ?? [],
     }, ...more,
   });
   const look = (game: Game, visitor: Visitor): Json => ({
     answer: answer(game, visitor), place: { id: `cave.${visitor.place}`, name: visitor.place, description: LOOKS[visitor.place] },
     exits: Object.keys(WAYS[visitor.place]!).map((name) => ({ id: name, name })),
     people: near(game, visitor).map(person),
-    things: visitor.place === "hut" ? [{ id: "cave.lantern", name: "lantern", description: "Tin.", carried: false, lit: game.lit }]
-      : visitor.place === "stairs" && !game.stone ? [{ id: "cave.stone", name: "stone", description: "Smooth and pale.", carried: false }] : [],
-    actions: [...Object.keys(WAYS[visitor.place]!).map((exit) => ({ kind: "move", exit })), ...(visitor.place === "hut" ? [{ kind: "light", target: "cave.lantern" }] : [])],
+    things: cave.files?.things(visitor) ?? (visitor.place === "hut" ? [{ id: "cave.lantern", name: "lantern", description: "Tin.", carried: false, lit: game.lit }]
+      : visitor.place === "stairs" && !game.stone ? [{ id: "cave.stone", name: "stone", description: "Smooth and pale.", carried: false }] : []),
+    actions: [...cave.files?.actions(visitor) ?? [], ...Object.keys(WAYS[visitor.place]!).map((exit) => ({ kind: "move", exit })), ...(visitor.place === "hut" ? [{ kind: "light", target: "cave.lantern" }] : [])],
   });
   const enter = (game: Game, name: unknown): Visitor => {
     const ordinal = game.visitors.length + 1;
@@ -78,6 +81,12 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
   const act = (game: Game, visitor: Visitor, action: Json): Json => {
     visitor.turn++;
     const refuse = (reason: string) => answer(game, visitor, { refusal: { code: "no", reason } });
+    const brought = cave.files?.act(visitor, action);
+    if (brought) {
+      if (typeof brought.refusal === "string") return refuse(brought.refusal);
+      if (brought.seen) see(game, visitor, { kind: "media", person: person(visitor), ...(brought.seen as Json), text: `${visitor.name} ${brought.did}.` });
+      return answer(game, visitor, brought.answer as Json);
+    }
     if (action.kind === "move") {
       const to = WAYS[visitor.place]![String(action.exit)];
       if (!to) return refuse("There is no way there.");
@@ -170,8 +179,20 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     });
   };
   const server = createServer(async (request, response) => {
-    let body = "";
-    for await (const chunk of request) body += chunk;
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    const body = bytes.toString("utf8");
+    const [, gameId, route] = /^\/v1\/private-games\/([0-9a-f-]{36})\/([^?]+)/.exec(request.url!) ?? [];
+    if (route) {
+      const visitor = cave.games.find((game) => game.gameId === gameId)?.visitors.find(({ token }) => request.headers.authorization === `Bearer ${token}`);
+      const found = !cave.files || !visitor ? { status: 404, body: { error: "unknown-game" } }
+        : route === "act" ? { status: 200, body: cave.files.withPass(run("act", { gameId, token: visitor.token, action: JSON.parse(body) })) }
+        : cave.files.route(route, visitor, new URL(request.url!, "http://cave").searchParams, bytes);
+      if (!found) return void request.socket.destroy();
+      if (found.file) return void response.writeHead(200, { "content-type": found.type! }).end(found.file);
+      return void response.writeHead(found.status, { "content-type": "application/json" }).end(JSON.stringify(found.body));
+    }
     if (request.url!.startsWith("/v1/")) return guest(request.url!, request.headers.authorization, body, (status, value) => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value)));
     if (request.method !== "POST") return void response.writeHead(405).end();
     const { id, method, params } = JSON.parse(body);
@@ -181,7 +202,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       response.end(JSON.stringify({ jsonrpc: "2.0", id, ...message }));
     };
     if (method === "initialize") return send({ result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "cave", version: "1" } } });
-    if (method === "tools/list") return send({ result: { tools: ["look", "act", "recap"].map((name) => ({ name, inputSchema: { type: "object" } })) } });
+    if (method === "tools/list") return send({ result: { tools: ["look", "act", "recap", ...(cave.files ? ["game_media"] : [])].map((name) => ({ name, inputSchema: { type: "object" } })) } });
     if (method !== "tools/call") return send({ error: { code: -32601, message: "Method not found" } });
     cave.calls.push(params);
     const value = run(params.name, params.arguments);

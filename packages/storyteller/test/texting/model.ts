@@ -12,8 +12,9 @@ function toolFor(text: string): { name: string; input: unknown } {
   if (/what happened/i.test(text)) return { name: "world__recap", input: {} };
   if (/pictures/i.test(text)) return { name: "world__pictures_and_sound", input: { pictures: /stop|no more/i.test(text) ? "off" : "on" } };
   if (/how does it sound/i.test(text)) return { name: "world__pictures_and_sound", input: { play: true } };
+  if (/^yes/i.test(text)) return { name: "world__photos_and_recordings", input: { agree: true } };
   if (/look/i.test(text)) return { name: "world__look", input: {} };
-  if (text.startsWith("do ")) return { name: "world__act", input: { steps: text.slice(3).split(", ").map((wish) => ({ do: wish })), leftOut: [] } };
+  if (text.startsWith("do ")) return { name: "world__act", input: { steps: text.split("\n")[0]!.slice(3).split(", ").map((wish) => ({ do: wish })), leftOut: [] } };
   return { name: "world__nothing_to_do", input: { because: "they are only chatting or asking how to play" } };
 }
 
