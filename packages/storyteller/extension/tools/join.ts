@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { join } from "../lib/thread.ts";
+import { toModelOutput } from "../lib/ticket.ts";
 
 export default defineTool({
   description:
@@ -11,5 +12,6 @@ export default defineTool({
     called: z.string().max(64).optional().describe("The name they want to go by, only if they gave one."),
   }),
   label: false,
+  toModelOutput,
   execute: ({ invitation, called }, ctx) => join(ctx, invitation, called),
 });

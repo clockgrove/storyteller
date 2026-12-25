@@ -1,5 +1,6 @@
 /** One player's game in one thread: starts it, plays it, and keeps its secrets out of everything returned. */
 
+import { restarted, saw, type Showing } from "./showing.ts";
 import { actionFor, learn, lookAt, newKnown, readScene, showAnswer, showPerception, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
 import { callTool, isJson, type Json, type WorldReply } from "./world.ts";
 
@@ -38,11 +39,13 @@ export interface Thread {
   met: string[];
   /** Whom this player made invitations for, null for a friend they didn't name. */
   invited: (string | null)[];
+  /** Their pictures and sound, or null where none can be shown. */
+  showing: Showing | null;
 }
 
 export const newThread = (): Thread => ({
   game: null, askedInTurn: null, resultLost: false, over: false, scene: null, known: newKnown(), score: null,
-  shared: false, after: 0, called: null, aliases: {}, met: [], invited: [],
+  shared: false, after: 0, called: null, aliases: {}, met: [], invited: [], showing: null,
 });
 
 /** The part of an eve state handle this file needs. */
@@ -117,16 +120,16 @@ async function begin(url: string, slot: Slot, turn: number, steered: boolean, to
   if (typeof gameId !== "string" || typeof token !== "string") return refuse("world-refused", "The world would not start a game.");
   const guestId = isJson(answer) && typeof answer.guestId === "string" ? answer.guestId : null;
   const started: Game = { gameId, token, guestId, narrator };
-  slot.update(() => ({ ...newThread(), ...as, game: started }));
+  slot.update(({ showing }) => ({ ...newThread(), ...as, game: started, showing: restarted(showing) }));
   // Everything a first reply needs, so the model has nothing left to ask for.
-  return hide({ opening: reply.value.opening, goal: reply.value.goal, ...(await look(url, slot, started, true)) }, started, slot.get().known);
+  return hide({ opening: reply.value.opening, goal: reply.value.goal, ...(await look(url, slot, started, true, undefined, "looked")) }, started, slot.get().known);
 }
 
 /** Whether an answer says its game was won or has ended. */
 const finished = (answer: Json): boolean => typeof answer.outcome === "string" && answer.outcome !== "playing";
 
-/** Asks the world where the player is, remembers it, and says it in names. */
-async function look(url: string, slot: Slot, game: Game, full: boolean, signal?: AbortSignal): Promise<Json> {
+/** Asks the world where the player is, remembers it, and says it in names. `how` is set when the player is to be shown it. */
+async function look(url: string, slot: Slot, game: Game, full: boolean, signal?: AbortSignal, how?: "looked" | "checked"): Promise<Json> {
   const reply = await ownCall(url, slot, game, "look", {}, signal);
   if (!reply.reached) return UNREACHABLE;
   if (reply.value.ok === false || reply.value.error) return lost(slot, reply.value);
@@ -136,6 +139,7 @@ async function look(url: string, slot: Slot, game: Game, full: boolean, signal?:
   const ended = isJson(reply.value.answer) && finished(reply.value.answer);
   slot.update((thread) => ({
     ...thread, scene, resultLost: false, over: thread.over || ended,
+    showing: how ? saw(thread.showing, reply.value.answer, how) : thread.showing,
     known: known.described.includes(scene.place) ? known : { ...known, described: [...known.described, scene.place] },
   }));
   return view;
@@ -198,6 +202,8 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   const before = slot.get().scene!;
   const action = actionFor(before, wish.do, wish.about?.trim());
   const seen = action ? null : lookAt(before, wish.do);
+  // Looking around is a look like any other, and its answer is asked for when a picture needs it.
+  if (seen?.here) slot.update(({ showing, ...thread }) => ({ ...thread, showing: showing && { ...showing, turn: { ...showing.turn, looked: true } } }));
   if (seen) return { told: { did: wish.do, ...seen }, now: {}, stop: false };
   if (!action) {
     return { told: { unmatched: wish.do, at: before.place }, now: {}, stop: true };
@@ -212,7 +218,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   if (value.ok === false || value.error) return { told: lost(slot, value), now: {}, stop: true };
   const answer = isJson(value.answer) ? value.answer : value;
   const over = finished(answer);
-  slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over, scene: null }));
+  slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over, scene: null, showing: saw(thread.showing, answer, "acted") }));
   const arrived = await look(url, slot, game, false, signal);
   const after = slot.get().scene;
   const now = after ? {} : { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
@@ -242,11 +248,17 @@ const NO_GAME = refuse("no-game", "No game has started in this conversation. Sta
 export async function ask(url: string, slot: Slot, tool: string, args: Json, signal?: AbortSignal): Promise<Json> {
   const { game, known } = slot.get();
   if (!game) return NO_GAME;
-  if (tool === "look") return hide(await look(url, slot, game, true, signal), game, slot.get().known);
+  if (tool === "look") return hide(await look(url, slot, game, true, signal, "looked"), game, slot.get().known);
   const reply = await ownCall(url, slot, game, tool, args, signal);
   if (!reply.reached) return UNREACHABLE;
   if (reply.value.error) return hide(lost(slot, reply.value), game, slot.get().known);
   return hide(tool === "recap" ? showRecap(reply.value, known) : reply.value, game, slot.get().known);
+}
+
+/** Asks where the player is for the media desk alone, when their message brought no answer to show. */
+export async function check(url: string, slot: Slot, signal?: AbortSignal): Promise<void> {
+  const { game } = slot.get();
+  if (game) await look(url, slot, game, false, signal, "checked");
 }
 
 /**

@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { start } from "../lib/thread.ts";
+import { toModelOutput } from "../lib/ticket.ts";
 
 export default defineTool({
   description:
@@ -10,5 +11,6 @@ export default defineTool({
     called: z.string().max(64).optional().describe("What they asked to be called, only if they have said. Friends who join see it."),
   }),
   label: false,
+  toModelOutput,
   execute: ({ called }, ctx) => start(ctx, called),
 });

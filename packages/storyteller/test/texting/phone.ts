@@ -5,20 +5,22 @@ import { appendFileSync } from "node:fs";
 import { defineChannel, POST } from "eve/channels";
 
 import { atTheDoor, SPENT } from "../../lib/door.ts";
-import { textingEvents } from "../../lib/invite.ts";
+import { mediaEvents } from "../../lib/media.ts";
 
 export const card = {
   write: { length: "Short.", first: "Short.", format: "Plain text." },
   pace: "Quick.", turn: "One message.", shows: "Text only.", group: false, who: "sure" as const,
   invites: { to: "+1 555 010 0199", door: true },
+  media: { pictures: true, sound: true },
 };
 
-const send = (to: string, text: string) => appendFileSync(`${process.env.TRACES}/sent.jsonl`, `${JSON.stringify({ to, text })}\n`);
+const send = (to: string, text: string, more: object = {}) => appendFileSync(`${process.env.TRACES}/sent.jsonl`, `${JSON.stringify({ to, text, ...more })}\n`);
+const start = (bytes: Uint8Array) => Buffer.from(bytes.slice(0, 24)).toString("latin1");
 
 export default defineChannel({
   turnPolicy: "queue",
-  state: { phone: "" },
-  context: (state: { phone: string }) => ({ thread: { post: async (text: string) => send(state.phone, text) } }),
+  state: { phone: "" } as { phone: string; media?: unknown },
+  context: (state: { phone: string; media?: unknown }) => ({ state, thread: { post: async (text: string) => send(state.phone, text) } }),
   routes: [
     POST("/eve/v1/phone", async (request, { from }) => {
       const { phone, text } = await request.json();
@@ -29,10 +31,9 @@ export default defineChannel({
       return Response.json({ answer });
     }),
   ],
-  events: {
-    ...textingEvents,
-    async "content.completed"({ data }, { channel }) {
-      if (data.phase === "reply") await channel.thread.post(String(data.value));
-    },
-  },
+  events: mediaEvents<{ state: { phone: string } }>(({ state: { phone } }) => ({
+    post: async (text, picture) => send(phone, text, picture && { picture: { alt: picture.alt, type: picture.type, start: start(picture.bytes) } }),
+    voice: async ({ bytes }) => send(phone, "", { voice: start(bytes) }),
+    react: async () => send(phone, "", { reaction: true }),
+  })),
 });

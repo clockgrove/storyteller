@@ -141,7 +141,6 @@ npx eve link
 Pick the project you deployed. Then:
 
 ```sh
-npm install @linqapp/sdk
 npx eve add channel/linq
 ```
 
@@ -173,7 +172,7 @@ import { connectLinqCredentials } from "@vercel/connect/eve";
 import { defaultLinqAuth, linqChannel } from "eve/channels/linq";
 
 import { atTheDoor, SPENT } from "../../lib/door.ts";
-import { textingEvents } from "../../lib/invite.ts";
+import { linqEvents } from "../../lib/linq.ts";
 import { screen } from "../../lib/screen.ts";
 
 /** What this channel can do, for the storyteller. */
@@ -185,19 +184,24 @@ export const card = {
   },
   pace: "Quick and casual, like texting. Each message wants a reply soon.",
   turn: "One message is one turn. Messages sent together are one turn, and get one reply.",
-  shows: "Text only.",
+  shows: "Your text. The world's own pictures and sound may go out beside it.",
   group: false,
   who: "sure" as const,
   // This channel posts invitations as messages of their own, and a friend writes to this number.
   // `door` says WHO_CAN_PLAY applies here, so a player hears when you must add their friend to PLAYERS first.
   invites: { to: process.env.STORYTELLER_NUMBER || undefined, door: true },
+  // Pictures and voice memos come once MEDIA_DESK_URL is set.
+  media: { pictures: true, sound: true },
 };
 
+const credentials = connectLinqCredentials("linq/my-world");
+
 export default linqChannel({
-  credentials: connectLinqCredentials("linq/my-world"),
+  credentials,
   turnPolicy: "queue",
-  // An invitation goes out on its own. When the model can't be reached, players get one plain text and never the cause.
-  events: textingEvents,
+  // Sends replies with their pictures and sound, and an invitation on its own. When the model can't be reached,
+  // players get one plain text and never the cause.
+  events: linqEvents(credentials),
   // Linq's adapter drops blank lines when it converts markdown. Replies are plain text, so send them as they are.
   adapter(linq) {
     const post = linq.postMessage.bind(linq);
@@ -237,6 +241,7 @@ export default world({
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,
   door: WHO,
+  desk: process.env.MEDIA_DESK_URL || undefined,
 });
 ```
 
@@ -248,13 +253,31 @@ npx eve deploy
 
 Text your number to play.
 
-**Without Vercel Connect:** choose **Use portable credentials** instead. In the file above, replace the `credentials` line with this:
+**Without Vercel Connect:** choose **Use portable credentials** instead. In the file above, replace the `const credentials` line with this:
 
 ```ts
-  credentials: { apiKey: process.env.LINQ_API_KEY!, signingSecret: process.env.LINQ_WEBHOOK_SECRET! },
+const credentials = { apiKey: process.env.LINQ_API_KEY!, signingSecret: process.env.LINQ_WEBHOOK_SECRET! };
 ```
 
 Deploy. In Linq, create a webhook for `https://<your site>/eve/v1/linq` with the events `message.received`, `reaction.added` and `reaction.removed`. Set `LINQ_API_KEY` and `LINQ_WEBHOOK_SECRET` in your Vercel project, and deploy again.
+
+### Pictures and sound by text
+
+Players can get the world's pictures and sound in the thread. Your world needs a Clockgrove media desk, which is a service of its own next to the world. In your Vercel project, add:
+
+- `MEDIA_DESK_URL`: the desk's address.
+- `STORYTELLER_SECRET`: 16 characters or more, if you haven't set it yet. The storyteller won't start with a desk and no secret.
+
+The world must run Clockgrove 0.244 or later and allow guests this media: `sharedGuests`, `allowedMedia` and `guestMedia` in its visitor policy. Each player with pictures or sound on then counts as a guest in the world's shared space too. If the world doesn't allow it, everything comes in words.
+
+- A move brings the words and a picture of the place in one message.
+- A look, the start of a game or a return after 30 minutes brings the words first. A painting follows as its own message, in up to a minute and a half. It is marked as made by AI.
+- A move that changes nothing to see gets a thumbs-up on the player's message and no picture.
+- A ten-second clip of the place comes as a voice memo on a return, or when a player asks how it sounds.
+
+A player says "no more pictures" or "turn the sound on" in their own words. With sound on, each message brings a clip too, with voices made by AI. The words always tell everything. iMessage takes no alt text for pictures.
+
+The desk's owner pays for paintings and voices. When its budget is spent, the player is told and goes on in words. Live worlds, the browser page and Slack get words only.
 
 ## Add Slack
 

@@ -3,13 +3,16 @@
  * sender, kept in the owner's store when there is one, otherwise in the conversation's saved state.
  */
 
-import type { Invites } from "./card.ts";
+import { mediaFor, type Card, type Invites } from "./card.ts";
 import type { WhoGetsIn } from "./door.ts";
-import { act as actIn, ask, invitation, joinGame, news as newsIn, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
+import { act as actIn, ask, check, invitation, joinGame, news as newsIn, newThread, startGame, type Slot, type Thread, type Wish } from "./game.ts";
 import { codesIn, nameFor, newCode, othersFor, othersIn, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { actLive, enter, lookLive, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
+import { askForPass, NONE, UNASKED, type Kind, type Pass } from "./pass.ts";
 import { seal, unseal } from "./seal.ts";
+import { due, newShowing, opened, type Pair, type Showing } from "./showing.ts";
+import { sealTicket, withTicket } from "./ticket.ts";
 import type { Json } from "./world.ts";
 
 export type { Store };
@@ -21,6 +24,17 @@ export interface TableConfig {
   readonly door?: WhoGetsIn | undefined;
   /** Players enter the world's shared, live place instead of games of their own. */
   readonly live?: boolean | undefined;
+  /** The world's media desk. Without one, everything comes in words. */
+  readonly desk?: string | undefined;
+  readonly cards?: Record<string, Card> | undefined;
+}
+
+/** What a player wants of pictures and sound. Anything left out stays as it is. */
+export interface MediaWish {
+  readonly pictures?: "on" | "off" | undefined;
+  readonly sound?: "on" | "off" | undefined;
+  /** Hear the place once, now. */
+  readonly play?: boolean | undefined;
 }
 
 /** One player's game, and how many times the chat had been shortened when it was saved. */
@@ -56,6 +70,7 @@ export interface SeatContext {
 export interface TurnContext extends SeatContext {
   readonly session: SeatContext["session"] & { readonly turn: { readonly sequence: number } };
   readonly abortSignal?: AbortSignal;
+  readonly conversation?: { readonly channel: { readonly kind?: string | undefined } } | undefined;
 }
 
 /** Hides who plays when the owner set no secret. Without a store nothing leaves the conversation anyway. */
@@ -73,6 +88,12 @@ const LOCKED = refuse(
   "The player's saved game can no longer be opened, so it can't be played. Tell them, and offer to start a new one, which replaces it.",
 );
 
+/** The world is asked about media while the player waits for their words. */
+const PASS_WAIT_MS = 4_000;
+/** A pass lives ten minutes and has to outlast a clip's three minutes. */
+const PASS_KEPT_MS = 7 * 60_000;
+const PASS_RETRY_MS = 60_000;
+
 /** For an invitation that came without its names. */
 const OTHERS_UNKNOWN = "Whoever sent them the invitation, and maybe other friends that person let in. Say that there may be others.";
 /** An invitation's names are from when it was made, and the world lists nobody. */
@@ -81,6 +102,11 @@ const OTHERS_SINCE = "These are from when the invitation was made. Someone invit
 const OWNER_LISTS = "Only people the owner has listed get an answer here. Tell them to have the owner add their friend first.";
 
 /** A live world is one place for everyone, so an invitation, which is to a private game, has nothing to open there. */
+/** Media never costs the player their words, so a failure is one line for the owner. */
+const noTicket = (error: unknown) => {
+  console.error(`The storyteller could not make a ticket for pictures and sound (${error instanceof Error ? error.name : "unknown"}).`);
+  return null;
+};
 const NONE_TO_JOIN = refuse(
   "no-private-games",
   "That invitation is to a private game, and there are none here now: everyone shares one live place. Let them in with the start tool instead, and say so.",
@@ -146,22 +172,97 @@ export function table(config: () => TableConfig, saved: Saved) {
       try {
         const { seat, thread, locked } = await load(ctx);
         if (locked && !fresh) return LOCKED;
-        let now = thread;
+        const shows = showsIn(ctx);
+        const begun = shows ? { ...thread, showing: opened(thread.showing ?? newShowing(), ctx.session.turn.sequence, Date.now()) } : thread;
+        let now = begun;
         const slot: Slot = { get: () => now, update: (change) => void (now = change(now)) };
         try {
           ran = true;
           // A live world's own answers hold what went on.
           const since = config().live ? {} : await newsIn(config().url, slot, ctx.abortSignal);
-          return { ...since, ...(await run(slot, seat)) };
+          const told = { ...since, ...(await run(slot, seat)) };
+          return shows ? withTicket(told, await ticketFor(slot, ctx, seat, shows).catch(noTicket)) : told;
         } finally {
           // A call that changed nothing leaves the record alone, even one that won't open.
-          if (now !== thread) await save(ctx, seat, now);
+          if (now !== begun || (begun !== thread && !locked)) await save(ctx, seat, now);
         }
       } catch (error) {
         if (error instanceof StoreError) return ran ? UNSAVED_AFTER : UNSAVED;
         throw error;
       }
     });
+
+  const showsIn = (ctx: TurnContext) => mediaFor(config(), ctx.conversation?.channel.kind);
+
+  /** The world's pass, from this thread while it is good. Null when the world gives none or can't be asked. */
+  async function passIn(slot: Slot): Promise<Pass> {
+    const { game, showing } = slot.get();
+    if (!game || !showing) return NONE;
+    const kept = showing.pass;
+    if (kept && kept.until > Date.now()) return { pass: kept.sealed && unseal(kept.sealed, secret()), refused: kept.refused };
+    const asked = await askForPass(config().url, game.token, AbortSignal.timeout(PASS_WAIT_MS));
+    const found = asked ?? UNASKED;
+    const pass = { until: Date.now() + (asked ? PASS_KEPT_MS : PASS_RETRY_MS), sealed: found.pass && seal(found.pass, secret()), refused: found.refused };
+    slot.update((thread) => ({ ...thread, showing: thread.showing && { ...thread.showing, pass } }));
+    return found;
+  }
+
+  /**
+   * What the channel is to send for the message so far. Each tool call in a message gives a new one, which stands
+   * for all before it. One with nothing in it still tells the channel that an older painting is out of date.
+   */
+  async function ticketFor(slot: Slot, ctx: TurnContext, seat: string, shows: { pictures: boolean; sound: boolean }): Promise<string | null> {
+    const { showing, game } = slot.get();
+    if (!showing || !game) return null;
+    const wants = (now: Showing) => {
+      const all = due({ ...now, pictures: now.pictures && shows.pictures });
+      return shows.sound ? all : { ...all, clip: false, voiced: false };
+    };
+    let want = wants(showing);
+    let media: Pass | null = null;
+    if (want.picture || want.clip || want.voiced) {
+      media = await passIn(slot);
+      // A return, or a clip that was asked for, may come with no answer from the world yet.
+      if (media.pass && !showing.turn.answer) await check(config().url, slot, ctx.abortSignal);
+      want = wants(slot.get().showing!);
+    }
+    const { turn } = slot.get().showing!;
+    const may = (kind: Kind) => media?.pass && !media.refused[kind];
+    const pair: Pair | null = turn.answer && { answer: turn.answer, before: turn.before };
+    return sealTicket({
+      thread: keyOf(seat, ctx), desk: config().desk!, pass: media?.pass ?? null, react: want.react,
+      picture: want.picture && pair && may("picture") ? { ...pair, ...want.picture } : null,
+      clip: want.clip && pair && may("ambient_sound") ? { ...pair, asked: turn.asked } : null,
+      voiced: want.voiced && may("voice") ? turn.acted ?? pair : null,
+      silent: (want.voiced && media?.pass && media.refused.voice) || null,
+    }, secret());
+  }
+
+  /** Turns the player's pictures or sound off or on, or plays the place once, and says what they will get. */
+  async function mediaIn(slot: Slot, ctx: TurnContext, { pictures, sound, play: once }: MediaWish): Promise<Json> {
+    const shows = showsIn(ctx);
+    if (!shows) return refuse("words-only", "Pictures and sound don't come here. Tell them it all comes in words.");
+    if (once && !slot.get().game) return refuse("no-game", "No game has started in this conversation, so there is nothing to hear. Start one.");
+    slot.update((thread) => {
+      const was = thread.showing!;
+      return { ...thread, showing: { ...was, pictures: pictures ? pictures === "on" : was.pictures, sound: sound ?? was.sound, turn: { ...was.turn, asked: was.turn.asked || once === true } } };
+    });
+    const now = slot.get().showing!;
+    const wanted: [boolean, boolean, Kind][] = [
+      [pictures === "on", shows.pictures, "picture"], [sound === "on", shows.sound, "voice"], [once === true, shows.sound, "ambient_sound"],
+    ];
+    const asking = slot.get().game !== null && wanted.some(([wants, can]) => wants && can);
+    const { refused } = asking ? await passIn(slot) : { refused: {} as Pass["refused"] };
+    const cannot = wanted.flatMap(([wants, can, kind]) => (!wants ? [] : !can ? ["This app can't show it, so it comes in words."] : refused[kind] ?? []));
+    return {
+      pictures: now.pictures ? "on" : "off",
+      sound: { off: "off, except when they ask to hear the place", some: "a clip of the place when they come back after a while, or when they ask", on: "on: a clip with each message too" }[now.sound],
+      ...(cannot.length > 0 ? { cannot: [...new Set(cannot)] } : {}),
+      ...(sound === "on" && shows.sound && !refused.voice ? { ai: "Tell them that AI makes the voices and sound in each message's clip." } : {}),
+      ...(once && shows.sound && !refused.ambient_sound ? { playing: "A clip of the place comes as a message of its own after your reply." } : {}),
+      reply: "Say in a few words what they get now. Nothing happened in the place.",
+    };
+  }
 
   const steered = (ctx: TurnContext) => (ctx.session.auth.steeredBy ?? []).length > 0;
   const kept = () => {
@@ -290,6 +391,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       const told = await play(ctx, async () => ({}));
       return told.error ? {} : told;
     },
+    media: (ctx: TurnContext, wish: MediaWish) => play(ctx, (slot) => mediaIn(slot, ctx, wish)),
     /** The sender's game as it stands, or null. */
     game: async (ctx: SeatContext) => (await load(ctx).catch(() => null))?.thread.game ?? null,
     /** eve shortened the chat, so every game's places are told again. */

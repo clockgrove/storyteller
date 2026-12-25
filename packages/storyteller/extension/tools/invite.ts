@@ -4,6 +4,7 @@ import { z } from "zod";
 import extension from "../extension.ts";
 import { cardFor } from "../lib/card.ts";
 import { invite } from "../lib/thread.ts";
+import { toModelOutput } from "../lib/ticket.ts";
 
 /** `forward` is the invitation, for the channel to post as a message of its own. The model is told only that it went out. */
 export default defineTool({
@@ -20,5 +21,5 @@ export default defineTool({
     if (!invites && !extension.config.live) return { ok: false, error: "no-invitations-here", reason: "This app can't show an invitation. Tell them they can't bring a friend from here." };
     return invite(ctx, called, invites, friend);
   },
-  toModelOutput: ({ forward: _forward, ...told }: Record<string, unknown>) => ({ type: "json", value: told as never }),
+  toModelOutput,
 });
