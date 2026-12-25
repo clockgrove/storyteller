@@ -1,0 +1,152 @@
+/** Sends a turn's words with their pictures and sound. The channel does the sending, and this asks the desk. */
+
+import { MediaDeskPictures, MediaDeskRadio, MediaDeskSounds, type PrivateGameAnswer } from "@clockgrove/client";
+
+import { pngOf } from "./png.ts";
+import type { Pair } from "./showing.ts";
+import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
+
+export { ticketIn };
+
+export interface Picture {
+  bytes: Uint8Array;
+  /** `image/png`, or what a painting came as. */
+  type: string;
+  /** Every fact the picture shows, in words. Send it wherever the app takes alt text. */
+  alt: string;
+  name: string;
+}
+
+export interface Clip {
+  bytes: Uint8Array;
+  type: string;
+  name: string;
+  /** What is heard, in words. */
+  transcript: string;
+}
+
+/** What a channel can do for the player it is answering. */
+export interface Hands {
+  /** Sends one message: words, a picture, or both together. */
+  post(text: string, picture?: Picture): Promise<unknown>;
+  /** Sends a voice message. Leave it out where the app has none. */
+  voice?(clip: Clip): Promise<unknown>;
+  /** Reacts to the player's message. Leave it out where the app has no reactions. */
+  react?(): Promise<unknown>;
+}
+
+export interface Reply {
+  text: string;
+  /** From `ticketIn`, of the last tool call before the reply. */
+  ticket: string | null;
+  /** The extension's own secret. */
+  secret: string | undefined;
+}
+
+const AI_MADE = "Made by AI.";
+const NO_SOUND = "No sound came from the world just now.";
+
+const NAMES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "audio/mpeg": "mp3" };
+const nameOf = (what: string, type: string) => `${what}.${NAMES[type] ?? type.split("/")[1]}`;
+
+/** The newest turn in each thread with work still going, so a painting that comes after the next message is dropped. */
+const newest = new Map<string, Ticket>();
+/** Threads told why their clips don't come, until one comes again. */
+const told = new Set<string>();
+
+/** Media never costs the player their words, so a failure is one line for the owner. */
+const quietly = async <T>(what: string, run: () => Promise<T>): Promise<T | null> => {
+  try {
+    return await run();
+  } catch (error) {
+    console.error(`The storyteller could not ${what} (${error instanceof Error ? error.name : "unknown"}).`);
+    return null;
+  }
+};
+
+/**
+ * Sends the reply. What comes after the words, a painting or a clip, goes to `later`, which must keep the process
+ * going for up to three minutes, such as `waitUntil` from `@vercel/functions`.
+ */
+export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Hands, later: (work: Promise<unknown>) => void): Promise<void> {
+  const ticket = sealed && secret ? await quietly("read its own ticket", async () => openTicket(sealed, secret)) : null;
+  if (!ticket) return void (await hands.post(text));
+  newest.set(ticket.thread, ticket);
+  const reaction = ticket.react && hands.react ? quietly("react", () => hands.react!()) : null;
+  const drawn = ticket.picture && !ticket.picture.asked ? await quietly("draw a picture", () => pictureFor(ticket)) : null;
+  // The words go out alone when the app won't take the picture.
+  if (!drawn || (await quietly("send a picture", async () => ((await hands.post(text, drawn)), true))) === null) await hands.post(text);
+  await reaction;
+
+  const work: Promise<unknown>[] = [];
+  if (ticket.picture?.asked) {
+    work.push(quietly("send a painting", async () => {
+      const painting = await pictureFor(ticket);
+      if (painting && newest.get(ticket.thread) === ticket) await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
+    }));
+  }
+  const voice = hands.voice?.bind(hands);
+  if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, ticket.clip!, hands, voice)));
+  if (voice && ticket.voiced) work.push(quietly("send a turn's clip", () => voiced(ticket, ticket.voiced!, hands, voice)));
+  if (ticket.silent) work.push(quietly("say why no clip came", () => silence(ticket, ticket.silent!, hands)));
+  if (work.length === 0) return void newest.delete(ticket.thread);
+  later(Promise.all(work).then(() => {
+    if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
+  }));
+}
+
+/** The desk reads the world's answers itself, so they go to it as they came. */
+const asAnswers = ({ answer, before }: Pair) => [answer as unknown as PrivateGameAnswer, (before ?? undefined) as unknown as PrivateGameAnswer | undefined] as const;
+
+/** The world's leave was checked when the ticket was made, and the desk checks the pass again. */
+function settings({ pass }: Ticket) {
+  const allowed = { allowed: true } as const;
+  return { media: { picture: allowed, ambient_sound: allowed, voice: allowed }, mediaPass: pass, forms: ["descriptions"] } as never;
+}
+
+async function pictureFor(ticket: Ticket): Promise<Picture | null> {
+  const { picture } = ticket;
+  if (!picture) return null;
+  let superseded = false;
+  const desk = new MediaDeskPictures({
+    deskUrl: ticket.desk,
+    // The client would draw a picture in a refused painting's place, even when a later turn is why.
+    fetch: async (input, init) => {
+      if (superseded) return new Response(null, { status: 409 });
+      const response = await fetch(input, init);
+      superseded = response.status === 409;
+      return response;
+    },
+  });
+  desk.useSettings(settings(ticket));
+  const [answer, before] = asAnswers(picture);
+  const shown = await (picture.asked ? desk.turn(answer, before, picture.asked).picture : desk.picture(answer, before));
+  if (!shown) return null;
+  if ("svg" in shown) return { bytes: await pngOf(shown.svg), type: "image/png", alt: shown.alt, name: "place.png" };
+  return { bytes: Buffer.from(shown.image, "base64"), type: shown.type, alt: shown.alt, name: nameOf("painting", shown.type) };
+}
+
+async function clip(ticket: Ticket, pair: Pair & { asked: boolean }, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
+  const desk = new MediaDeskSounds({ deskUrl: ticket.desk });
+  desk.useSettings(settings(ticket));
+  const heard = await desk.clip(...asAnswers(pair));
+  if (heard) await voice({ bytes: Buffer.from(heard.audio, "base64"), type: heard.type, name: nameOf("place", heard.type), transcript: heard.transcript.map(({ words }) => words).join("\n") });
+  else if (pair.asked) await hands.post(NO_SOUND);
+}
+
+async function silence({ thread }: Ticket, why: string, hands: Hands): Promise<void> {
+  if (told.has(thread)) return;
+  told.add(thread);
+  await hands.post(why);
+}
+
+async function voiced(ticket: Ticket, pair: Pair, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
+  const desk = new MediaDeskRadio({ deskUrl: ticket.desk });
+  desk.useSettings(settings(ticket));
+  const play = await desk.play(...asAnswers(pair));
+  if (!play) return;
+  if ("told" in play) return silence(ticket, play.told, hands);
+  told.delete(ticket.thread);
+  const transcript = [play.label, ...play.transcript.map((line) => ("words" in line ? `${line.speaker}: ${line.words}` : line.name))].join("\n");
+  await voice({ bytes: Buffer.from(play.audio, "base64"), type: play.type, name: nameOf("turn", play.type), transcript });
+}

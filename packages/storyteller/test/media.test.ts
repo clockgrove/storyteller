@@ -1,0 +1,255 @@
+/** A player's thread on a channel that shows pictures and sound: the tools' answers, and all the channel sends for them. */
+
+import assert from "node:assert/strict";
+import { after, before, beforeEach, mock, test } from "node:test";
+
+import { DEFAULT_CARD } from "../extension/lib/card.ts";
+import { deliver, ticketIn, type Clip, type Picture } from "../extension/lib/media.ts";
+import { table, type TableConfig } from "../extension/lib/table.ts";
+import { toModelOutput } from "../extension/lib/ticket.ts";
+import type { Json } from "../extension/lib/world.ts";
+import { fakeCave, type FakeCave } from "./fake-cave.ts";
+import { fakeDesk, PAINTING, PASS, PLACE, TURN, type FakeDesk } from "./fake-desk.ts";
+import { from, savedState, texter } from "./fake-world.ts";
+
+const SECRET = "a secret of the owner's own";
+const cards = { phone: { ...DEFAULT_CARD, media: { pictures: true, sound: true } } };
+const sender = texter("+15551234567");
+
+let cave: FakeCave;
+let desk: FakeDesk;
+before(async () => void ([cave, desk] = await Promise.all([fakeCave(), fakeDesk()])));
+after(() => (cave.close(), desk.close()));
+beforeEach(() => {
+  cave.media = { pass: PASS, refused: {} };
+  Object.assign(desk, { asked: [], answers: {}, painting: Promise.resolve() });
+});
+
+type Sent = { words?: string; picture?: Picture; voice?: Clip; reaction?: true };
+
+/** One player's phone, and the storyteller they text. Its replies are just "Words." */
+function phone(config: Partial<TableConfig> = {}, chat = `chat-${Math.random()}`) {
+  const saved = savedState();
+  const players = table(() => ({ url: cave.url, desk: desk.url, secret: SECRET, cards, ...config }), saved);
+  const sent: Sent[] = [];
+  const hands = {
+    post: async (words: string, picture?: Picture) => void sent.push({ words, ...(picture ? { picture } : {}) }),
+    voice: async (voice: Clip) => void sent.push({ voice }),
+    react: async () => void sent.push({ reaction: true }),
+  };
+  let turn = 0;
+  let late: Promise<unknown>[] = [];
+  type Call = (ctx: ReturnType<typeof from>) => Promise<Json>;
+  const text = async (...calls: Call[]) => {
+    const ctx = { ...from(sender, ++turn, chat), conversation: { channel: { kind: "channel:phone" } } };
+    let told: Json = {};
+    for (const call of calls) told = await call(ctx);
+    await deliver({ text: "Words.", ticket: ticketIn(told), secret: SECRET }, hands, (work) => void late.push(work));
+    return told;
+  };
+  /** Sends one message that takes these tool calls, and gives what the phone showed at once and what came later. */
+  const says = async (...calls: Call[]) => {
+    sent.length = 0;
+    const told = await text(...calls);
+    const first = sent.splice(0);
+    await Promise.all(late.splice(0));
+    return { told, first, then: sent.splice(0) };
+  };
+  const act = (...wishes: string[]): Call => (ctx) => players.act(wishes.map((wish) => ({ do: wish })), ctx);
+  return { says, text, sent, late, saved, act, start: (ctx: Parameters<Call>[0]) => players.start(ctx), look: (ctx: Parameters<Call>[0]) => players.call("look", {}, ctx),
+    chat: (ctx: Parameters<Call>[0]) => players.news(ctx), media: (wish: Parameters<typeof players.media>[1]): Call => (ctx) => players.media(ctx, wish) };
+}
+
+const heard = ({ voice }: Sent) => voice && Buffer.from(voice.bytes).toString();
+const LATER = 31 * 60_000;
+/** Moves the clock on, for a player who comes back. */
+const wait = (ms: number) => {
+  const now = Date.now() + ms;
+  mock.timers.reset();
+  mock.timers.enable({ apis: ["Date"], now });
+};
+
+test("a move's picture comes with the words, and a look's or a return's painting comes after them", async (t) => {
+  t.after(() => mock.timers.reset());
+  const ada = phone();
+  await ada.says(ada.start);
+
+  const move = await ada.says(ada.act("go mouth"));
+  assert.equal(move.first.length, 1, "one message");
+  assert.equal(move.first[0]!.words, "Words.");
+  assert.equal(move.first[0]!.picture!.type, "image/png");
+  assert.deepEqual(move.then, []);
+
+  const painted = (message: Sent) => [message.words, message.picture?.type, Buffer.from(message.picture!.bytes).toString()];
+  const look = await ada.says(ada.look);
+  assert.deepEqual(look.first, [{ words: "Words." }]);
+  assert.deepEqual(look.then.map(painted), [["Made by AI.", "image/jpeg", PAINTING]]);
+
+  // Two moves and a needless look are one message, so one picture.
+  const walk = await ada.says(ada.act("go stairs", "go mouth"), ada.act("go hut"), ada.look);
+  assert.equal(walk.first.length + walk.then.length, 1);
+  assert.equal(walk.first[0]!.picture!.alt, "A drawing of the hut.");
+
+  wait(LATER);
+  desk.asked = [];
+  const back = await ada.says(ada.chat);
+  assert.deepEqual(back.first, [{ words: "Words." }]);
+  assert.deepEqual(back.then.filter(({ picture }) => picture).map(painted), [["Made by AI.", "image/jpeg", PAINTING]]);
+  assert.equal(desk.asked.find(({ path }) => path === "/paintings")!.body.asked, "return");
+});
+
+test("the place's clip comes as a voice message on a return or when asked, and each message's once sound is on", async (t) => {
+  t.after(() => mock.timers.reset());
+  const ada = phone();
+  const start = await ada.says(ada.start);
+  const move = await ada.says(ada.act("go mouth"));
+  assert.deepEqual([...start.then, ...move.first, ...move.then].filter(({ voice }) => voice), [], "none before it is due");
+
+  const ask = await ada.says(ada.media({ play: true }));
+  assert.deepEqual(ask.first, [{ words: "Words." }]);
+  assert.deepEqual(ask.then.map(heard), [PLACE], "the clip and no painting");
+  assert.equal(ask.then[0]!.voice!.transcript, "Wind in the mouth.");
+
+  wait(LATER);
+  assert.deepEqual((await ada.says(ada.act("go hut"))).then.map(heard).filter(Boolean), [PLACE]);
+
+  const on = await ada.says(ada.media({ sound: "on" }));
+  assert.match(String(on.told.ai), /AI makes the voices/);
+  desk.asked = [];
+  const turn = await ada.says(ada.act("go mouth", "go stairs"));
+  assert.deepEqual(turn.then.map(heard), [TURN]);
+  const { answer, before: was } = desk.asked.find(({ path }) => path === "/radio")!.body as Record<string, { look: Json }>;
+  assert.deepEqual([was!.look.name, answer!.look.name], ["mouth", "stairs"], "the clip is of the last step");
+
+  await ada.says(ada.media({ sound: "off" }));
+  assert.deepEqual((await ada.says(ada.act("go mouth"))).then, []);
+  wait(LATER);
+  assert.deepEqual((await ada.says(ada.chat)).then.map(heard), [undefined], "a painting and no clip");
+});
+
+test("a move that changes nothing to see gets a reaction and no picture", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  desk.asked = [];
+  for (const wish of ["go mouth", "light lantern"]) assert.deepEqual((await ada.says(ada.act(wish))).first.map(({ reaction }) => reaction), [undefined], wish);
+  await ada.says(ada.act("go stairs"));
+  desk.asked = [];
+  // The stone will not come loose while the hum goes on.
+  const { first, then } = await ada.says(ada.act("take stone"));
+  assert.deepEqual([first, then], [[{ reaction: true }, { words: "Words." }], []]);
+  assert.deepEqual(desk.asked, []);
+});
+
+test("every picture has its alt text, and with pictures off the words carry everything", async () => {
+  const ada = phone();
+  const pictures = [...(await ada.says(ada.start)).then, ...(await ada.says(ada.act("go mouth"))).first];
+  assert.deepEqual(pictures.map(({ picture }) => picture?.alt), ["Made by AI. A painting of the hut.", "A drawing of the mouth."]);
+
+  await ada.says(ada.media({ pictures: "off" }));
+  desk.asked = [];
+  const move = await ada.says(ada.act("go hut"));
+  const look = await ada.says(ada.look);
+  assert.deepEqual([move.first, move.then, look.first, look.then], [[{ words: "Words." }], [], [{ words: "Words." }], []]);
+  assert.match(JSON.stringify([move.told.now, look.told]), /cold hearth[^]*lantern/, "the model still has all there is to tell");
+  assert.deepEqual(desk.asked, []);
+});
+
+test("a player's pictures and sound go off and on, and stay so in a new game", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  const off = await ada.says(ada.media({ pictures: "off", sound: "off" }));
+  assert.deepEqual([off.told.pictures, off.told.sound], ["off", "off, except when they ask to hear the place"]);
+  await ada.says(ada.start);
+  const again = await ada.says(ada.start);
+  assert.ok(again.told.opening, "a new game began");
+  assert.deepEqual(again.then, []);
+  assert.deepEqual((await ada.says(ada.act("go mouth"))).first, [{ words: "Words." }]);
+
+  const on = await ada.says(ada.media({ pictures: "on" }));
+  assert.deepEqual([on.told.pictures, on.told.cannot], ["on", undefined]);
+  assert.ok((await ada.says(ada.act("go hut"))).first[0]!.picture);
+});
+
+test("the player hears in the world's words why a kind of media can't come", async () => {
+  cave.media!.refused = { voice: "budget_spent", ambient_sound: "world_disallows" };
+  const ada = phone();
+  await ada.says(ada.start);
+  const { told, then } = await ada.says(ada.media({ sound: "on", play: true }));
+  assert.match(JSON.stringify(told.cannot), /used up its media budget[^]*doesn't offer this kind/);
+  assert.equal(told.playing, undefined);
+  assert.deepEqual(then, []);
+
+  cave.media = { pass: PASS, refused: {} };
+  desk.answers["/radio"] = { status: 402 };
+  const bo = phone();
+  await bo.says(bo.start);
+  await bo.says(bo.media({ sound: "on" }));
+  assert.match((await bo.says(bo.act("go mouth"))).then[0]!.words!, /used up its media budget/);
+  assert.deepEqual((await bo.says(bo.act("go hut"))).then, [], "and is told once");
+});
+
+test("the words still come when the world or its desk gives nothing", async () => {
+  const words = [{ words: "Words." }];
+  const ada = phone();
+  await ada.says(ada.start);
+  desk.answers["/pictures"] = { status: 503 };
+  assert.deepEqual((await ada.says(ada.act("go mouth"))).first, words);
+  desk.answers["/sounds"] = { status: 404 };
+  assert.deepEqual((await ada.says(ada.media({ play: true }))).then, [{ words: "No sound came from the world just now." }]);
+
+  cave.media = null;
+  const bo = phone();
+  await bo.says(bo.start);
+  const { first, then } = await bo.says(bo.act("go mouth"));
+  assert.deepEqual([first, then], [words, []]);
+  assert.match(JSON.stringify((await bo.says(bo.media({ pictures: "on" }))).told.cannot), /sends no pictures or sound here/);
+
+  // A picture the app refuses is left out, and its words go alone.
+  const posted: string[] = [];
+  desk.answers = {};
+  const ticket = ticketIn((await ada.says(ada.act("go hut"))).told);
+  await deliver({ text: "Words.", ticket, secret: SECRET }, { post: async (text, picture) => {
+    if (picture) throw new Error("too large");
+    posted.push(text);
+  } }, () => {});
+  assert.deepEqual(posted, ["Words."]);
+});
+
+test("a painting that comes after the player's next message is dropped", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  const held = Promise.withResolvers<void>();
+  desk.painting = held.promise;
+  await ada.text(ada.look);
+  await ada.text(ada.chat);
+  held.resolve();
+  await Promise.all(ada.late);
+  assert.deepEqual(ada.sent, [{ words: "Words." }, { words: "Words." }]);
+
+  desk.answers["/paintings"] = { status: 409 };
+  assert.deepEqual((await ada.says(ada.look)).then, [], "nor a drawing in its place when the desk says so");
+});
+
+test("the model, the saved game and the ticket show no token, pass or game id", async () => {
+  const entries = new Map<string, string>();
+  const ada = phone({ store: { get: async (key) => entries.get(key), set: async (key, value) => void entries.set(key, value) } });
+  await ada.says(ada.start);
+  const { told } = await ada.says(ada.act("go mouth"));
+  const { token, guestId } = cave.games.at(-1)!.visitors[0]!;
+  const ticket = ticketIn(told)!;
+  assert.ok(ticket);
+  assert.equal(JSON.stringify(toModelOutput(told)).includes(ticket), false);
+  for (const secret of [token, PASS]) assert.doesNotMatch(JSON.stringify([...entries.values()]) + ticket, new RegExp(secret));
+  assert.doesNotMatch(ticket + JSON.stringify(toModelOutput(told)), new RegExp(`${guestId}|${cave.games.at(-1)!.gameId}`));
+});
+
+test("a channel or world without media works as before", async () => {
+  const without: Partial<TableConfig>[] = [{ desk: undefined }, { cards: {} }, { cards: { phone: DEFAULT_CARD } }];
+  for (const config of without) {
+    const ada = phone(config);
+    await ada.says(ada.start);
+    const { told, first, then } = await ada.says(ada.act("go mouth"));
+    assert.deepEqual([ticketIn(told), first, then], [null, [{ words: "Words." }], []]);
+    assert.equal((await ada.says(ada.media({ pictures: "on" }))).told.error, "words-only");
+  }
+});
