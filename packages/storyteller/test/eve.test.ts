@@ -58,6 +58,11 @@ test("two people text one number and play one game, and each one's model reads o
   change(join(app, "agent/extensions/world.ts"), "cards: { eve }", "cards: { eve, phone }");
   change(join(app, "agent/extensions/world.ts"), "import { card as eve }", 'import { card as phone } from "../channels/phone.ts";\nimport { card as eve }');
 
+  // The test's model is its own, so eve reads this empty list of models and doesn't fetch the gateway's.
+  mkdirSync(join(app, ".eve/cache"), { recursive: true });
+  const catalog = { kind: "eve-model-catalog-cache", version: 2, fetchedAt: new Date().toISOString(), models: [], providerAliases: {} };
+  writeFileSync(join(app, ".eve/cache/model-catalog.json"), JSON.stringify(catalog));
+
   const port = await freePort();
   const log = openSync(join(traces, "eve.log"), "w");
   const eve = spawn(process.execPath, [join(template, "node_modules/eve/bin/eve.js"), "dev", "--no-ui", "--port", String(port)], {
