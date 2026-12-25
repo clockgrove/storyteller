@@ -74,8 +74,8 @@ const checkedOf = (value: unknown): Checked[] =>
 /** The world's notice and what the player has sent, null when the world takes no files, or undefined when it can't be asked. */
 export async function standing(at: GameAt, signal?: AbortSignal): Promise<Standing | null | undefined> {
   const { reached, value } = await post(at, "media/status", { version: 1 }, signal);
-  // An older world has no such route, and one without a desk says so.
-  if (value && (value.status === 404 || value.error === "media_desk_off")) return null;
+  // An older world has no such route, and one without a desk says so. A 404 can also mean that the game is gone.
+  if (value?.error === "unknown-route" || value?.error === "media_desk_off") return null;
   if (!reached || !isJson(value?.notice)) return undefined;
   const { version, seenBy, checkedBy, deleting } = value.notice as unknown as Notice;
   // Nobody checks anything in a world that takes neither photos nor recordings.
@@ -116,7 +116,7 @@ export async function collect(at: GameAt, uploadId: string): Promise<Checked | n
 /** Deletes one thing the player brought, or one that passed and never came in. "none" is for one that isn't there, or isn't theirs. */
 export async function erase(at: GameAt, which: { thing: string } | { item: string }, signal?: AbortSignal): Promise<"done" | "none" | "failed"> {
   const { reached, value } = await post(at, "media/erase", { version: 1, ...which }, signal);
-  return reached && value.erased === true ? "done" : reached && value.status === 404 ? "none" : "failed";
+  return reached && value.erased === true ? "done" : reached && value.error === "media_item_not_found" ? "none" : "failed";
 }
 
 /** Does an action as the world's tool does, where the answer keeps the pass that opens what was shown or played. */

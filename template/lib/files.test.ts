@@ -9,6 +9,7 @@ import { linqHands, takeFiles, type LinqPlace } from "./linq.ts";
 import { screen } from "./screen.ts";
 
 let tools = ["look", "act", "game_media"];
+let down = false;
 /** Each call to Linq's API and to its file store. */
 const calls: string[] = [];
 /** A world's list of tools, and Linq's API as its own SDK calls it. */
@@ -17,6 +18,7 @@ const server = createServer(async (request, response) => {
   for await (const chunk of request) body += chunk;
   const send = (value: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
   if (request.url === "/mcp") {
+    if (down) return void request.socket.destroy();
     const { id, method, params } = body ? JSON.parse(body) : {};
     if (id === undefined) return void response.writeHead(request.method === "POST" ? 202 : 405).end();
     return void send({ jsonrpc: "2.0", id, result: method === "initialize"
@@ -68,6 +70,15 @@ test("a world that takes no files still turns them away as before, words and all
   tools = ["look", "act", "game_media"];
   process.env.STORYTELLER_SECRET = "";
   assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, "nor without a secret to seal them with");
+});
+
+test("while the world can't be asked, the words and the photo go on to the turn", async (t) => {
+  t.after(() => void (down = false));
+  down = true;
+  const screened = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]);
+  assert.ok(screened.stopped === null);
+  assert.equal(screened.text, "leave this here\n\n[They sent a photo with this message.]");
+  assert.ok(FILES_ATTRIBUTE in screened.auth.attributes);
 });
 
 test("Linq's files come off the message, and are fetched and deleted at Linq by their ids", async () => {

@@ -186,7 +186,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     const [, gameId, route] = /^\/v1\/private-games\/([0-9a-f-]{36})\/([^?]+)/.exec(request.url!) ?? [];
     if (route) {
       const visitor = cave.games.find((game) => game.gameId === gameId)?.visitors.find(({ token }) => request.headers.authorization === `Bearer ${token}`);
-      const found = !cave.files || !visitor ? { status: 404, body: { error: "unknown-game" } }
+      const found = !cave.files || !visitor ? { status: 404, body: { error: cave.files ? "unknown-game" : "unknown-route" } }
         : route === "act" ? { status: 200, body: cave.files.withPass(run("act", { gameId, token: visitor.token, action: JSON.parse(body) })) }
         : cave.files.route(route, visitor, new URL(request.url!, "http://cave").searchParams, bytes);
       if (!found) return void request.socket.destroy();

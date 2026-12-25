@@ -152,7 +152,8 @@ import { deliver, FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, tick
 
 // In onMessage, once the player is let in: take the files off the message, and send their references along sealed.
 // `kindOf` gives "photo", "sound", or null for a file the desk doesn't check.
-if (await takesFiles(worldUrl)) {
+// `takesFiles` gives undefined when the world can't be asked. Send them along then too: the reply says what became of them.
+if ((await takesFiles(worldUrl)) !== false) {
   const files = attachments.map(({ id, type, size }) => ({ ref: id, kind: kindOf(type), size }));
   auth.attributes[FILES_ATTRIBUTE] = sealFiles(files, secret);
 }

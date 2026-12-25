@@ -39,7 +39,8 @@ export async function screenWithFiles<Auth extends { attributes: Readonly<Record
   auth: Auth, text: string, arrived: readonly Arrived[],
 ): Promise<{ stopped: string } | { stopped: null; text: string; auth: Auth }> {
   const secret = process.env.STORYTELLER_SECRET || undefined;
-  const taking = secret !== undefined && arrived.length > 0 && !LIVE && (await takesFiles(WORLD));
+  // When the world can't be asked, the message goes on, and the turn says what became of its files.
+  const taking = secret !== undefined && arrived.length > 0 && !LIVE && (await takesFiles(WORLD)) !== false;
   const stopped = screen(text, taking ? 0 : arrived.length);
   if (stopped) return { stopped };
   if (!taking) return { stopped: null, text, auth };

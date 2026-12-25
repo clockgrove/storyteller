@@ -261,4 +261,21 @@ test("a world that takes no photos or recordings sends the player's away, and no
   assert.deepEqual([away.first, away.then, ada.linq.log], [[{ words: "Words." }], [], []]);
   cave.files = null;
   assert.equal(await takesFiles(cave.url), false);
+  const older = await ada.says([ada.linq.file("photo", "a dog")], [ada.look]);
+  assert.match(String(older.told.files), /takes no photos or recordings/, "an older world has no such route");
+});
+
+test("a world that can't be asked whether it takes files is not one that takes none", async () => {
+  const gone = await fakeCave();
+  await gone.close();
+  assert.equal(await takesFiles(gone.url), undefined);
+});
+
+test("a photo sent to a game the world no longer has isn't told that the world takes none", async () => {
+  const ada = await agreed();
+  cave.games.pop();
+  const { told, then } = await ada.says([ada.linq.file("photo", "a cat")], [ada.look]);
+  assert.equal(told.error, "game-gone");
+  assert.match(String(told.files), /game is over.*send it again once they have started a new one/);
+  assert.deepEqual([then, files.desk, ada.linq.log], [[], [], []]);
 });

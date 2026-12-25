@@ -74,8 +74,11 @@ export function filesOf(sender: Sender | null, secret: string): Upload[] {
 /** Whether the desk checks this type of file, and as what. */
 export const kindOf = (type: string): FileKind | null => (/^image\//i.test(type) ? "photo" : /^audio\//i.test(type) ? "sound" : null);
 
-/** Whether the world has the tools for players' files. One that has them may still take none, which its games say. */
-export const takesFiles = async (url: string): Promise<boolean> => (await listTools(url))?.includes("game_media") ?? false;
+/**
+ * Whether the world has the tools for players' files, or undefined when it can't be asked. One that has them may still
+ * take none, which its games say.
+ */
+export const takesFiles = async (url: string): Promise<boolean | undefined> => (await listTools(url))?.includes("game_media");
 
 export const nameOf = (kind: FileKind) => (kind === "photo" ? "photo" : "recording");
 
@@ -87,6 +90,7 @@ function namesOf(uploads: readonly Upload[]): string {
 
 const TURNED_AWAY = (what: string) => `This world takes no photos or recordings, so nobody looked at their ${what} and it went nowhere. Tell them so politely, and that they can say in words what they'd like to do.`;
 const UNASKED = (what: string) => `Their ${what} went nowhere, since the world couldn't be asked about it just now. Tell them, and that they can send it again soon.`;
+const OVER = (what: string) => `Their game is over, so their ${what} went nowhere. Tell them, and that they can send it again once they have started a new one.`;
 const CHECKING = (what: string) => `Their ${what} is being passed on and checked now. Tell them so, and that they'll hear in a message of its own whether it passed. It is not in the world yet, so don't tell of it there.`;
 const ASKED = (what: string) => `Their ${what} has gone nowhere yet. A message of its own, just above your reply, tells them who will see it and how it is checked. Don't repeat or sum it up. Ask them to read it and say yes or no.`;
 
@@ -124,7 +128,7 @@ export async function takeIn(at: GameAt | null, slot: Slot, turn: number, upload
   if (!at) return { files: `They sent a ${what}, and have no game yet. Start one now, and it is dealt with then.` };
   change(slot, ({ taken }) => ({ taken: [...taken, ...fresh.map(({ ref }) => ref)].slice(-REMEMBERED) }));
   const world = await standing(at, signal);
-  if (!world) return { files: (world === null ? TURNED_AWAY : UNASKED)(what) };
+  if (!world) return { files: (world === null ? TURNED_AWAY : slot.get().over ? OVER : UNASKED)(what) };
   if (!world.agreed) return show(slot, turn, world.notice, [...files.waiting, ...fresh].slice(-MOST));
   change(slot, (now) => toSend(now, turn, fresh));
   return { files: CHECKING(what) };
@@ -178,7 +182,9 @@ export async function remove(at: GameAt, slot: Slot, name: string, signal?: Abor
   const waiting = ready.find(({ called }) => same(called, name));
   const thing = scene?.things.find((other) => same(other.name, name));
   if (!waiting && !thing) return { files: "Nothing here goes by that name. Look, and use the thing's name, or `all`." };
-  if ((await erase(at, waiting ? { item: waiting.item } : { thing: thing!.id }, signal)) !== "done") {
+  const erased = await erase(at, waiting ? { item: waiting.item } : { thing: thing!.id }, signal);
+  if (erased === "failed") return { files: "It couldn't be deleted just now. Tell them to ask again soon." };
+  if (erased === "none") {
     return { files: "It couldn't be deleted. It may not be theirs. Only whoever brought a thing can have it deleted." };
   }
   gone(waiting ? [waiting.item] : []);
