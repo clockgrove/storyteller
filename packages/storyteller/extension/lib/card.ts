@@ -30,6 +30,11 @@ export const cardSchema = z.object({
   invites: z.object({ to: z.string().optional(), door: z.boolean().optional() }).optional(),
   /** Set when the channel sends the world's pictures, voice messages or both, with `deliver` from `./media`. */
   media: z.object({ pictures: z.boolean(), sound: z.boolean() }).optional(),
+  /**
+   * Set when the channel takes players' photos and voice memos off their messages, posts the notice about them, and
+   * gives `deliver` its `files`.
+   */
+  files: z.boolean().optional(),
 });
 
 export type Card = z.infer<typeof cardSchema>;
@@ -59,6 +64,16 @@ export function cardFor(cards: Record<string, Card> | undefined, channelKind: st
 /** What the channel serving the session can show from the world's media desk, or null where the words are all there is. */
 export const mediaFor = (config: { cards?: Record<string, Card> | undefined; desk?: string | undefined; live?: boolean | undefined }, channelKind: string | undefined): Shows | null =>
   (config.desk && !config.live && cardFor(config.cards, channelKind).media) || null;
+
+interface Given { cards?: Record<string, Card> | undefined; secret?: string | undefined; live?: boolean | undefined }
+
+/** Whether players can leave photos and voice memos from this channel. A live world takes none yet. */
+export const filesFor = ({ cards, secret, live }: Given, channelKind: string | undefined): boolean =>
+  Boolean(secret && !live && cardFor(cards, channelKind).files);
+
+/** What the channel can show of the photos and recordings a player finds. The world opens those itself, so no desk is needed. */
+export const findsFor = ({ cards, secret, live }: Given, channelKind: string | undefined): Shows | null =>
+  (secret && !live && cardFor(cards, channelKind).media) || null;
 
 /** The card in words for the model. */
 export function showCard(card: Card): string {

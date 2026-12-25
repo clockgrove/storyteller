@@ -94,10 +94,10 @@ export async function eveApp(t: TestContext, cave: FakeCave, env: Record<string,
   await until(() => fetch(`${site}/health`).then(({ ok }) => ok, () => false), "eve did not start");
 
   const sent = () => lines<Sent>("sent.jsonl");
-  /** Texts the number, waits for this many messages back, and returns them. */
-  const gets = async (phone: string, text: string, messages = 1): Promise<Sent[]> => {
+  /** Texts the number, with any files the messaging service holds, waits for this many messages back, and returns them. */
+  const gets = async (phone: string, text: string, messages = 1, files: { ref: string; type: string; name: string; size: number }[] = []): Promise<Sent[]> => {
     const before = sent().length;
-    const { answer } = await (await fetch(`${site}/phone`, { method: "POST", body: JSON.stringify({ phone, text }) })).json();
+    const { answer } = await (await fetch(`${site}/phone`, { method: "POST", body: JSON.stringify({ phone, text, files }) })).json();
     if (messages === 0) {
       assert.equal(answer, "out");
       return [];

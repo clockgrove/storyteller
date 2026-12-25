@@ -3,6 +3,7 @@
  * must not see. The model names things back and `actionFor` finds the world's own action.
  */
 
+import type { Ready } from "./files.ts";
 import { isJson, type Json } from "./world.ts";
 
 /** The place the player is in now, as the world's last look gave it. Ids stay here. */
@@ -40,6 +41,9 @@ export const same = (a: string, b: string) => plain(a) === plain(b);
 /** Names are compared without case, spare spaces or a leading "the". */
 const plain = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/\bthe /g, "");
 
+/** The start of the world's id for each photo or recording a player brought. */
+const BROUGHT = "brought.";
+
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const parts = (looks: string) => [...sentences.segment(looks)].map(({ segment }) => segment.trim());
 
@@ -76,14 +80,16 @@ function words(action: Json, name: (id: unknown) => string): string | null {
     case "give": return `give ${name(action.objectId)} to ${name(action.characterId)}`;
     case "put": return `put ${name(action.objectId)} in ${name(action.containerId)}`;
     case "refill": return `refill ${name(action.target)} at ${text(action.from)}`;
+    case "bring": return "take out something of their own";
+    case "play": if (action.objectId) return `view or play ${name(action.objectId)}`; break;
     case "use": return `use ${name(action.toolId)} on ${name(action.targetId)}${action.use === "open" ? "" : ` to ${text(action.use)}`}`;
   }
   const target = action.objectId ?? action.target ?? action.characterId;
   return target ? `${VERBS[kind] ?? kind} ${name(target)}` : (VERBS[kind] ?? kind);
 }
 
-/** Reads a `look` into a scene, and learns names from it. */
-export function readScene(look: Json, known: Known, self: string | null): { scene: Scene; known: Known } {
+/** Reads a `look` into a scene, and learns names from it. `ready` is what the player sent that can come into the world. */
+export function readScene(look: Json, known: Known, self: string | null, ready: readonly Ready[] = []): { scene: Scene; known: Known } {
   const answer = isJson(look.answer) ? look.answer : look;
   const place = isJson(look.place) ? look.place : {};
   const people = list(look.people).filter(({ id }) => id !== self);
@@ -93,6 +99,11 @@ export function readScene(look: Json, known: Known, self: string | null): { scen
   const here = text(place.name);
   const actions: Record<string, Json> = {};
   for (const action of list(look.actions)) { const label = words(action, name); if (label) actions[label] = action; }
+  // The world doesn't list these, since only the player knows of them yet.
+  for (const { item, called } of ready) {
+    actions[`leave ${called} here`] = { kind: "bring", item, leave: true };
+    actions[`take out ${called}`] = { kind: "bring", item };
+  }
   const seen = isJson(answer.look) ? list(answer.look.exits).map((exit) => text(exit.name)) : [];
   const exits = [...new Set([...list(look.exits).map((exit) => text(exit.name)), ...seen])].map((exit) => ({
     name: exit, to: known.ways[here]?.[exit] ?? null }));
@@ -122,6 +133,12 @@ export function actionFor(scene: Scene, wanted: string, about?: string): Json | 
     ...Object.fromEntries(scene.exits.map(({ name }) => [`go ${name}`, { kind: "move", exit: name }])),
     ...Object.fromEntries(scene.things.filter(({ carried }) => !carried).map(({ id, name }) => [`take ${name}`, { kind: "pickup", objectId: id }])),
     ...scene.actions,
+    // All there is to a photo or recording a player left is what it shows or says.
+    ...Object.fromEntries(scene.things.flatMap(({ id, name }) => {
+      const play = Object.values(scene.actions).find((action) => action.kind === "play" && action.objectId === id);
+      const verbs = ["view", "play", "look at", "listen to", ...(id.startsWith(BROUGHT) ? ["examine"] : [])];
+      return play ? verbs.map((verb) => [`${verb} ${name}`, play]) : [];
+    })),
   };
   for (const wish of [wanted, `${wanted} ${about ?? ""}`]) {
     for (const [label, action] of Object.entries(choices)) {
@@ -209,6 +226,7 @@ export function showAnswer(answer: Json, action: Json): Json {
     told,
     found: list(answer.found).map(({ name }) => text(name)),
     ruling: isJson(answer.ruling) ? text(answer.ruling.reason) : undefined,
+    shown: isJson(answer.media) ? drop({ what: text(answer.media.medium), words: text(answer.media.words) }) : undefined,
     message: text(answer.message),
     lightLeft: isJson(answer.lightLeft) && burning(answer) ? `${answer.lightLeft.left} of ${answer.lightLeft.capacity}` : undefined,
     score: answer.maximumScore === undefined && !answer.score ? undefined : answer.maximumScore === undefined ? `${answer.score}` : `${answer.score} of ${answer.maximumScore}`,
@@ -238,6 +256,7 @@ export function showPerception(perception: unknown): string | null {
     case "speech": return `${who} ${perception.private === true ? "whispered to the player" : "said"}: "${text(perception.text)}"`;
     case "arrived": return `${who} arrived.`;
     case "left": return `${who} left.`;
+    case "media": return `${text(perception.text)}${text(perception.words) ? ` What it holds, in words: "${text(perception.words)}"` : ""}`;
   }
   return text(perception.text) || null;
 }

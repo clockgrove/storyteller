@@ -56,6 +56,7 @@ export const card = {
 - `who`: `"sure"` when the app vouches for who wrote each message, `"unsure"` when it can't.
 - `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number. `door: true` says the channel asks `door` who gets in.
 - `media`: set it when the channel sends pictures or voice messages: see [Pictures and sound](#pictures-and-sound). `{ pictures: true, sound: true }` says which.
+- `files`: set it to `true` when the channel passes on players' photos and voice memos: see [Players' photos and voice memos](#players-photos-and-voice-memos).
 
 A channel with no card gets this texting card. If the world gives rules for storytellers when the package connects, the model gets them word for word.
 
@@ -139,6 +140,43 @@ The template's [`lib/media.ts`](https://github.com/clockgrove/storyteller/tree/m
 - When the desk, the world or the app fails, the words go out alone.
 
 The world must run Clockgrove 0.244 or later, with `sharedGuests`, `allowedMedia` and `guestMedia` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md). The engine gives its pass for the desk only to a guest of its shared space, so the package joins the player there with their own game token. The pass is kept sealed.
+
+### Players' photos and voice memos
+
+A player can text a photo or a voice memo and leave it in the world for others to find. The world has its media desk check each one first. The storyteller's model never gets the file or its address, and `deliver` deletes the copy at the messaging service once the desk has it.
+
+Set `files: true` on the card, give the extension a `secret`, and do three things in the channel:
+
+```ts
+import { deliver, FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, ticketIn } from "@clockgrove/storyteller/media";
+
+// In onMessage, once the player is let in: take the files off the message, and send their references along sealed.
+// `kindOf` gives "photo", "sound", or null for a file the desk doesn't check.
+// `takesFiles` gives undefined when the world can't be asked. Send them along then too: the reply says what became of them.
+if ((await takesFiles(worldUrl)) !== false) {
+  const files = attachments.map(({ id, type, size }) => ({ ref: id, kind: kindOf(type), size }));
+  auth.attributes[FILES_ATTRIBUTE] = sealFiles(files, secret);
+}
+
+// In call.settled, next to the ticket: post who will see the file, as a message of its own.
+const notice = noticeIn(event.data.output);
+if (notice) await app.send(notice);
+
+// Among the hands given to deliver:
+files: {
+  open: (ref) => app.download(ref),
+  forget: (ref) => app.delete(ref),
+},
+```
+
+- Keep the files themselves off the message, or eve hands them to the model. Put a few words in it that say one came, so the message isn't empty.
+- Before the first file, the player reads the world's own notice of who will see it and what checks it. Only a yes in their next message sends it on. They are asked again if the notice changes.
+- `deliver` passes each file on after the reply, then posts whether it passed, or the world's reason why not. The last argument keeps the process going for it, as with a painting.
+- A file that passed is left with `act`, where the player says. The `photos_and_recordings` tool takes their yes or no, and deletes what they brought.
+- With `media` on the card, a photo that someone finds comes as a picture with the reply, and a recording as a voice message. Anywhere else its words tell what it holds. This needs no `desk`, since the world opens the file.
+- A world that takes no files has the player told so, and nothing is fetched. A live world takes none.
+
+The world must run Clockgrove 0.244 or later, and take photos or recordings from its players. The template's [`lib/files.ts`](https://github.com/clockgrove/storyteller/tree/main/template/lib/files.ts) does the first step, and its `lib/media.ts` and `lib/linq.ts` the others.
 
 ## What it does
 

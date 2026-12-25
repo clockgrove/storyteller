@@ -1,7 +1,9 @@
 /** One player's game in one thread: starts it, plays it, and keeps its secrets out of everything returned. */
 
+import { newFiles, type Files } from "./files.ts";
 import { restarted, saw, type Showing } from "./showing.ts";
-import { actionFor, learn, lookAt, newKnown, readScene, showAnswer, showPerception, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
+import { actHere, type Found } from "./world-files.ts";
+import { actionFor, learn, lookAt, newKnown, readScene, same, showAnswer, showPerception, showRecap, showScene, wayTo, type Known, type Scene } from "./view.ts";
 import { callTool, isJson, type Json, type WorldReply } from "./world.ts";
 
 export interface Game {
@@ -41,11 +43,13 @@ export interface Thread {
   invited: (string | null)[];
   /** Their pictures and sound, or null where none can be shown. */
   showing: Showing | null;
+  /** The photos and recordings they send and find, or null where the channel has none. */
+  files: Files | null;
 }
 
 export const newThread = (): Thread => ({
   game: null, askedInTurn: null, resultLost: false, over: false, scene: null, known: newKnown(), score: null,
-  shared: false, after: 0, called: null, aliases: {}, met: [], invited: [], showing: null,
+  shared: false, after: 0, called: null, aliases: {}, met: [], invited: [], showing: null, files: null,
 });
 
 /** The part of an eve state handle this file needs. */
@@ -120,7 +124,7 @@ async function begin(url: string, slot: Slot, turn: number, steered: boolean, to
   if (typeof gameId !== "string" || typeof token !== "string") return refuse("world-refused", "The world would not start a game.");
   const guestId = isJson(answer) && typeof answer.guestId === "string" ? answer.guestId : null;
   const started: Game = { gameId, token, guestId, narrator };
-  slot.update(({ showing }) => ({ ...newThread(), ...as, game: started, showing: restarted(showing) }));
+  slot.update(({ showing, files }) => ({ ...newThread(), ...as, game: started, showing: restarted(showing), files: files && newFiles() }));
   // Everything a first reply needs, so the model has nothing left to ask for.
   return hide({ opening: reply.value.opening, goal: reply.value.goal, ...(await look(url, slot, started, true, undefined, "looked")) }, started, slot.get().known);
 }
@@ -134,7 +138,7 @@ async function look(url: string, slot: Slot, game: Game, full: boolean, signal?:
   if (!reply.reached) return UNREACHABLE;
   if (reply.value.ok === false || reply.value.error) return lost(slot, reply.value);
   if (Array.isArray(reply.value.people)) meet(slot, game, reply.value.people);
-  const { scene, known } = readScene(reply.value, slot.get().known, game.guestId);
+  const { scene, known } = readScene(reply.value, slot.get().known, game.guestId, slot.get().files?.ready);
   const view = showScene(scene, known, full);
   const ended = isJson(reply.value.answer) && finished(reply.value.answer);
   slot.update((thread) => ({
@@ -162,9 +166,9 @@ export interface Wish {
 /**
  * Does the wishes in order. It stops where the player would want to think again: at a refusal, when
  * someone speaks, or when news comes on a walk whose steps they didn't spell out. Then it says what
- * was left undone.
+ * was left undone. `opens` gets the pass to a photo or recording they view or play, where the channel can show it.
  */
-export async function act(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal): Promise<Json> {
+export async function act(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void): Promise<Json> {
   const { game, resultLost } = slot.get();
   if (!game) return NO_GAME;
   if (resultLost) {
@@ -186,10 +190,11 @@ export async function act(url: string, slot: Slot, wishes: Wish[], signal?: Abor
       if (way.length === 0) steps.push({ note: `The player is already there: ${scene!.place}.` });
       continue;
     }
-    const step = await one(url, slot, game, wish, signal);
+    const step = await one(url, slot, game, wish, signal, opens);
     steps.push(step.told);
     now = step.now;
     left.shift();
+    if (step.then) left.unshift({ do: step.then });
     if (step.stop || (wish.walking && step.fresh)) break;
   }
   const { scene, known, over } = slot.get();
@@ -197,8 +202,10 @@ export async function act(url: string, slot: Slot, wishes: Wish[], signal?: Abor
   return hide({ steps, ...(left.length > 0 ? { notDone: left.map((wish) => wish.do) } : {}), now: place }, game, known);
 }
 
-/** One action: what it brought, and whether to stop there. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: AbortSignal): Promise<{ told: Json; now: Json; stop: boolean; fresh?: boolean }> {
+/** One action: what it brought, whether to stop there, and what goes with it (`then`). */
+async function one(
+  url: string, slot: Slot, game: Game, wish: Wish, signal?: AbortSignal, opens?: (found: Found) => void,
+): Promise<{ told: Json; now: Json; stop: boolean; fresh?: boolean; then?: string }> {
   const before = slot.get().scene!;
   const action = actionFor(before, wish.do, wish.about?.trim());
   const seen = action ? null : lookAt(before, wish.do);
@@ -208,7 +215,12 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   if (!action) {
     return { told: { unmatched: wish.do, at: before.place }, now: {}, stop: true };
   }
-  const reply = await ownCall(url, slot, game, "act", { action }, signal);
+  const { leave, ...sent } = action;
+  // The world's tool keeps the pass to a file from whoever reads its answer, and the world's own route gives it.
+  const reply = opens && game.gameId && sent.kind === "play" && sent.objectId
+    ? await actHere({ mcp: url, gameId: game.gameId, token: game.token }, sent, signal).then((given): WorldReply =>
+        given.reached ? { reached: true, value: renamed(given.value, slot.get().aliases) as Json } : given)
+    : await ownCall(url, slot, game, "act", { action: sent }, signal);
   if (!reply.reached) {
     slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
     const told = refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`);
@@ -218,7 +230,16 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   if (value.ok === false || value.error) return { told: lost(slot, value), now: {}, stop: true };
   const answer = isJson(value.answer) ? value.answer : value;
   const over = finished(answer);
-  slot.update((thread) => ({ ...thread, askedInTurn: null, over: over || thread.over, scene: null, showing: saw(thread.showing, answer, "acted") }));
+  slot.update((thread) => ({
+    ...thread, askedInTurn: null, over: over || thread.over, scene: null, showing: saw(thread.showing, answer, "acted"),
+    files: thread.files && sent.kind === "bring" && !isJson(answer.refusal)
+      ? { ...thread.files, ready: thread.files.ready.filter(({ item }) => item !== sent.item), brought: [...thread.files.brought, String(sent.item)] }
+      : thread.files,
+  }));
+  const media = isJson(answer.media) ? answer.media : null;
+  if (media && typeof media.pass === "string" && (media.medium === "photograph" || media.medium === "recording")) {
+    opens?.({ thing: String(sent.objectId), pass: media.pass, medium: media.medium, words: typeof media.words === "string" ? media.words : "" });
+  }
   const arrived = await look(url, slot, game, false, signal);
   const after = slot.get().scene;
   const now = after ? {} : { note: "The action was answered, but where the player is now could not be read. Look before describing it." };
@@ -230,9 +251,14 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, signal?: Abo
   if (after) slot.update((thread) => ({ ...thread, known: learn(thread.known, answer, action, before, after, news) }));
   const scored = typeof score === "string" && score !== (slot.get().score ?? score.replace(/^\S+/, "0"));
   if (typeof score === "string") slot.update((thread) => ({ ...thread, score }));
+  // Leaving a file here is taking it out and setting it down, under whatever name the world gave it.
+  const mine = leave && !refused ? after?.things.find(({ id, carried }) => carried && !before.things.some((thing) => thing.id === id)) : undefined;
+  const then = mine && Object.keys(after!.actions).find((label) => same(label, `drop ${mine.name}`));
   return {
     now,
-    stop: Boolean(told.refused || told.said || over || !after),
+    ...(then ? { then } : {}),
+    // The world opens a file only until the player's next action, so nothing more is done once one is shown.
+    stop: Boolean(told.refused || told.said || over || !after || media),
     fresh,
     told: {
       [refused ? "tried" : "did"]: wish.do, ...told,

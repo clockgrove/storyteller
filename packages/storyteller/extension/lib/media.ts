@@ -2,11 +2,15 @@
 
 import { MediaDeskPictures, MediaDeskRadio, MediaDeskSounds, type PrivateGameAnswer } from "@clockgrove/client";
 
+import { passOn, type FileHands } from "./deliver-files.ts";
+import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
 import { pngOf } from "./png.ts";
 import type { Pair } from "./showing.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
+import { openFound } from "./world-files.ts";
 
-export { ticketIn };
+export { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, ticketIn };
+export type { FileHands, FileKind, Upload };
 
 export interface Picture {
   bytes: Uint8Array;
@@ -33,6 +37,8 @@ export interface Hands {
   voice?(clip: Clip): Promise<unknown>;
   /** Reacts to the player's message. Leave it out where the app has no reactions. */
   react?(): Promise<unknown>;
+  /** Gets and deletes the files players send. Leave it out where the card has no `files`. */
+  files?: FileHands;
 }
 
 export interface Reply {
@@ -46,7 +52,7 @@ export interface Reply {
 const AI_MADE = "Made by AI.";
 const NO_SOUND = "No sound came from the world just now.";
 
-const NAMES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "audio/mpeg": "mp3" };
+const NAMES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "audio/mpeg": "mp3", "audio/mp4": "m4a" };
 const nameOf = (what: string, type: string) => `${what}.${NAMES[type] ?? type.split("/")[1]}`;
 
 /** The newest turn in each thread with work still going, so a painting that comes after the next message is dropped. */
@@ -65,15 +71,17 @@ const quietly = async <T>(what: string, run: () => Promise<T>): Promise<T | null
 };
 
 /**
- * Sends the reply. What comes after the words, a painting or a clip, goes to `later`, which must keep the process
- * going for up to three minutes, such as `waitUntil` from `@vercel/functions`.
+ * Sends the reply. What comes after the words, a painting, a clip or the check of a player's file, goes to `later`,
+ * which must keep the process going for up to three minutes, such as `waitUntil` from `@vercel/functions`.
  */
 export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Hands, later: (work: Promise<unknown>) => void): Promise<void> {
   const ticket = sealed && secret ? await quietly("read its own ticket", async () => openTicket(sealed, secret)) : null;
   if (!ticket) return void (await hands.post(text));
   newest.set(ticket.thread, ticket);
   const reaction = ticket.react && hands.react ? quietly("react", () => hands.react!()) : null;
-  const drawn = ticket.picture && !ticket.picture.asked ? await quietly("draw a picture", () => pictureFor(ticket)) : null;
+  // The world opens a found file only until the player's next action, so it is asked for before anything else.
+  const found = ticket.found && (await quietly("open what the player found", () => foundIn(ticket)));
+  const drawn = found?.picture ?? (ticket.picture && !ticket.picture.asked ? await quietly("draw a picture", () => pictureFor(ticket)) : null);
   // The words go out alone when the app won't take the picture.
   if (!drawn || (await quietly("send a picture", async () => ((await hands.post(text, drawn)), true))) === null) await hands.post(text);
   await reaction;
@@ -86,6 +94,10 @@ export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Ha
     }));
   }
   const voice = hands.voice?.bind(hands);
+  if (voice && found?.recording) work.push(quietly("send a recording", () => voice(found.recording)));
+  if (ticket.game && ticket.sending.length > 0 && hands.files) {
+    work.push(passOn(ticket.game, ticket.sending, hands.files, (words) => hands.post(words)));
+  }
   if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, ticket.clip!, hands, voice)));
   if (voice && ticket.voiced) work.push(quietly("send a turn's clip", () => voiced(ticket, ticket.voiced!, hands, voice)));
   if (ticket.silent) work.push(quietly("say why no clip came", () => silence(ticket, ticket.silent!, hands)));
@@ -93,6 +105,16 @@ export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Ha
   later(Promise.all(work).then(() => {
     if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
   }));
+}
+
+/** The file of the photo or recording they found, to go with its words. */
+async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; recording?: never } | { recording: Clip; picture?: never } | null> {
+  const file = game && found && (await openFound(game, found));
+  if (!file) return null;
+  const { bytes, type } = file;
+  return found.medium === "photograph"
+    ? { picture: { bytes, type, alt: found.words, name: nameOf("photo", type) } }
+    : { recording: { bytes, type, name: nameOf("recording", type), transcript: found.words } };
 }
 
 /** The desk reads the world's answers itself, so they go to it as they came. */
@@ -109,7 +131,7 @@ async function pictureFor(ticket: Ticket): Promise<Picture | null> {
   if (!picture) return null;
   let superseded = false;
   const desk = new MediaDeskPictures({
-    deskUrl: ticket.desk,
+    deskUrl: ticket.desk!,
     // The client would draw a picture in a refused painting's place, even when a later turn is why.
     fetch: async (input, init) => {
       if (superseded) return new Response(null, { status: 409 });
@@ -127,7 +149,7 @@ async function pictureFor(ticket: Ticket): Promise<Picture | null> {
 }
 
 async function clip(ticket: Ticket, pair: Pair & { asked: boolean }, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
-  const desk = new MediaDeskSounds({ deskUrl: ticket.desk });
+  const desk = new MediaDeskSounds({ deskUrl: ticket.desk! });
   desk.useSettings(settings(ticket));
   const heard = await desk.clip(...asAnswers(pair));
   if (heard) await voice({ bytes: Buffer.from(heard.audio, "base64"), type: heard.type, name: nameOf("place", heard.type), transcript: heard.transcript.map(({ words }) => words).join("\n") });
@@ -141,7 +163,7 @@ async function silence({ thread }: Ticket, why: string, hands: Hands): Promise<v
 }
 
 async function voiced(ticket: Ticket, pair: Pair, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
-  const desk = new MediaDeskRadio({ deskUrl: ticket.desk });
+  const desk = new MediaDeskRadio({ deskUrl: ticket.desk! });
   desk.useSettings(settings(ticket));
   const play = await desk.play(...asAnswers(pair));
   if (!play) return;

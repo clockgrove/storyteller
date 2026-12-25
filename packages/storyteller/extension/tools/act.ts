@@ -5,7 +5,7 @@ import { act } from "../lib/thread.ts";
 import { toModelOutput } from "../lib/ticket.ts";
 
 export default defineTool({
-  description: `Do what the player asked for, in their order. \`steps\` says what each thing brought and \`now\` is where the player ends up, so there is no need to look afterwards. It stops early at a refusal, when someone speaks, or when something new happens on a walk to a place further off, and \`notDone\` is what is left. \`unmatched\` is a step whose words fit nothing there, so it never reached the world. If you only got a name or an exit wrong, or a \`try\` is \`impossible\` and \`canDo\` now holds what they meant, act again before you reply. If something new came up, tell the player first. \`notTried\` was never sent, so it had no result: do it now, or say you didn't.`,
+  description: `Do what the player asked for, in their order. \`steps\` says what each thing brought and \`now\` is where the player ends up, so there is no need to look afterwards. It stops early at a refusal, when someone speaks, or when something new happens on a walk to a place further off, and \`notDone\` is what is left. \`unmatched\` is a step whose words fit nothing there, so it never reached the world. If you only got a name or an exit wrong, or a \`try\` is \`impossible\` and \`canDo\` now holds what they meant, act again before you reply. If something new came up, tell the player first. \`shown\` is what a photo or recording holds, in words: tell them all of it. \`notTried\` was never sent, so it had no result: do it now, or say you didn't.`,
   inputSchema: z.object({
     steps: z.array(z.object({
       do: z.string().describe(`One of:
