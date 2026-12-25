@@ -11,7 +11,6 @@ import type { Pair } from "./showing.ts";
 export interface Ticket {
   /** Whose thread this is. A later ticket for it makes this one old. */
   thread: string;
-  sequence: number;
   desk: string;
   pass: string | null;
   picture: (Pair & { asked?: "look" | "return" }) | null;

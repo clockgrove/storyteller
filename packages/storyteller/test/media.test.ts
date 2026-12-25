@@ -85,6 +85,12 @@ test("a move's picture comes with the words, and a look's or a return's painting
   assert.deepEqual(look.first, [{ words: "Words." }]);
   assert.deepEqual(look.then.map(painted), [["Made by AI.", "image/jpeg", PAINTING]]);
 
+  assert.deepEqual((await ada.says(ada.act("look around"))).then.map(painted), look.then.map(painted));
+  assert.deepEqual((await ada.says(ada.act("go hut", "examine lantern"))).first.map(({ picture }) => picture?.alt), ["A drawing of the hut."]);
+  const closer = await ada.says(ada.act("examine lantern"));
+  assert.deepEqual([closer.first, closer.then], [[{ words: "Words." }], []], "a closer look at one thing is words");
+  await ada.says(ada.act("go mouth"));
+
   // Two moves and a needless look are one message, so one picture.
   const walk = await ada.says(ada.act("go stairs", "go mouth"), ada.act("go hut"), ada.look);
   assert.equal(walk.first.length + walk.then.length, 1);

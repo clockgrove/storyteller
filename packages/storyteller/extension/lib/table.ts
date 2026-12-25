@@ -226,7 +226,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     const may = (kind: Kind) => media?.pass && !media.refused[kind];
     const pair: Pair | null = turn.answer && { answer: turn.answer, before: turn.before };
     return sealTicket({
-      thread: keyOf(seat, ctx), sequence: turn.sequence, desk: config().desk!, pass: media?.pass ?? null, react: want.react,
+      thread: keyOf(seat, ctx), desk: config().desk!, pass: media?.pass ?? null, react: want.react,
       picture: want.picture && pair && may("picture") ? { ...pair, ...want.picture } : null,
       clip: want.clip && pair && may("ambient_sound") ? { ...pair, asked: turn.asked } : null,
       voiced: want.voiced && may("voice") ? turn.acted ?? pair : null,
