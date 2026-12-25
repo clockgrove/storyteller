@@ -17,6 +17,7 @@ export interface Player {
 export interface Sender {
   readonly authenticator: string;
   readonly principalId: string;
+  readonly attributes?: Readonly<Record<string, string | readonly string[]>> | undefined;
 }
 
 /** Authenticators whose sender the provider signed: a webhook signature, a token or the template's signed cookie. */

@@ -10,7 +10,7 @@ export default defineTool({
   description:
     "Say that this message needs nothing from the world. Never when they want to do, hear, see, search, touch, read or ask anything there, even if you think you know what would come of it: that is `act`, and only the world knows.",
   inputSchema: z.object({
-    because: z.enum(["they are only chatting or asking how to play", "their words fit two or more things", "earlier answers already say it"]),
+    because: z.enum(["they are only chatting or asking how to play", "their words fit two or more things", "earlier answers already say it", "they only sent a photo or recording"]),
   }),
   label: false,
   toModelOutput,

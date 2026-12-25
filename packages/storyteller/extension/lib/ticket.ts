@@ -1,17 +1,20 @@
 /**
- * What a turn's pictures and sound are to be, handed from the storyteller's tools to the channel. It holds the
- * world's own answers and its media pass, so it is sealed, and the model never sees it.
+ * What a turn's pictures, sound and files are to be, handed from the storyteller's tools to the channel. It holds the
+ * world's own answers, its media pass and, for files, the game's token, so it is sealed, and the model never sees it.
  */
 
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import { seal, unseal } from "./seal.ts";
+import type { Upload } from "./files.ts";
 import type { Pair } from "./showing.ts";
+import type { Found, GameAt } from "./world-files.ts";
 
 export interface Ticket {
   /** Whose thread this is. A later ticket for it makes this one old. */
   thread: string;
-  desk: string;
+  /** Null where there is none, and then `picture`, `clip` and `voiced` are too. */
+  desk: string | null;
   pass: string | null;
   picture: (Pair & { asked?: "look" | "return" }) | null;
   react: boolean;
@@ -19,6 +22,12 @@ export interface Ticket {
   voiced: Pair | null;
   /** Why the message's clip the player turned on can't come, in the world's words. */
   silent: string | null;
+  /** The player's game, when there is a file to pass on or to open. */
+  game: GameAt | null;
+  /** The player's own files, to pass on after the reply. */
+  sending: Upload[];
+  /** The photo or recording they found. */
+  found: Found | null;
 }
 
 /** The field a tool's answer carries it in. */
@@ -40,4 +49,4 @@ export function ticketIn(output: unknown): string | null {
 }
 
 /** Every tool that plays uses this, so the model reads the answer without the parts meant for the channel. */
-export const toModelOutput = ({ [FIELD]: _ticket, forward: _forward, ...told }: Record<string, unknown>) => ({ type: "json" as const, value: told as never });
+export const toModelOutput = ({ [FIELD]: _ticket, forward: _forward, fileNotice: _notice, ...told }: Record<string, unknown>) => ({ type: "json" as const, value: told as never });
