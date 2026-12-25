@@ -55,6 +55,7 @@ export const card = {
 - `group`: `true` when several people share the conversation.
 - `who`: `"sure"` when the app vouches for who wrote each message, `"unsure"` when it can't.
 - `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number. `door: true` says the channel asks `door` who gets in.
+- `media`: set it when the channel sends pictures or voice messages: see [Pictures and sound](#pictures-and-sound). `{ pictures: true, sound: true }` says which.
 
 A channel with no card gets this texting card. If the world gives rules for storytellers when the package connects, the model gets them word for word.
 
@@ -101,6 +102,44 @@ Turn off eve's own tools with `defaultTools: false` in `agent/agent.ts`. A playe
 
 Copy the template's [`lib/loop.ts`](https://github.com/clockgrove/storyteller/tree/main/template/lib/loop.ts) too, and mount it as `experimental: { harness: loop }`. It holds back every reply until a tool has answered, so the model can't make up what the player hears or sees. It also hands over to a second model when the first is slow.
 
+### Pictures and sound
+
+A world can have a media desk, a service of its own that draws, paints and plays what a player perceives. To send that into the thread, give the extension the desk's address and a secret, and set `media` on the card of each channel that can show it:
+
+```ts
+export default world({ url: "https://cave.clockgrove.dev/mcp", cards: { phone }, desk: process.env.MEDIA_DESK_URL, secret: process.env.STORYTELLER_SECRET });
+```
+
+The channel does the sending. Each tool's output may hold a sealed ticket for what goes with the reply. Keep the last one of the turn, and hand it to `deliver` with the reply:
+
+```ts
+import { deliver, ticketIn } from "@clockgrove/storyteller/media";
+
+// In call.settled:
+const ticket = ticketIn(event.data.output);
+
+// In content.completed, for the reply:
+await deliver({ text, ticket, secret: process.env.STORYTELLER_SECRET }, {
+  post: (text, picture) => app.send(text, picture && { file: picture.bytes, name: picture.name, alt: picture.alt }),
+  voice: (clip) => app.sendVoice(clip.bytes, clip.type),
+  react: () => app.react("👍"),
+}, waitUntil);
+```
+
+- `post` sends one message: words, a picture (`bytes`, `type`, `name`), or both. Pass on `alt` wherever the app takes alt text.
+- `voice` sends a voice message, and `react` reacts to the player's message. Leave out what the app can't do.
+- The last argument gets the work that goes on after the words, a painting or a clip. It must keep the process going for up to three minutes, as `waitUntil` from `@vercel/functions` does.
+
+The template's [`lib/media.ts`](https://github.com/clockgrove/storyteller/tree/main/template/lib/media.ts) wires this into a channel's events, and [`lib/linq.ts`](https://github.com/clockgrove/storyteller/tree/main/template/lib/linq.ts) does the sending for iMessage. If your package manager keeps packages apart, as pnpm does, add `@resvg/resvg-wasm` and `dejavu-fonts-ttf` to the agent's own dependencies, at this package's versions. They turn the desk's SVG into a PNG.
+
+- After a move, the picture comes with the words. After a look or a return, the words come first and a painting follows. A move that changes nothing to see gets the reaction. One message gets one picture at most.
+- A ten-second clip of the place comes on a return, 30 minutes or more after the last message, or when the player asks. With sound turned on, each message brings a clip of its last action too.
+- The `pictures_and_sound` tool turns either off or on for one player, in their own words. The choice stays for their next games in the thread.
+- The model never sees or hears any of it, and is told so. Its words tell everything.
+- When the desk, the world or the app fails, the words go out alone.
+
+The world must run Clockgrove 0.244 or later, with `sharedGuests`, `allowedMedia` and `guestMedia` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md). The engine gives its pass for the desk only to a guest of its shared space, so the package joins the player there with their own game token. The pass is kept sealed.
+
 ## What it does
 
 - Each person in a conversation has their own game, or shares one with friends they invite. The player is the channel and the sender that channel checked, as eve recorded them for the message, with how sure the channel is. The model can't name a player: no tool takes one. The game goes on when the player comes back.
@@ -130,7 +169,7 @@ The world must run Clockgrove 0.210 or later and let guests into its shared spac
 - Each reply first tells what happened since the player's last message, as past. Then the player's words are acted on in the place as it is now. If the person they answer has left, nothing is said to an empty place, and the player hears that.
 - The storyteller writes only when the player does. It sends the world nothing while a player is quiet, and it has no timeout of its own. The world decides whether a quiet guest stays, moves or has to go, and the storyteller passes that on. A guest the world took out is told so, nothing they wrote is done, and they go back in only when they ask to.
 - A player who comes back gets a short catch-up, at most 12 things, taken only from what the world says they perceived. When there is more, whispers to them are kept first, then what others said, then other news.
-- Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming, trading and media are not offered yet.
+- Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming, trading, pictures and sound are not offered yet.
 - There are no invitations: everyone is in the one place, and a friend comes in by writing to the storyteller. `door` still decides who gets an answer. With `"invited"`, only the people in `listed` and friends let in earlier do.
 - There is nothing to start over, and recaps, reasons and hints belong to private games.
 - An answer that was lost is asked for once more under the same key, so the world doesn't do it twice.
