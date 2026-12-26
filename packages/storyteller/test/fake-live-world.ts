@@ -7,6 +7,9 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { isDeepStrictEqual } from "node:util";
+
+import { MEDIA_KINDS } from "@clockgrove/client";
 
 import type { Json } from "../extension/lib/world.ts";
 
@@ -21,6 +24,9 @@ const KEEPER = { id: "town.keeper", name: "Marta" };
 
 export interface LiveWorld {
   url: string;
+  mediaPass?: string;
+  mediaRequests: string[];
+  mediaFailure?: { path: string; status: number };
   /** Every tool call, as the world received it. */
   calls: { name: string; arguments: Json }[];
   /** Every guest the world let in, by the order they came. */
@@ -86,7 +92,7 @@ export async function liveWorld(): Promise<LiveWorld> {
   const refused = (status: number, error: string, reason?: string): Json => ({ ok: false, status, error, ...(reason ? { reason } : {}) });
 
   const world: Omit<LiveWorld, "url" | "close"> = {
-    calls: [], guests: [], rule: null, next: [], open: true, readmits: true, move,
+    mediaRequests: [], calls: [], guests: [], rule: null, next: [], open: true, readmits: true, move,
     person(name, at = "square") {
       const body = add(name, at, "persona-");
       return {
@@ -159,9 +165,33 @@ export async function liveWorld(): Promise<LiveWorld> {
     return { status: "committed", text: `You ${kind === "say" ? "said" : "emoted"}: ${words}` };
   };
 
+  const scope = { tenantId: "t", worldId: "town", timelineId: "main", spaceId: "town.square" };
+  const joined = new Set<string>();
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
+    const path = request.url!;
+    if (path.startsWith("/v1/")) {
+      world.mediaRequests.push(path);
+      const reply = (status: number, value: Json) => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+      const guest = world.guests.find(({ token }) => request.headers.authorization === `Bearer ${token}`);
+      if (!guest) return reply(401, { error: "invalid-token" });
+      if (world.mediaFailure?.path === path) return reply(world.mediaFailure.status, { error: "not-now" });
+      if (path === "/v1/private-games/guest" && request.method === "GET") return reply(200, { issuer: "town", subject: "guest", scope });
+      if (request.method !== "POST") return reply(405, {});
+      const { version, presents, forms, ...named } = JSON.parse(body);
+      if (!isDeepStrictEqual(named, scope)) return reply(400, { error: "invalid" });
+      if (path === "/v1/runtime/guests/join") {
+        joined.add(guest.token);
+        return reply(200, { principalId: "guest:1", personaId: guest.id });
+      }
+      if (path !== "/v1/runtime/settings" || !joined.has(guest.token)) return reply(403, { error: "not-a-visitor" });
+      return reply(200, {
+        version, ...scope, privacyCeiling: { version: 1, allowedCategories: ["public_scene"] },
+        safety: { rules: [], freeText: { status: "allowed" } }, forms,
+        media: Object.fromEntries(MEDIA_KINDS.map((kind) => [kind, { allowed: true }])), mediaPass: world.mediaPass,
+      });
+    }
     if (request.method !== "POST") return void response.writeHead(405).end();
     const { id, method, params } = JSON.parse(body);
     if (id === undefined) return void response.writeHead(202).end();

@@ -10,6 +10,7 @@ import { toModelOutput } from "../extension/lib/ticket.ts";
 import type { Json } from "../extension/lib/world.ts";
 import { fakeCave, type FakeCave } from "./fake-cave.ts";
 import { fakeDesk, PAINTING, PASS, PLACE, TURN, type FakeDesk } from "./fake-desk.ts";
+import { liveWorld } from "./fake-live-world.ts";
 import { from, savedState, texter } from "./fake-world.ts";
 
 const SECRET = "a secret of the owner's own";
@@ -282,6 +283,32 @@ test("a world that could not answer about media is asked again in a minute, and 
   cave.media = { pass: PASS, refused: {} };
   wait(61_000);
   assert.match(JSON.stringify((await bo.says(bo.media({ pictures: "on" }))).told.cannot), /sends no pictures or sound here/);
+});
+
+test("live media retries guest lookup, join and settings after a minute unless the world refused", async (t) => {
+  const world = await liveWorld();
+  t.after(() => world.close());
+  t.after(() => mock.timers.reset());
+  world.mediaPass = PASS;
+  const paths = ["/v1/private-games/guest", "/v1/runtime/guests/join", "/v1/runtime/settings"];
+  for (const [step, status] of [[0, 429], [1, 409], [2, 401], [2, 400], [1, 403]] as const) {
+    world.mediaRequests = [];
+    world.mediaFailure = { path: paths[step]!, status };
+    const player = phone({ url: world.url, live: true });
+    await player.says(player.start);
+    const ask = async () => (await player.says(player.media({ pictures: "on" }))).told.cannot;
+    const reason = await ask();
+    assert.match(JSON.stringify(reason), status === 403 ? /sends no pictures or sound/ : /couldn't be asked/);
+    assert.deepEqual(world.mediaRequests, paths.slice(0, step + 1));
+
+    world.mediaFailure = undefined;
+    world.mediaRequests = [];
+    assert.deepEqual(await ask(), reason);
+    assert.deepEqual(world.mediaRequests, []);
+    wait(61_000);
+    assert.deepEqual(await ask(), status === 403 ? reason : undefined);
+    assert.deepEqual(world.mediaRequests, status === 403 ? [] : paths);
+  }
 });
 
 test("a painting that comes after the player's next message is dropped", async () => {
