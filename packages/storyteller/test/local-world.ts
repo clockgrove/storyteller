@@ -79,9 +79,15 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
       ...process.env, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
       NODE_EXTRA_CA_CERTS: cert, SSL_CERT_FILE: cert,
     },
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  const exited = once(child, "exit");
+  // Never forward raw CLI output. Only expose the rejected extension version.
+  let prerequisite = "";
+  createInterface({ input: child.stderr }).on("line", (line) => {
+    const version = /pgvector 1\.0\.x, or .*?found (none|\d+\.\d+\.\d+)/.exec(line)?.[1];
+    if (version) prerequisite = " (requires pgvector 1.0.x or 0.8.6+ in 0.8, found " + version + ")";
+  });
+  const exited = once(child, "close");
   t.after(async () => {
     child.kill();
     await exited;
@@ -92,6 +98,6 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   // The rest of the ready line contains credentials.
   const lines = createInterface({ input: child.stdout });
   const [line] = await Promise.race([once(lines, "line"), exited.then(() => [])]);
-  assert.ok(line, "world dev exited before readiness");
+  assert.ok(line, "world dev exited before readiness" + prerequisite);
   return { url: new URL("/mcp", JSON.parse(line).origin).href, callback };
 }
