@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import type { TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const engine = import.meta.resolve("clockgrove/clockgrove");
+
+function pack(directory: string) {
+  // Reuse the released lighthouse and its seed. Only the clock and visitor rules differ.
+  cpSync(new URL("../examples/fixture/", engine), directory, { recursive: true });
+  const manifestPath = join(directory, "manifest.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  function policy(name: string, changes: object) {
+    const path = "policies/" + name + ".json";
+    const file = join(directory, "resources", path);
+    const content = JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...changes });
+    writeFileSync(file, content);
+    manifest.policies.find((p: { path: string }) => p.path === path).sha256 = createHash("sha256").update(content).digest("hex");
+  }
+  policy("clock", { time: "play" });
+  policy("visitors", {
+    sharedGuests: true,
+    games: [{
+      id: "race", name: "Race", about: "Race to the gallery.", players: { min: 2, max: 2 }, start: { on: "players" },
+      endings: [{
+        id: "lit", name: "Lit", how: "Bring the lamp upstairs.", says: "Lit!",
+        when: { is: "thing-in", thing: "beacon.lamp", space: "beacon.upper" }, result: "win",
+      }],
+      turns: {
+        acts: ["move"], pieces: ["beacon.lamp"], leaveOnExit: false,
+        phases: [{
+          id: "sail", rule: "sealed", from: "everyone", conflicts: "none", missing: "hold",
+          lengthMs: 3600000, advance: false, deadlineMs: 1800000, remindMs: 60000,
+          orders: { most: 1, kinds: ["move"] },
+        }],
+      },
+    }],
+  });
+  writeFileSync(manifestPath, JSON.stringify(manifest));
+  return directory;
+}
+
+function postgresPath() {
+  const config = spawnSync("pg_config", ["--bindir"], { encoding: "utf8" });
+  return [process.env.PATH, config.stdout?.trim()].filter(Boolean).join(":");
+}
+
+export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>) {
+  const dir = mkdtempSync(join(tmpdir(), "race-"));
+  const key = join(dir, "key.pem");
+  const cert = join(dir, "cert.pem");
+  // Only the child trusts this temporary certificate. News requires a listed HTTPS origin.
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-days", "1"], { stdio: "ignore" });
+  const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const reply = await receive(new Request(new URL(req.url!, callback), {
+      method: "POST", headers: req.headers as Record<string, string>, body,
+    }));
+    res.writeHead(reply.status, Object.fromEntries(reply.headers)).end(await reply.text());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack")),
+    "--port", "0", "--client-origin", callback], {
+    env: {
+      ...process.env, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
+      NODE_EXTRA_CA_CERTS: cert, SSL_CERT_FILE: cert,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  // Never forward raw CLI output. Only expose the rejected extension version.
+  let prerequisite = "";
+  createInterface({ input: child.stderr }).on("line", (line) => {
+    const version = /pgvector 1\.0\.x, or .*?found (none|\d+\.\d+\.\d+)/.exec(line)?.[1];
+    if (version) prerequisite = " (requires pgvector 1.0.x or 0.8.6+ in 0.8, found " + version + ")";
+  });
+  const exited = once(child, "close");
+  t.after(async () => {
+    child.kill();
+    await exited;
+    server.closeAllConnections();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  // The rest of the ready line contains credentials.
+  const lines = createInterface({ input: child.stdout });
+  const [line] = await Promise.race([once(lines, "line"), exited.then(() => [])]);
+  assert.ok(line, "world dev exited before readiness" + prerequisite);
+  return { url: new URL("/mcp", JSON.parse(line).origin).href, callback };
+}

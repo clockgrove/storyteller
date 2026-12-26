@@ -40,6 +40,13 @@ jobs:
           node-version: 26.15.0
           package-manager-cache: false
 
+      - name: Install PostgreSQL for the local world
+        run: |
+          # Ubuntu ships pgvector 0.8.1. Clockgrove needs 0.8.6+ or 1.0.x from PGDG.
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18 postgresql-18-pgvector
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+
       - name: Build, typecheck and test
         run: |
           npx --yes pnpm@12.18.0 install --frozen-lockfile
