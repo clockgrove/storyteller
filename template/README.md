@@ -276,7 +276,7 @@ Players can get the world's pictures and sound in the thread. Your world needs a
 - `MEDIA_DESK_URL`: the desk's address.
 - `STORYTELLER_SECRET`: 16 characters or more, if you haven't set it yet. The storyteller won't start with a desk and no secret.
 
-The world must run Clockgrove 0.244 or later and allow guests this media: `sharedGuests`, `allowedMedia` and `guestMedia` in its visitor policy. Each player with pictures or sound on then counts as a guest in the world's shared space too. If the world doesn't allow it, everything comes in words.
+For private games, run Clockgrove 0.276.0 or later and allow the kinds of media you want in both `allowedMedia` and `guestMedia` in the world's visitor policy. The storyteller uses the player's game token to ask for a media pass and keeps it sealed. You can leave `sharedGuests` unset. If the world gives no pass, the words still come.
 
 - A move brings the words and a picture of the place in one message.
 - A look, the start of a game or a return after 30 minutes brings the words first. A painting follows as its own message, in up to a minute and a half. It is marked as made by AI.

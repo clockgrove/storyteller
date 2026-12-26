@@ -169,8 +169,8 @@ importers:
   packages/storyteller:
     dependencies:
       '@clockgrove/client':
-        specifier: 0.72.0
-        version: 0.72.0
+        specifier: 0.98.0
+        version: 0.98.0
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
@@ -264,8 +264,8 @@ packages:
     resolution: {integrity: sha512-DjOYOdZ3dzi5aexmgNpea2TXVOCFqgnfpMmOovSzo8QOXwVLHI4PiG6Xm6YPL283bcPzJ/lfv1QTtdD0HnzTmg==}
     engines: {node: '>=22'}
 
-  '@clockgrove/client@0.72.0':
-    resolution: {integrity: sha512-xLXbF2yeOtpmQxDrzYTMM+k7o4cNBc+GkzTJW7HdlfgnnucGTk4SByXH+Mefm+mnqklZCjXGjlULMR01qJ2v2g==}
+  '@clockgrove/client@0.98.0':
+    resolution: {integrity: sha512-ZsdZNr9kCDZrTPZ8CXiq34ygWefb9UHUZ9G0MPVLHRK9N+nBw0fwMvha+quueldtYXdiveYYD9Hwk9XZe8gQOA==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -1203,7 +1203,7 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@clockgrove/client@0.72.0': {}
+  '@clockgrove/client@0.98.0': {}
 
   '@emnapi/runtime@1.11.3':
     dependencies:

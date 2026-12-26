@@ -25,10 +25,10 @@ export interface FakeCave {
   games: Game[];
   /** The next answer to this tool is lost on its way, after the world has done its part. */
   lose: string | null;
-  /** What the world lets guests have from its media desk, or null when it lets no guest into its shared space. */
-  media: { pass: string; refused: Record<string, string> } | null;
-  /** Statuses for the guest routes, by path, instead of their usual answers. */
-  guestStatus: Record<string, number>;
+  /** Private settings, or a refusal. This cave has no shared guests. */
+  media: { pass?: string; refused: Record<string, string> } | null;
+  settingsStatus?: number;
+  mediaRequests: string[];
   /** What players bring, or null in a world with no tools for it. */
   files: FakeFiles | null;
   close(): void;
@@ -40,7 +40,7 @@ const WAYS: Record<string, Record<string, string>> = {
 const LOOKS: Record<string, string> = { hut: "A hut with a cold hearth.", mouth: "Wind at the cave mouth.", stairs: "Wet steps going down." };
 
 export async function fakeCave(maximum = 2): Promise<FakeCave> {
-  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, guestStatus: {}, files: null };
+  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, mediaRequests: [], files: null };
   const person = ({ ordinal, name }: Visitor) => ({ id: `visitor-person-${ordinal}`, name, kind: "visitor" });
   const write = (visitor: Visitor, entry: Json, cause?: number) => {
     const position = visitor.journal.length + 1;
@@ -158,26 +158,6 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     }
     return no(404, "unknown-tool", "No such tool.");
   };
-  /** The engine's own routes for a guest in its shared space, which give the pass for its media desk. */
-  const scope = { tenantId: "t", worldId: "cave", timelineId: "main", spaceId: "cave.hut" };
-  const joined = new Set<string>();
-  const guest = (path: string, authorization: string | undefined, body: string, send: (status: number, value: Json) => void) => {
-    const token = authorization?.replace(/^Bearer /, "") ?? "";
-    if (!cave.games.some(({ visitors }) => visitors.some((visitor) => visitor.token === token))) return send(401, { error: "invalid-token" });
-    if (cave.guestStatus[path]) return send(cave.guestStatus[path], { error: "not-now" });
-    if (!cave.media) return send(403, { error: "guests-not-shared" });
-    if (path === "/v1/private-games/guest") return send(200, { issuer: "cave", subject: "guest", scope });
-    const { version, presents: _, forms, ...named } = JSON.parse(body);
-    if (JSON.stringify(named) !== JSON.stringify(scope)) return send(400, { error: "invalid" });
-    if (path === "/v1/runtime/guests/join") return joined.add(token), send(200, { principalId: "guest:1", personaId: "persona-1" });
-    if (path !== "/v1/runtime/settings" || !joined.has(token)) return send(403, { error: "not-a-visitor" });
-    const { pass, refused } = cave.media;
-    const media = Object.fromEntries(MEDIA_KINDS.map((kind) => [kind, refused[kind] ? { allowed: false, reason: refused[kind] } : { allowed: true }]));
-    send(200, {
-      version, ...scope, privacyCeiling: { version: 1, allowedCategories: ["public_scene"] },
-      safety: { rules: [], freeText: { status: "allowed" } }, forms, media, mediaPass: pass,
-    });
-  };
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -186,6 +166,20 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     const [, gameId, route] = /^\/v1\/private-games\/([0-9a-f-]{36})\/([^?]+)/.exec(request.url!) ?? [];
     if (route) {
       const visitor = cave.games.find((game) => game.gameId === gameId)?.visitors.find(({ token }) => request.headers.authorization === `Bearer ${token}`);
+      if (route === "media/settings") {
+        cave.mediaRequests.push(request.url!);
+        const send = (status: number, value: Json) => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+        if (!visitor) return send(401, { error: "invalid-token" });
+        if (cave.settingsStatus) return send(cave.settingsStatus, { error: "not-now" });
+        if (!cave.media) return send(403, { error: "media-refused" });
+        const { version, presents, forms, ...extra } = JSON.parse(body || "{}");
+        if (request.method !== "POST" || version !== 1 || presents !== "both" || JSON.stringify(forms) !== '["descriptions"]' || Object.keys(extra).length) {
+          return send(400, { error: "invalid" });
+        }
+        const { pass, refused } = cave.media;
+        const media = Object.fromEntries(MEDIA_KINDS.map((kind) => [kind, refused[kind] ? { allowed: false, reason: refused[kind] } : { allowed: true }]));
+        return send(200, { forms, media, ...(pass ? { mediaPass: pass } : {}) });
+      }
       const found = !cave.files || !visitor ? { status: 404, body: { error: cave.files ? "unknown-game" : "unknown-route" } }
         : route === "act" ? { status: 200, body: cave.files.withPass(run("act", { gameId, token: visitor.token, action: JSON.parse(body) })) }
         : cave.files.route(route, visitor, new URL(request.url!, "http://cave").searchParams, bytes);
@@ -193,7 +187,10 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       if (found.file) return void response.writeHead(200, { "content-type": found.type! }).end(found.file);
       return void response.writeHead(found.status, { "content-type": "application/json" }).end(JSON.stringify(found.body));
     }
-    if (request.url!.startsWith("/v1/")) return guest(request.url!, request.headers.authorization, body, (status, value) => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value)));
+    if (request.url!.startsWith("/v1/")) {
+      cave.mediaRequests.push(request.url!);
+      return void response.writeHead(403).end();
+    }
     if (request.method !== "POST") return void response.writeHead(405).end();
     const { id, method, params } = JSON.parse(body);
     if (id === undefined) return void response.writeHead(202).end();

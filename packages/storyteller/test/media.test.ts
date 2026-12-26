@@ -21,8 +21,9 @@ let desk: FakeDesk;
 before(async () => void ([cave, desk] = await Promise.all([fakeCave(), fakeDesk()])));
 after(() => (cave.close(), desk.close()));
 beforeEach(() => {
+  cave.mediaRequests = [];
   cave.media = { pass: PASS, refused: {} };
-  cave.guestStatus = {};
+  cave.settingsStatus = undefined;
   Object.assign(desk, { asked: [], answers: {}, painting: Promise.resolve() });
 });
 
@@ -69,6 +70,27 @@ const wait = (ms: number) => {
   mock.timers.reset();
   mock.timers.enable({ apis: ["Date"], now });
 };
+
+test("a private game sends a picture and a clip without shared guests", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  const move = await ada.says(ada.act("go mouth"));
+  assert.equal(move.first[0]!.picture?.type, "image/png");
+  const sound = await ada.says(ada.media({ play: true }));
+  assert.deepEqual(sound.then.map(heard), [PLACE]);
+  assert.deepEqual(cave.mediaRequests, [`/v1/private-games/${cave.games.at(-1)!.gameId}/media/settings`]);
+});
+
+test("a refused or missing pass leaves the words alone", async () => {
+  for (const settings of [null, { refused: {} }]) {
+    cave.media = settings;
+    const ada = phone();
+    await ada.says(ada.start);
+    const move = await ada.says(ada.act("go mouth"));
+    assert.deepEqual([move.first, move.then], [[{ words: "Words." }], []]);
+    assert.deepEqual(desk.asked, []);
+  }
+});
 
 test("a move's picture comes with the words, and a look's or a return's painting comes after them", async (t) => {
   t.after(() => mock.timers.reset());
@@ -224,15 +246,15 @@ test("the words still come when the world or its desk gives nothing", async () =
 
 test("a world that could not answer about media is asked again in a minute, and one that said no is not", async (t) => {
   t.after(() => mock.timers.reset());
-  for (const [path, status] of [["/v1/private-games/guest", 429], ["/v1/runtime/guests/join", 409], ["/v1/runtime/settings", 401], ["/v1/runtime/settings", 400]] as const) {
-    cave.guestStatus = { [path]: status };
+  for (const status of [429, 409, 401, 400]) {
+    cave.settingsStatus = status;
     const ada = phone();
     await ada.says(ada.start);
     const { told } = await ada.says(ada.media({ pictures: "on" }));
-    assert.match(JSON.stringify(told.cannot), /couldn't be asked/, `${path} ${status}`);
-    cave.guestStatus = {};
+    assert.match(JSON.stringify(told.cannot), /couldn't be asked/, `settings ${status}`);
+    cave.settingsStatus = undefined;
     wait(61_000);
-    assert.ok((await ada.says(ada.act("go mouth"))).first[0]!.picture, `${path} ${status}`);
+    assert.ok((await ada.says(ada.act("go mouth"))).first[0]!.picture, `settings ${status}`);
   }
 
   cave.media = null;

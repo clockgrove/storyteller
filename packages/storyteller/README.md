@@ -139,7 +139,7 @@ The template's [`lib/media.ts`](https://github.com/clockgrove/storyteller/tree/m
 - The model never sees or hears any of it, and is told so. Its words tell everything.
 - When the desk, the world or the app fails, the words go out alone.
 
-The world must run Clockgrove 0.244 or later, with `sharedGuests`, `allowedMedia` and `guestMedia` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md). The engine gives its pass for the desk only to a guest of its shared space, so the package joins the player there with their own game token. The pass is kept sealed.
+For private games, run Clockgrove 0.276.0 or later and allow the kinds of media you want in both `allowedMedia` and `guestMedia` in the world's [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md). The storyteller uses the player's game token to ask for a media pass and keeps it sealed. You can leave `sharedGuests` unset. If the world gives no pass, the words still come.
 
 ### Players' photos and voice memos
 

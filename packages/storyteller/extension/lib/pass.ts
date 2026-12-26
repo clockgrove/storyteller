@@ -1,10 +1,6 @@
-/**
- * The world's pass for its media desk, asked for with the player's own game token. The engine gives one with its
- * Settings, to a guest who has joined the world's shared space. The client reads the Settings, but has no call that
- * finds a guest's place or joins it.
- */
+/** Private games use their own media settings. Only live players join the shared space. */
 
-import { ApiRefusal, decodeBrowserScope, MEDIA_REFUSAL_SENTENCES, WorldClient } from "@clockgrove/client";
+import { ApiRefusal, decodeBrowserScope, MEDIA_REFUSAL_SENTENCES, PrivateGameClient, WorldClient } from "@clockgrove/client";
 
 import { isJson, type Json } from "./world.ts";
 
@@ -25,7 +21,7 @@ export const NONE = inWords(NO_MEDIA);
 export const UNASKED = inWords("The world couldn't be asked for pictures and sound just now, so it comes in words. They can ask again in a minute.");
 
 /** The world's answer about media, or null when it couldn't be asked. Only a 403 is its no: a full or busy world may say yes later. */
-export async function askForPass(mcp: string, token: string, signal: AbortSignal): Promise<Pass | null> {
+export async function askForPass(mcp: string, gameId: string | null, token: string, signal: AbortSignal): Promise<Pass | null> {
   const at = (path: string) => new URL(`v1/${path}`, mcp);
   const ask = async (path: string, body?: Json): Promise<unknown> => {
     const response = await fetch(at(path), {
@@ -36,14 +32,23 @@ export async function askForPass(mcp: string, token: string, signal: AbortSignal
     if (!response.ok) throw new ApiRefusal(response.status);
     return response.json();
   };
-  try {
+  const presentation = { presents: "both", forms: ["descriptions"] } as const;
+  const liveSettings = async () => {
     const guest = await ask("private-games/guest");
     const { tenantId, worldId, timelineId, spaceId } = isJson(guest) && isJson(guest.scope) ? guest.scope : {};
     const scope = decodeBrowserScope({ tenantId, worldId, timelineId, spaceId });
     await ask("runtime/guests/join", { ...scope });
     // The client asks at the root of the address, but a world may be served below it. The token follows no redirect.
     const world = new WorldClient(new URL(mcp).origin, { fetch: (_, init) => fetch(at("runtime/settings"), { ...init, redirect: "error" }) });
-    const { media, mediaPass } = await world.readSettings(async () => token, { ...scope, presents: "both", forms: ["descriptions"] }, signal);
+    return world.readSettings(async () => token, { ...scope, ...presentation }, signal);
+  };
+  try {
+    const { media, mediaPass } = gameId === null
+      ? await liveSettings()
+      : await new PrivateGameClient(new URL(mcp).origin, (input, init) => {
+          const path = new URL(input instanceof Request ? input.url : input).pathname;
+          return fetch(new URL(path.slice(1), mcp), { ...init, signal, redirect: "error" });
+        }).readSettings(gameId, token, presentation);
     const refused: Pass["refused"] = mediaPass ? {} : { ...NONE.refused };
     for (const kind of KINDS) {
       const given = media[kind];
