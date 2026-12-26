@@ -8,7 +8,7 @@ import type { Player } from "./player.ts";
 import { seal, unseal } from "./seal.ts";
 import { callTool, isJson, once, type Json } from "./world.ts";
 
-interface Destination {
+export interface Destination {
   player: Player;
   session: string;
 }

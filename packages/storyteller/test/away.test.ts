@@ -37,10 +37,10 @@ test("signed guest news posts one account once and player or provider stops turn
       assert.equal(delivery.mode, "webhook");
       const challenge = await away.receive(signed({ type: "verification", challenge: "hello" }));
       assert.deepEqual(await challenge.json(), { challenge: "hello" });
-      return send({ id: "subscription", refreshBefore: null });
+      return send({ resultType: "complete", id: "subscription", refreshBefore: null });
     }
     assert.equal(method, "tools/call");
-    const answer = (value: unknown) => send({ content: [{ type: "text", text: JSON.stringify(value) }] });
+    const answer = (value: unknown) => send({ resultType: "complete", content: [{ type: "text", text: JSON.stringify(value) }] });
     if (params.name === "shared_join") return answer({ token, look: { place: { name: "Square" } } });
     assert.equal(params.arguments.token, token);
     if (params.name === "news") {
