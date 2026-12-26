@@ -466,7 +466,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     },
     away: (ctx: TurnContext, choice: Choice): Promise<Json> => inOrder(ctx.session.id, async () => {
       const { live, away, url } = config();
-      if (live && away && !steered(ctx)) {
+      if (live && away && (choice.action === "stop" || !steered(ctx))) {
         const { thread } = await load(ctx);
         if (thread.game) return away.choose(url, thread.game.token, { player: playerOf(ctx.session.auth.current), session: ctx.session.id }, choice);
       }

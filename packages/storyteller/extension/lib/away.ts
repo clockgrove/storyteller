@@ -4,9 +4,10 @@ import { z } from "zod";
 import { EVENTS_SUBSCRIBE_METHOD, verifyWebhookRequest } from "@modelcontextprotocol/client/ext/events";
 
 import type { Store } from "./invitation.ts";
+import { readNews } from "./live-view.ts";
 import type { Player } from "./player.ts";
 import { seal, unseal } from "./seal.ts";
-import { callTool, isJson, once, type Json } from "./world.ts";
+import { callTool, once, type Json } from "./world.ts";
 
 export interface Destination {
   player: Player;
@@ -42,10 +43,14 @@ const accepted = () => new Response(null, { status: 204 });
 const retry = () => new Response(null, { status: 503 });
 
 function account(value: Json): string {
-  if (!Array.isArray(value.items)) return "";
-  const items = value.items.filter(isJson);
-  const lines = items.map((item) => isJson(item.speech) ? item.speech.text : item.text);
-  return lines.filter((line): line is string => typeof line === "string" && !!line).join("\n");
+  const { missed, news } = readNews(value);
+  const lines = news.map((item) => {
+    if ("what" in item) return item.what;
+    if ("does" in item) return item.who && item.does ? `${item.who} ${item.does}` : item.does;
+    if (!item.who || !item.words) return item.words;
+    return `${item.who} ${item.toThemAlone ? "whispered" : "said"}: ${item.words}`;
+  });
+  return [...missed, ...lines].filter(Boolean).join("\n");
 }
 
 export function awayNews(app: NewsApp) {
@@ -79,7 +84,7 @@ export function awayNews(app: NewsApp) {
       const callback = new URL(app.callback);
       callback.searchParams.set("route", route);
       const old = await load(route);
-      const subscription = await subscribeNews(url, token, callback.href, signing(route));
+      const subscription = old?.subscription ?? await subscribeNews(url, token, callback.href, signing(route));
       if (!subscription) return unavailable;
       await save({ ...to, route, token, subscription, receipts: old?.receipts ?? [], pending: old?.pending ?? {} });
       return agreement(token, { on: true, ...(choice.kinds && { kinds: choice.kinds }) });
