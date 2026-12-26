@@ -1,8 +1,6 @@
 /** Calls one world's MCP tools over HTTP with the official client. Knows nothing about eve or games. */
 
 import { Client, ProtocolError, SdkHttpError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { EVENTS_SUBSCRIBE_METHOD, EventsClientExtension } from "@modelcontextprotocol/client/ext/events";
-import { z } from "zod";
 
 export type Json = Record<string, unknown>;
 
@@ -18,7 +16,7 @@ function connect(url: string): Promise<Client> {
   const known = clients.get(url);
   if (known) return known;
   // Worlds speak the version without a session, or an older one with a handshake.
-  const client = new Client({ name: "storyteller", version: "0.1.0" }, { extensions: [new EventsClientExtension()], versionNegotiation: { mode: "auto" } });
+  const client = new Client({ name: "storyteller", version: "0.1.0" }, { versionNegotiation: { mode: "auto" } });
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { redirect: "error" },
     reconnectionOptions: { initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1, maxRetries: 0 },
@@ -29,7 +27,7 @@ function connect(url: string): Promise<Client> {
 }
 
 /** Asks once and never again: a second try could do an action twice. */
-async function once<T>(url: string, ask: (client: Client, timeout: { timeout: number }) => Promise<T>): Promise<{ answer: T } | { refused: true } | undefined> {
+export async function once<T>(url: string, ask: (client: Client, timeout: { timeout: number }) => Promise<T>): Promise<{ answer: T } | { refused: true } | undefined> {
   const connected = connect(url);
   try {
     return { answer: await ask(await connected, { timeout: TIMEOUT_MS }) };
@@ -111,13 +109,4 @@ function splitJson(text: string): [Json | undefined, string] {
 
 export function isJson(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The world keeps this address for the life of the game. No client refresh or polling loop. */
-export async function subscribeNews(url: string, token: string, address: string, secret: string): Promise<string | undefined> {
-  const reply = await once(url, (client, timeout) => client.request({
-    method: EVENTS_SUBSCRIBE_METHOD,
-    params: { name: "visitor.news", arguments: { token }, delivery: { mode: "webhook", url: address, secret } },
-  }, z.object({ id: z.string().min(1) }), timeout));
-  return reply && "answer" in reply ? reply.answer.id : undefined;
 }

@@ -1,11 +1,12 @@
 /** A live guest's address for news. The world owns the agreement and the unread account. */
 import { createHmac } from "node:crypto";
-import { verifyWebhookRequest } from "@modelcontextprotocol/client/ext/events";
+import { z } from "zod";
+import { EVENTS_SUBSCRIBE_METHOD, verifyWebhookRequest } from "@modelcontextprotocol/client/ext/events";
 
 import type { Store } from "./invitation.ts";
 import type { Player } from "./player.ts";
 import { seal, unseal } from "./seal.ts";
-import { callTool, isJson, subscribeNews, type Json } from "./world.ts";
+import { callTool, isJson, once, type Json } from "./world.ts";
 
 interface Destination {
   player: Player;
@@ -129,4 +130,13 @@ export function awayNews(app: NewsApp) {
   }
 
   return { choose, receive, feedback };
+}
+
+/** The world keeps this address for the life of the game. No client refresh or polling loop. */
+async function subscribeNews(url: string, token: string, address: string, secret: string): Promise<string | undefined> {
+  const reply = await once(url, (client, timeout) => client.request({
+    method: EVENTS_SUBSCRIBE_METHOD,
+    params: { name: "visitor.news", arguments: { token }, delivery: { mode: "webhook", url: address, secret } },
+  }, z.object({ id: z.string().min(1) }), timeout));
+  return reply && "answer" in reply ? reply.answer.id : undefined;
 }
