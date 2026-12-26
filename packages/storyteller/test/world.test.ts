@@ -90,21 +90,12 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.equal(me.id, guest.guestId);
   assert.equal(other.id, direct.personaId);
 
-  committed(await play(order(gameId, planted)));
-  assert.deepEqual((await games()).turn.yours, {
-    private: true, orders: [{ type: "visitor.move", payload: { exit: planted, schemaVersion: 1 } }],
-  });
   // No intervening read on the slow channel. Its next message must include the missed speech.
   const warning = "Fog is rolling in.";
   committed(await call("shared_say", { token: direct.token, text: warning }));
   const caughtUp = await news(url, slow.slot);
   slow.messages.push(caughtUp);
   assert.ok((caughtUp.since as Json[]).some((item) => item.words === warning && item.who === other.name));
-  const waiting = (await mine()).turn;
-  assert.equal(waiting.given, 1);
-  assert.equal(waiting.done, false);
-  assert.equal(waiting.yours, undefined);
-  slow.messages.push(waiting);
 
   const { pass } = await call("make_pass", { token: direct.token });
   assert.ok(typeof pass === "string");
@@ -114,6 +105,11 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.match(moved.instructions, /Pace: Slow/);
   assert.equal((await away.choose(url, carried.token, moved.to, { action: "start", kinds: ["friend"] })).on, true);
   assert.equal((await away.choose(url, guest.token, slow.to, { action: "start", kinds: ["turn"] })).on, true);
+
+  // Both seats must still owe orders when reminders fall due.
+  const pending = (await games()).turn;
+  assert.equal(pending.given, 0);
+  assert.equal(pending.done, false);
 
   // The Worker considers a visitor away after ten minutes and sweeps once a minute.
   // Keep the reminder quiet through the first sweep, even across UTC midnight.
@@ -127,12 +123,24 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   for (let i = 0; posts.length < 2 && i < 30; i++) await wait(5000, undefined, { signal: t.signal });
   assert.equal(posts.length, 2);
   const reminder = posts.find((p) => p.to.player.sender === "Ada")!;
-  const next = posts.find((p) => p.to.player.sender === "Ben")!;
+  const benPosts = posts.filter((p) => p.to.player.sender === "Ben");
   assert.deepEqual(reminder.to, slow.to);
   assert.ok(reminder.at >= opens);
   assert.match(reminder.words, /Round 1 of Race still waits for your orders/);
-  assert.deepEqual(next.to, moved.to);
-  assert.equal(next.words, me.name + " said: " + reply);
+  assert.deepEqual(benPosts.map(({ to, words }) => ({ to, words })), [
+    { to: moved.to, words: me.name + " said: " + reply },
+  ]);
+
+  committed(await play(order(gameId, planted)));
+  assert.deepEqual((await games()).turn.yours, {
+    private: true, orders: [{ type: "visitor.move", payload: { exit: planted, schemaVersion: 1 } }],
+  });
+  const waiting = (await mine()).turn;
+  assert.equal(waiting.given, 1);
+  assert.equal(waiting.done, false);
+  assert.equal(waiting.yours, undefined);
+  slow.messages.push(waiting);
+  slow.messages.push(await news(url, slow.slot));
   assert.ok(!JSON.stringify([slowAnswers, slow.messages, posts]).includes(planted));
 
   committed(await ask("play_act", { action: order(gameId, "north") }));
