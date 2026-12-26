@@ -22,6 +22,7 @@ async function setup(t: TestContext, account: object = {
   let delivery: { url: string; secret: string; mode: string };
   let subscription = "";
   let on = false;
+  let kinds: string[] | undefined;
   let looks = 0;
   const changes: boolean[] = [];
   const token = randomUUID();
@@ -57,7 +58,7 @@ async function setup(t: TestContext, account: object = {
         if (!on) lastStop = params.arguments.token;
         changes.push(on);
       }
-      return answer({ on, offered: [{ kind: "friend" }], handle: "private" });
+      return answer({ on, kinds, offered: [{ kind: "friend" }], handle: "private" });
     }
     assert.equal(params.name, "shared_look");
     looks++;
@@ -114,6 +115,7 @@ async function setup(t: TestContext, account: object = {
     get looks() { return looks; },
     get lastStop() { return lastStop; },
     clearStop() { lastStop = undefined; },
+    agree(value: string[]) { kinds = value; },
     offline(value: boolean) { fail = value; },
   };
 }
@@ -150,6 +152,22 @@ test("signed guest news posts one account once and player or provider stops turn
   assert.deepEqual(changes, [true, false, true, false, true, false, true, false, false]);
   assert.equal(fixture.looks, 2);
   assert.deepEqual(posts(), ["Rain.\nCome home!", "Rain.\nCome home!"]);
+});
+
+test("friend news excludes turn reminders even when consent changes before retry", async (t) => {
+  const fixture = await setup(t, {
+    perceived: ["Some news was missed.", "Orders due."],
+    items: [{ category: "turn", text: "Orders due." }, { speech: { text: "Hello!" } }],
+  });
+  fixture.agree(["friend", "turn"]);
+  fixture.offline(true);
+  assert.equal(await fixture.deliver("retry"), 503);
+  fixture.agree(["friend"]);
+  fixture.offline(false);
+  assert.equal(await fixture.deliver("retry"), 204);
+  assert.equal(fixture.looks, 1);
+  assert.equal(await fixture.deliver("fresh"), 204);
+  assert.deepEqual(fixture.posts(), ["Some news was missed.\nHello!", "Some news was missed.\nHello!"]);
 });
 
 test("away account preserves missed news, speakers and speech kinds in order", async (t) => {

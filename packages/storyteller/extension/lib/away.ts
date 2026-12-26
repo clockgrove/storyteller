@@ -6,6 +6,7 @@ import { EVENTS_SUBSCRIBE_METHOD, verifyWebhookRequest } from "@modelcontextprot
 import type { Store } from "./invitation.ts";
 import { readNews } from "./live-view.ts";
 import type { Player } from "./player.ts";
+import { list } from "./view.ts";
 import { seal, unseal } from "./seal.ts";
 import { callTool, once, type Json } from "./world.ts";
 
@@ -19,7 +20,7 @@ interface Address extends Destination {
   token: string;
   subscription: string;
   receipts: string[];
-  pending: Record<string, string>;
+  pending: Record<string, string | { words: string; withoutTurns: string }>;
 }
 
 export interface NewsApp {
@@ -42,15 +43,21 @@ const MAX_SIGNALS = 256;
 const accepted = () => new Response(null, { status: 204 });
 const retry = () => new Response(null, { status: 503 });
 
-function account(value: Json): string {
+function account(value: Json, turns: boolean) {
   const { missed, news } = readNews(value);
+  const items = list(value.items);
   const lines = news.map((item) => {
     if ("what" in item) return item.what;
     if ("does" in item) return item.who && item.does ? `${item.who} ${item.does}` : item.does;
     if (!item.who || !item.words) return item.words;
     return `${item.who} ${item.toThemAlone ? "whispered" : "said"}: ${item.words}`;
   });
-  return [...missed, ...lines].filter(Boolean).join("\n");
+  // A friend signal can bring back turn reminders in the same unread account.
+  // Decode before filtering so perceived copies cannot reappear as missed news.
+  const join = (parts: string[]) => [...missed, ...parts].filter(Boolean).join("\n");
+  const other = lines.filter((_, i) => items[i]?.category !== "turn");
+  const withoutTurns = join(other);
+  return turns && other.length !== lines.length ? { words: join(lines), withoutTurns } : withoutTurns;
 }
 
 export function awayNews(app: NewsApp) {
@@ -117,16 +124,18 @@ export function awayNews(app: NewsApp) {
       if (typeof allowed.on !== "boolean") return retry();
       const id = digest("news message", JSON.stringify([route, eventId])).digest("base64url");
       if (allowed.on) {
-        let words = address.pending[id];
-        if (!words) {
+        const turns = Array.isArray(allowed.kinds) && allowed.kinds.includes("turn");
+        let pending = address.pending[id];
+        if (!pending) {
           const look = await callTool(app.url, "shared_look", { token });
           if (!look.reached || look.value.error || look.value.ok === false) return retry();
-          words = account(look.value);
-          if (words) {
-            address.pending[id] = words;
+          pending = account(look.value, turns);
+          if (pending) {
+            address.pending[id] = pending;
             await save(address);
           }
         }
+        const words = typeof pending === "string" ? pending : turns ? pending.words : pending.withoutTurns;
         if (words) await app.post({ player, session }, words, id, route);
       }
       delete address.pending[id];
