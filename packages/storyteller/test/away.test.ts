@@ -22,6 +22,8 @@ test("signed guest news posts one account once and player or provider stops turn
   let looks = 0;
   const changes: boolean[] = [];
   const token = randomUUID();
+  const nextGuest = randomUUID();
+  let lastStop: string | undefined;
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -32,7 +34,7 @@ test("signed guest news posts one account once and player or provider stops turn
     if (method === "initialize") return send({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "news", version: "1" } });
     if (method === "events/subscribe") {
       assert.equal(params.name, "visitor.news");
-      assert.deepEqual(params.arguments, { token });
+      assert.ok([token, nextGuest].includes(params.arguments.token));
       delivery = params.delivery;
       assert.equal(delivery.mode, "webhook");
       const challenge = await away.receive(signed({ type: "verification", challenge: "hello" }));
@@ -42,11 +44,13 @@ test("signed guest news posts one account once and player or provider stops turn
     assert.equal(method, "tools/call");
     const answer = (value: unknown) => send({ resultType: "complete", content: [{ type: "text", text: JSON.stringify(value) }] });
     if (params.name === "shared_join") return answer({ token, look: { place: { name: "Square" } } });
-    assert.equal(params.arguments.token, token);
+    if (params.name === "news" && params.arguments.token === nextGuest) return answer({ on: true });
+    assert.ok(params.arguments.token === token);
     if (params.name === "news") {
       if ("on" in params.arguments) {
         on = params.arguments.on;
         assert.deepEqual(params.arguments, on ? { token, on, kinds: ["friend"] } : { token, on });
+        if (!on) lastStop = params.arguments.token;
         changes.push(on);
       }
       return answer({ on, offered: [{ kind: "friend" }], handle: "private" });
@@ -121,7 +125,13 @@ test("signed guest news posts one account once and player or provider stops turn
     assert.equal(await away.feedback(route, event), true);
     assert.equal(await deliver(event), 204);
   }
-  assert.deepEqual(changes, [true, false, true, false, true, false, true, false]);
+  // A new guest in the same chat must never inherit the earlier guest's provider feedback.
+  const to = { player: { channel: "slack-webhook", sender: slack("CY").principalId, sure: "checked" as const }, session: "chat-1" };
+  await away.choose(url, nextGuest, to, { action: "start", kinds: ["friend"] });
+  lastStop = undefined;
+  assert.equal(await away.feedback(route, "complaint"), true);
+  assert.ok(lastStop === token);
+  assert.deepEqual(changes, [true, false, true, false, true, false, true, false, false]);
   assert.equal(looks, 2);
   assert.deepEqual(posts(), ["Rain.\nCome home!", "Rain.\nCome home!"]);
 });

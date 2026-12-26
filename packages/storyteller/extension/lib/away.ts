@@ -36,11 +36,14 @@ export interface NewsApp {
 export type Choice = { action: "show" | "start" | "stop"; kinds?: string[] | undefined };
 
 const unavailable = { error: "news-unavailable" };
+/** Clockgrove allows at most 256 signals in a guest's agreement. */
+const MAX_SIGNALS = 256;
 const accepted = () => new Response(null, { status: 204 });
 const retry = () => new Response(null, { status: 503 });
 
 function account(value: Json): string {
-  const items = Array.isArray(value.items) ? value.items.filter(isJson) : [];
+  if (!Array.isArray(value.items)) return "";
+  const items = value.items.filter(isJson);
   const lines = items.map((item) => isJson(item.speech) ? item.speech.text : item.text);
   return lines.filter((line): line is string => typeof line === "string" && !!line).join("\n");
 }
@@ -69,7 +72,7 @@ export function awayNews(app: NewsApp) {
 
   async function choose(url: string, token: string, to: Destination, choice: Choice): Promise<Json> {
     if (url !== app.url || to.player.sure !== "checked") return unavailable;
-    const route = digest("news route", JSON.stringify([url, to.player.channel, to.player.sender, to.session])).digest("base64url");
+    const route = digest("news route", JSON.stringify([url, token, to.player.channel, to.player.sender, to.session])).digest("base64url");
     return app.exclusive(key(route), async () => {
       if (choice.action === "stop") return agreement(token, { on: false });
       if (choice.action === "show") return agreement(token);
@@ -78,8 +81,7 @@ export function awayNews(app: NewsApp) {
       const old = await load(route);
       const subscription = await subscribeNews(url, token, callback.href, signing(route));
       if (!subscription) return unavailable;
-      const history = old?.token === token ? old : { receipts: [], pending: {} };
-      await save({ ...to, route, token, subscription, receipts: history.receipts, pending: history.pending });
+      await save({ ...to, route, token, subscription, receipts: old?.receipts ?? [], pending: old?.pending ?? {} });
       return agreement(token, { on: true, ...(choice.kinds && { kinds: choice.kinds }) });
     });
   }
@@ -107,7 +109,7 @@ export function awayNews(app: NewsApp) {
       if (address.receipts.includes(eventId)) return accepted();
       const { player, session, token } = address;
       const allowed = await agreement(token);
-      if (allowed.on === undefined) return retry();
+      if (typeof allowed.on !== "boolean") return retry();
       const id = digest("news message", JSON.stringify([route, eventId])).digest("base64url");
       if (allowed.on) {
         let words = address.pending[id];
@@ -123,7 +125,7 @@ export function awayNews(app: NewsApp) {
         if (words) await app.post({ player, session }, words, id, route);
       }
       delete address.pending[id];
-      address.receipts = [...address.receipts.slice(-255), eventId];
+      address.receipts = [...address.receipts.slice(1 - MAX_SIGNALS), eventId];
       await save(address);
       return accepted();
     }).catch(retry);
