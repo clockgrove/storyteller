@@ -51,8 +51,10 @@
   },
   "devDependencies": {
     "@types/node": "26.x",
+    "clockgrove": "0.313.0",
     "eve": "1.24.0",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "wrangler": "4.176.0"
   },
   "peerDependencies": {
     "eve": "*"
