@@ -81,6 +81,25 @@ test("a private game sends a picture and a clip without shared guests", async ()
   assert.deepEqual(cave.mediaRequests, [`/v1/private-games/${cave.games.at(-1)!.gameId}/media/settings`]);
 });
 
+test("a new private game cannot use the previous game's media pass", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  const firstGame = cave.games.at(-1)!.gameId;
+  assert.ok((await ada.says(ada.act("go mouth"))).first[0]!.picture);
+
+  await ada.says(ada.start);
+  cave.media = null;
+  desk.asked = [];
+  const again = await ada.says(ada.start);
+  assert.ok(again.told.opening);
+  const secondGame = cave.games.at(-1)!.gameId;
+  assert.notEqual(secondGame, firstGame);
+  const move = await ada.says(ada.act("go mouth"));
+  assert.deepEqual([move.first, move.then], [[{ words: "Words." }], []]);
+  assert.deepEqual(desk.asked, []);
+  assert.deepEqual(cave.mediaRequests, [firstGame, secondGame].map((id) => `/v1/private-games/${id}/media/settings`));
+});
+
 test("a refused or missing pass leaves the words alone", async () => {
   for (const settings of [null, { refused: {} }]) {
     cave.media = settings;
