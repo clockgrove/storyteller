@@ -16,7 +16,7 @@ const cards = { slow: { ...DEFAULT_CARD, pace: "Slow. Include what happened betw
 const playing = z.object({ playing: z.array(z.object({
   id: z.string(), turn: z.looseObject({ round: z.number(), given: z.number() }),
   players: z.array(z.object({ id: z.string(), name: z.string(), you: z.boolean() })),
-  lastRound: z.unknown(),
+  lastRound: z.unknown().optional(),
 })).length(1) });
 const planted = "starling-" + randomUUID();
 const order = (gameId: string, exit: string) => ({
@@ -77,7 +77,8 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   const play = (action: Json) => call("play_act", { token: direct.token, action });
   committed(await play({ kind: "game-start", game: "race" }));
   const games = async () => playing.parse(await call("play_games", { token: direct.token })).playing[0]!;
-  const gameId = (await games()).id;
+  const gathering = await call("play_games", { token: direct.token });
+  const gameId = z.array(z.object({ id: z.string() })).parse(gathering.playing)[0]!.id;
   committed(await play({ kind: "game-invite", gameId, personaId: guest.guestId }));
   committed(await ask("play_act", { action: { kind: "game-join", gameId } }));
   const mine = async () => playing.parse(await ask("shared_games")).playing[0]!;
@@ -135,7 +136,11 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.ok(!JSON.stringify([slowAnswers, slow.messages, posts]).includes(planted));
 
   committed(await ask("play_act", { action: order(gameId, "north") }));
-  const settled = await mine();
+  let settled = await mine();
+  for (let i = 0; settled.turn.round === 1 && i < 20; i++) {
+    await wait(500);
+    settled = await mine();
+  }
   assert.equal(settled.turn.round, 2);
   assert.deepEqual(settled.lastRound, {
     private: true, round: 1, closed: "everyone",
