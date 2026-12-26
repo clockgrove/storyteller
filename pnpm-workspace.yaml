@@ -6,6 +6,8 @@ packages:
 linkWorkspacePackages: true
 allowBuilds:
   esbuild: true
+  # The local world the tests run needs it.
+  workerd: true
   sharp: false
 # Our own packages are used the day they ship; every other one waits a day.
 minimumReleaseAgeExclude:
