@@ -1,0 +1,132 @@
+/** A live guest's address for news. The world owns the agreement and the unread account. */
+import { createHmac } from "node:crypto";
+import { verifyWebhookRequest } from "@modelcontextprotocol/client/ext/events";
+
+import type { Store } from "./invitation.ts";
+import type { Player } from "./player.ts";
+import { seal, unseal } from "./seal.ts";
+import { callTool, isJson, subscribeNews, type Json } from "./world.ts";
+
+interface Destination {
+  player: Player;
+  session: string;
+}
+
+interface Address extends Destination {
+  route: string;
+  token: string;
+  subscription: string;
+  receipts: string[];
+  pending: Record<string, string>;
+}
+
+export interface NewsApp {
+  /** World MCP URL and the app's listed HTTPS callback. */
+  url: string;
+  callback: string;
+  secret: string;
+  store: Store;
+  /** Serialize the whole operation for this key, across all app workers. */
+  exclusive<T>(key: string, run: () => Promise<T>): Promise<T>;
+  /** Send privately, using key for idempotency. Keep route with the provider's message id for feedback. */
+  post(to: Destination, words: string, key: string, route: string): Promise<void>;
+}
+
+export type Choice = { action: "show" | "start" | "stop"; kinds?: string[] | undefined };
+
+const unavailable = { error: "news-unavailable" };
+const accepted = () => new Response(null, { status: 204 });
+const retry = () => new Response(null, { status: 503 });
+
+function account(value: Json): string {
+  const items = Array.isArray(value.items) ? value.items.filter(isJson) : [];
+  const lines = items.map((item) => isJson(item.speech) ? item.speech.text : item.text);
+  return lines.filter((line): line is string => typeof line === "string" && !!line).join("\n");
+}
+
+export function awayNews(app: NewsApp) {
+  if (app.secret.length < 16 || new URL(app.callback).protocol !== "https:") throw new Error("News needs a secret and an HTTPS callback.");
+  const digest = (purpose: string, value: string) => createHmac("sha256", app.secret).update(purpose).update("\0").update(value);
+  const signing = (route: string) => "whsec_" + digest("news signing", route).digest("base64");
+  const key = (route: string) => "storyteller:news:" + route;
+  const save = (address: Address) => app.store.set(key(address.route), seal(JSON.stringify(address), app.secret));
+  async function load(route: string): Promise<Address | null> {
+    const raw = await app.store.get(key(route));
+    if (!raw) return null;
+    const text = unseal(raw, app.secret);
+    const address: Address | null = text ? JSON.parse(text) : null;
+    if (address?.route !== route) throw new Error("Unreadable news address");
+    return address;
+  }
+
+  async function agreement(token: string, change: Json = {}): Promise<Json> {
+    const result = await callTool(app.url, "news", { token, ...change });
+    if (!result.reached || typeof result.value.on !== "boolean") return unavailable;
+    const { on, kinds, offered } = result.value;
+    return { on, kinds, offered };
+  }
+
+  async function choose(url: string, token: string, to: Destination, choice: Choice): Promise<Json> {
+    if (url !== app.url || to.player.sure !== "checked") return unavailable;
+    const route = digest("news route", JSON.stringify([url, to.player.channel, to.player.sender, to.session])).digest("base64url");
+    return app.exclusive(key(route), async () => {
+      if (choice.action === "stop") return agreement(token, { on: false });
+      if (choice.action === "show") return agreement(token);
+      const callback = new URL(app.callback);
+      callback.searchParams.set("route", route);
+      const old = await load(route);
+      const subscription = await subscribeNews(url, token, callback.href, signing(route));
+      if (!subscription) return unavailable;
+      const history = old?.token === token ? old : { receipts: [], pending: {} };
+      await save({ ...to, route, token, subscription, receipts: history.receipts, pending: history.pending });
+      return agreement(token, { on: true, ...(choice.kinds && { kinds: choice.kinds }) });
+    });
+  }
+
+  /** Called only by the app's authenticated provider event handler. */
+  async function feedback(route: string, event: "unsubscribe" | "bounce" | "complaint"): Promise<boolean> {
+    if (!["unsubscribe", "bounce", "complaint"].includes(event)) return false;
+    return app.exclusive(key(route), async () => {
+      const address = await load(route);
+      return !!address && (await agreement(address.token, { on: false })).on === false;
+    });
+  }
+
+  async function receive(request: Request): Promise<Response> {
+    const route = new URL(request.url).searchParams.get("route");
+    if (!route || !/^[\w-]{43}$/.test(route)) return new Response(null, { status: 400 });
+    const secret = signing(route);
+    const checked = await verifyWebhookRequest(request, { pending: () => [secret], forSubscription: () => [secret] });
+    if (checked.kind === "rejected" || checked.kind === "verification") return checked.response;
+    if (checked.kind !== "event" || checked.event.name !== "visitor.news") return accepted();
+    const { eventId, data } = checked.event;
+    return app.exclusive(key(route), async () => {
+      const address = await load(route);
+      if (!address || address.subscription !== checked.subscriptionId || data.handle !== address.subscription) return accepted();
+      if (address.receipts.includes(eventId)) return accepted();
+      const { player, session, token } = address;
+      const allowed = await agreement(token);
+      if (allowed.on === undefined) return retry();
+      const id = digest("news message", JSON.stringify([route, eventId])).digest("base64url");
+      if (allowed.on) {
+        let words = address.pending[id];
+        if (!words) {
+          const look = await callTool(app.url, "shared_look", { token });
+          if (!look.reached || look.value.error || look.value.ok === false) return retry();
+          words = account(look.value);
+          if (words) {
+            address.pending[id] = words;
+            await save(address);
+          }
+        }
+        if (words) await app.post({ player, session }, words, id, route);
+      }
+      delete address.pending[id];
+      address.receipts = [...address.receipts.slice(-255), eventId];
+      await save(address);
+      return accepted();
+    }).catch(retry);
+  }
+
+  return { choose, receive, feedback };
+}
