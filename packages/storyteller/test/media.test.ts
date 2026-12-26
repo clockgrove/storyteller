@@ -285,30 +285,15 @@ test("a world that could not answer about media is asked again in a minute, and 
   assert.match(JSON.stringify((await bo.says(bo.media({ pictures: "on" }))).told.cannot), /sends no pictures or sound here/);
 });
 
-test("live media retries guest lookup, join and settings after a minute unless the world refused", async (t) => {
+test("live play stays words-only even on a phone with a media desk", async (t) => {
   const world = await liveWorld();
   t.after(() => world.close());
-  t.after(() => mock.timers.reset());
-  world.mediaPass = PASS;
-  const paths = ["/v1/private-games/guest", "/v1/runtime/guests/join", "/v1/runtime/settings"];
-  for (const [step, status] of [[0, 429], [1, 409], [2, 401], [2, 400], [1, 403]] as const) {
-    world.mediaRequests = [];
-    world.mediaFailure = { path: paths[step]!, status };
-    const player = phone({ url: world.url, live: true });
-    await player.says(player.start);
-    const ask = async () => (await player.says(player.media({ pictures: "on" }))).told.cannot;
-    const reason = await ask();
-    assert.match(JSON.stringify(reason), status === 403 ? /sends no pictures or sound/ : /couldn't be asked/);
-    assert.deepEqual(world.mediaRequests, paths.slice(0, step + 1));
-
-    world.mediaFailure = undefined;
-    world.mediaRequests = [];
-    assert.deepEqual(await ask(), reason);
-    assert.deepEqual(world.mediaRequests, []);
-    wait(61_000);
-    assert.deepEqual(await ask(), status === 403 ? reason : undefined);
-    assert.deepEqual(world.mediaRequests, status === 403 ? [] : paths);
-  }
+  const player = phone({ url: world.url, live: true });
+  const { told, first, then } = await player.says(player.start);
+  assert.equal(told.place, "Market square");
+  assert.deepEqual([ticketIn(told), first, then], [null, [{ words: "Words." }], []]);
+  assert.equal((await player.says(player.media({ pictures: "on", sound: "on" }))).told.error, "words-only");
+  assert.deepEqual(desk.asked, []);
 });
 
 test("a painting that comes after the player's next message is dropped", async () => {

@@ -1,8 +1,6 @@
-/** Private games use their own media settings. Only live players join the shared space. */
+/** Private games use their own media settings. Live play is words-only. */
 
-import { ApiRefusal, decodeBrowserScope, MEDIA_REFUSAL_SENTENCES, PrivateGameClient, WorldClient } from "@clockgrove/client";
-
-import { isJson, type Json } from "./world.ts";
+import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, PrivateGameClient } from "@clockgrove/client";
 
 export const KINDS = ["picture", "ambient_sound", "voice"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -21,34 +19,16 @@ export const NONE = inWords(NO_MEDIA);
 export const UNASKED = inWords("The world couldn't be asked for pictures and sound just now, so it comes in words. They can ask again in a minute.");
 
 /** The world's answer about media, or null when it couldn't be asked. Only a 403 is its no: a full or busy world may say yes later. */
-export async function askForPass(mcp: string, gameId: string | null, token: string, signal: AbortSignal): Promise<Pass | null> {
-  // The clients use root paths, but a world may be served below the root. Never redirect the player's token.
+export async function askForPass(mcp: string, gameId: string, token: string, signal: AbortSignal): Promise<Pass | null> {
+  // The client uses root paths, but a world may be served below the root. Never redirect the player's token.
   const send: typeof fetch = (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     return fetch(new URL(path.slice(1), mcp), { ...init, signal, redirect: "error" });
   };
   const presentation = { presents: "both", forms: ["descriptions"] } as const;
-  const liveSettings = async () => {
-    const ask = async (path: string, body?: Json): Promise<unknown> => {
-      const response = await fetch(new URL(`v1/${path}`, mcp), {
-        method: body ? "POST" : "GET", signal, redirect: "error",
-        headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-      if (!response.ok) throw new ApiRefusal(response.status);
-      return response.json();
-    };
-    const guest = await ask("private-games/guest");
-    const { tenantId, worldId, timelineId, spaceId } = isJson(guest) && isJson(guest.scope) ? guest.scope : {};
-    const scope = decodeBrowserScope({ tenantId, worldId, timelineId, spaceId });
-    await ask("runtime/guests/join", { ...scope });
-    const world = new WorldClient(new URL(mcp).origin, { fetch: send });
-    return world.readSettings(async () => token, { ...scope, ...presentation }, signal);
-  };
   try {
-    const { media, mediaPass } = gameId === null
-      ? await liveSettings()
-      : await new PrivateGameClient(new URL(mcp).origin, send).readSettings(gameId, token, presentation);
+    const client = new PrivateGameClient(new URL(mcp).origin, send);
+    const { media, mediaPass } = await client.readSettings(gameId, token, presentation);
     const refused: Pass["refused"] = mediaPass ? {} : { ...NONE.refused };
     for (const kind of KINDS) {
       const given = media[kind];

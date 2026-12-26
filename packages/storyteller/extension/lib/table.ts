@@ -248,7 +248,7 @@ export function table(config: () => TableConfig, saved: Saved) {
   /** The world's pass, from this thread while it is good. Null when the world gives none or can't be asked. */
   async function passIn(slot: Slot): Promise<Pass> {
     const { game, showing } = slot.get();
-    if (!game || !showing) return NONE;
+    if (!game?.gameId || !showing) return NONE;
     const kept = showing.pass;
     if (kept && kept.until > Date.now()) return { pass: kept.sealed && unseal(kept.sealed, secret()), refused: kept.refused };
     const asked = await askForPass(config().url, game.gameId, game.token, AbortSignal.timeout(PASS_WAIT_MS));
