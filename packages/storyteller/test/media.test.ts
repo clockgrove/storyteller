@@ -10,6 +10,7 @@ import { toModelOutput } from "../extension/lib/ticket.ts";
 import type { Json } from "../extension/lib/world.ts";
 import { fakeCave, type FakeCave } from "./fake-cave.ts";
 import { fakeDesk, PAINTING, PASS, PLACE, TURN, type FakeDesk } from "./fake-desk.ts";
+import { liveWorld } from "./fake-live-world.ts";
 import { from, savedState, texter } from "./fake-world.ts";
 
 const SECRET = "a secret of the owner's own";
@@ -21,8 +22,9 @@ let desk: FakeDesk;
 before(async () => void ([cave, desk] = await Promise.all([fakeCave(), fakeDesk()])));
 after(() => (cave.close(), desk.close()));
 beforeEach(() => {
+  cave.mediaRequests = [];
   cave.media = { pass: PASS, refused: {} };
-  cave.guestStatus = {};
+  cave.settingsStatus = undefined;
   Object.assign(desk, { asked: [], answers: {}, painting: Promise.resolve() });
 });
 
@@ -69,6 +71,46 @@ const wait = (ms: number) => {
   mock.timers.reset();
   mock.timers.enable({ apis: ["Date"], now });
 };
+
+test("a private game sends a picture and a clip without shared guests", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  const move = await ada.says(ada.act("go mouth"));
+  assert.equal(move.first[0]!.picture?.type, "image/png");
+  const sound = await ada.says(ada.media({ play: true }));
+  assert.deepEqual(sound.then.map(heard), [PLACE]);
+  assert.deepEqual(cave.mediaRequests, [`/v1/private-games/${cave.games.at(-1)!.gameId}/media/settings`]);
+});
+
+test("a new private game cannot use the previous game's media pass", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  const firstGame = cave.games.at(-1)!.gameId;
+  assert.ok((await ada.says(ada.act("go mouth"))).first[0]!.picture);
+
+  await ada.says(ada.start);
+  cave.media = null;
+  desk.asked = [];
+  const again = await ada.says(ada.start);
+  assert.ok(again.told.opening);
+  const secondGame = cave.games.at(-1)!.gameId;
+  assert.notEqual(secondGame, firstGame);
+  const move = await ada.says(ada.act("go mouth"));
+  assert.deepEqual([move.first, move.then], [[{ words: "Words." }], []]);
+  assert.deepEqual(desk.asked, []);
+  assert.deepEqual(cave.mediaRequests, [firstGame, secondGame].map((id) => `/v1/private-games/${id}/media/settings`));
+});
+
+test("a refused or missing pass leaves the words alone", async () => {
+  for (const settings of [null, { refused: {} }]) {
+    cave.media = settings;
+    const ada = phone();
+    await ada.says(ada.start);
+    const move = await ada.says(ada.act("go mouth"));
+    assert.deepEqual([move.first, move.then], [[{ words: "Words." }], []]);
+    assert.deepEqual(desk.asked, []);
+  }
+});
 
 test("a move's picture comes with the words, and a look's or a return's painting comes after them", async (t) => {
   t.after(() => mock.timers.reset());
@@ -224,15 +266,15 @@ test("the words still come when the world or its desk gives nothing", async () =
 
 test("a world that could not answer about media is asked again in a minute, and one that said no is not", async (t) => {
   t.after(() => mock.timers.reset());
-  for (const [path, status] of [["/v1/private-games/guest", 429], ["/v1/runtime/guests/join", 409], ["/v1/runtime/settings", 401], ["/v1/runtime/settings", 400]] as const) {
-    cave.guestStatus = { [path]: status };
+  for (const status of [429, 409, 401, 400]) {
+    cave.settingsStatus = status;
     const ada = phone();
     await ada.says(ada.start);
     const { told } = await ada.says(ada.media({ pictures: "on" }));
-    assert.match(JSON.stringify(told.cannot), /couldn't be asked/, `${path} ${status}`);
-    cave.guestStatus = {};
+    assert.match(JSON.stringify(told.cannot), /couldn't be asked/, `settings ${status}`);
+    cave.settingsStatus = undefined;
     wait(61_000);
-    assert.ok((await ada.says(ada.act("go mouth"))).first[0]!.picture, `${path} ${status}`);
+    assert.ok((await ada.says(ada.act("go mouth"))).first[0]!.picture, `settings ${status}`);
   }
 
   cave.media = null;
@@ -241,6 +283,17 @@ test("a world that could not answer about media is asked again in a minute, and 
   cave.media = { pass: PASS, refused: {} };
   wait(61_000);
   assert.match(JSON.stringify((await bo.says(bo.media({ pictures: "on" }))).told.cannot), /sends no pictures or sound here/);
+});
+
+test("live play stays words-only even on a phone with a media desk", async (t) => {
+  const world = await liveWorld();
+  t.after(() => world.close());
+  const player = phone({ url: world.url, live: true });
+  const { told, first, then } = await player.says(player.start);
+  assert.equal(told.place, "Market square");
+  assert.deepEqual([ticketIn(told), first, then], [null, [{ words: "Words." }], []]);
+  assert.equal((await player.says(player.media({ pictures: "on", sound: "on" }))).told.error, "words-only");
+  assert.deepEqual(desk.asked, []);
 });
 
 test("a painting that comes after the player's next message is dropped", async () => {
