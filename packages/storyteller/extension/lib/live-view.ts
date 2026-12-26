@@ -69,7 +69,11 @@ export function readPlace(look: Json, known: Known, self: string | null): { scen
 }
 
 /** What the world says went on, oldest first, with whoever is not in sight now marked so. */
-export function readNews(answer: Json, scene: Scene, names: Record<string, string>): { news: News[]; missed: string[] } {
+export function readNews(
+  answer: Json,
+  scene: Pick<Scene, "people"> = { people: [] },
+  names: Record<string, string> = Object.create(null),
+): { news: News[]; missed: string[] } {
   const items = list(answer.items);
   const news = items.map((item): News => {
     if (!isJson(item.speech)) return { what: text(item.text) };

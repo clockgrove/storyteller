@@ -3,6 +3,7 @@
  * sender, kept in the owner's store when there is one, otherwise in the conversation's saved state.
  */
 
+import type { awayNews, Choice } from "./away.ts";
 import { filesFor, findsFor, mediaFor, type Card, type Invites, type Shows } from "./card.ts";
 import type { WhoGetsIn } from "./door.ts";
 import { answered, filesOf, newFiles, refresh, remove, takeIn } from "./files.ts";
@@ -26,6 +27,7 @@ export interface TableConfig {
   readonly door?: WhoGetsIn | undefined;
   /** Players enter the world's shared, live place instead of games of their own. */
   readonly live?: boolean | undefined;
+  readonly away?: ReturnType<typeof awayNews> | undefined;
   /** The world's media desk. Without one, everything comes in words. */
   readonly desk?: string | undefined;
   readonly cards?: Record<string, Card> | undefined;
@@ -462,6 +464,14 @@ export function table(config: () => TableConfig, saved: Saved) {
       const told = await play(ctx, async () => ({}));
       return told.error ? {} : told;
     },
+    away: (ctx: TurnContext, choice: Choice): Promise<Json> => inOrder(ctx.session.id, async () => {
+      const { live, away, url } = config();
+      if (live && away && (choice.action === "stop" || !steered(ctx))) {
+        const { thread } = await load(ctx);
+        if (thread.game) return away.choose(url, thread.game.token, { player: playerOf(ctx.session.auth.current), session: ctx.session.id }, choice);
+      }
+      return { error: "news-unavailable" };
+    }).catch(() => ({ error: "news-unavailable" })),
     media: (ctx: TurnContext, wish: MediaWish) => play(ctx, (slot) => mediaIn(slot, ctx, wish)),
     photos: (ctx: TurnContext, wish: FilesWish) => play(ctx, (slot) => photosIn(slot, ctx, wish)),
     /** The sender's game as it stands, or null. */

@@ -1,6 +1,7 @@
 import { defineExtension } from "eve/extension";
 import { z } from "zod";
 
+import type { awayNews } from "./lib/away.ts";
 import { cardSchema } from "./lib/card.ts";
 import { WHO_GETS_IN } from "./lib/door.ts";
 import type { Store } from "./lib/invitation.ts";
@@ -28,6 +29,7 @@ export default defineExtension({
        * world must let guests in (`sharedGuests`).
        */
       live: z.boolean().optional(),
+      away: z.custom<ReturnType<typeof awayNews>>((value) => typeof (value as { choose?: unknown })?.choose === "function").optional(),
       /** Seals game tokens in the store and hides who the players are. Needed with a store: 16 characters or more. */
       secret: z.string().min(16).optional(),
       /** The address of the world's media desk, for pictures and sound on each channel whose card has `media`. Needs the secret. */

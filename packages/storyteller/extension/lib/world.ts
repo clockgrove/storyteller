@@ -27,7 +27,7 @@ function connect(url: string): Promise<Client> {
 }
 
 /** Asks once and never again: a second try could do an action twice. */
-async function once<T>(url: string, ask: (client: Client, timeout: { timeout: number }) => Promise<T>): Promise<{ answer: T } | { refused: true } | undefined> {
+export async function once<T>(url: string, ask: (client: Client, timeout: { timeout: number }) => Promise<T>): Promise<{ answer: T } | { refused: true } | undefined> {
   const connected = connect(url);
   try {
     return { answer: await ask(await connected, { timeout: TIMEOUT_MS }) };
