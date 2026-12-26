@@ -28,6 +28,7 @@ test("signed guest news posts one account once and player or provider stops turn
     const { id, method, params } = JSON.parse(body);
     if (id === undefined) return void res.writeHead(202).end();
     const send = (result: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "server/discover") return send({ supportedVersions: ["2026-07-28"], capabilities: { tools: {}, extensions: { "io.modelcontextprotocol/events": {} } }, serverInfo: { name: "news", version: "1" } });
     if (method === "initialize") return send({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "news", version: "1" } });
     if (method === "events/subscribe") {
       assert.equal(params.name, "visitor.news");
