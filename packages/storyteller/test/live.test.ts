@@ -236,6 +236,43 @@ test("a player who returns gets a short catch-up of what they could know", async
   assert.ok(!JSON.stringify(told).includes("Nobody in the square"), "and nothing they could not have heard");
 });
 
+test("a pending talk repeats the exact keyed request and returns the resident's answer", async () => {
+  const player = chat();
+  await player.start();
+  await player.act("go north");
+  world.calls.length = 0;
+  world.next.push({ tool: "play_act", what: "pending-talk" });
+  const ask = "talk to Marta: Is the river road open?";
+  const told = await player.act(ask);
+  const calls = world.calls.filter(({ name }) => name === "play_act");
+  assert.equal(calls.length, 2);
+  assert.equal(typeof calls[0]!.arguments.key, "string");
+  assert.deepEqual(calls[1], calls[0]);
+  assert.deepEqual(step(told), { did: ask, said: [{ who: "Marta", words: "The river road is shut." }] });
+});
+
+test("unobserved actions preserve news and completed steps and explain why play stopped", async () => {
+  const ann = world.person("Ann");
+  const player = chat();
+  world.next.push({ tool: "play_join", what: "unobserved" });
+  const reason = "The clock is catching up.";
+  assert.equal((await player.start()).reason, reason);
+  ann.says("Good morning!");
+  world.next.push({ tool: "play_look", what: "unobserved" });
+  const blocked = await player.act("say: Hello!");
+  assert.deepEqual(blocked.since, [{ who: "Ann", words: "Good morning!" }]);
+  assert.deepEqual([blocked.error, blocked.reason, blocked.notDone], ["unobserved", reason, ["say: Hello!"]]);
+  assert.deepEqual(sent(), []);
+
+  world.next.push({ tool: "play_act", what: "unobserved" });
+  const stopped = await player.act("go north", "wait");
+  assert.equal(step(stopped).did, "go north");
+  assert.deepEqual(stopped.now, { ok: false, error: "unobserved", reason });
+  assert.deepEqual(stopped.notDone, ["wait"]);
+  assert.equal(sent().length, 1);
+  assert.equal(step(await player.act("wait")).did, "wait");
+});
+
 test("an answer that was lost is asked for again under the same key, so nothing is said twice", async () => {
   const ann = world.person("Ann");
   const player = chat();

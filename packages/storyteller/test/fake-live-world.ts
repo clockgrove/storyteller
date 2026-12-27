@@ -34,7 +34,7 @@ export interface LiveWorld {
   /** Moves someone, telling those who can see it. */
   move(who: Body, to: Spot | null): void;
   /** Changes what happens to the next call of a tool: its answer is lost after it was done, or the world fails at once. */
-  next: { tool: string; what: "lose-answer" | "pending" | "before" ; then?: () => void }[];
+  next: { tool: string; what: "lose-answer" | "pending" | "pending-talk" | "unobserved" | "before"; then?: () => void }[];
   /** Whether the world lets guests in, and whether one taken out of the place may come back. */
   open: boolean;
   readmits: boolean;
@@ -182,8 +182,15 @@ export async function liveWorld(): Promise<LiveWorld> {
     world.calls.push(params);
     const planned = world.next[0]?.tool === params.name ? world.next.shift() : undefined;
     if (planned?.what === "before") planned.then?.();
-    const value = answer(params.name, params.arguments ?? {});
+    const value = { ...answer(params.name, params.arguments ?? {}) };
     if (planned?.what === "lose-answer") return void request.socket.destroy();
+    if (planned?.what === "pending-talk") {
+      value.outcome = { status: "pending", code: "talk-unanswered", talkId: "keyed-talk" };
+    }
+    if (planned?.what === "unobserved") {
+      delete value.may;
+      value.unobserved = { ok: false, error: "observation_failed", reason: "The clock is catching up." };
+    }
     if (planned?.what === "pending") pending.set(params.arguments.token, value);
     const shown = planned?.what === "pending" ? { outcome: { status: "pending", code: "http-503", reason: "Pass retry to play_act.", retry: "eyJ.retry" } } : value;
     send({ result: { content: [{ type: "text", text: JSON.stringify(shown) }], ...(shown.ok === false ? { isError: true } : { structuredContent: shown }) } });

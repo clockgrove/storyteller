@@ -22,11 +22,16 @@ const unknown = (value: Json) => value.error === "invalid-token" || value.status
 const failed = (value: Json) => value.ok === false || Boolean(value.error);
 
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
-function takeIn(slot: Slot, look: Json, answer: Json): { news: News[]; missed: string[] } {
+function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json): { recent: Recent; problem?: Json } {
   const { known: before, game } = slot.get();
   const { scene, known } = readPlace(look, answer.may, before, game?.guestId ?? null);
-  slot.update((thread) => ({ ...thread, scene, known, resultLost: false, over: false }));
-  return readNews(answer, scene, before.names);
+  const items = readNews(answer, scene, before.names);
+  const recent = shorten(outcome ? readTold(items, outcome) : items);
+  const problem = isJson(answer.unobserved) && !isJson(answer.may)
+    ? refuse("unobserved", text(answer.unobserved.reason) || "The world could not say what the player can do here just now.")
+    : undefined;
+  slot.update((thread) => ({ ...thread, scene: problem ? null : scene, known, resultLost: false, over: false }));
+  return { recent, problem };
 }
 
 /** The place as it is now, remembered as told. */
@@ -62,7 +67,8 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
   if (failed(value) || !token || !isJson(value.look)) {
     return { refused: refuse("not-let-in", text(value.reason) || "The world did not let the player in just now. Tell them.") };
   }
-  return { recent: shorten(takeIn(slot, value.look, value)), howTo: value.howTo };
+  const { recent, problem } = takeIn(slot, value.look, value);
+  return problem ? { refused: { ...recent, ...problem } } : { recent, howTo: value.howTo };
 }
 
 /** Reads the place as it is now, and what went on since the last call. */
@@ -79,7 +85,8 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal)
   }
   if (failed(reply.value)) return { refused: refuse("world-refused", text(reply.value.reason) || "The world would not answer just now. Tell the player.") };
   if (!isJson(reply.value.look)) return { refused: UNREACHABLE };
-  return { recent: shorten(takeIn(slot, reply.value.look, reply.value)) };
+  const { recent, problem } = takeIn(slot, reply.value.look, reply.value);
+  return problem ? { refused: { ...recent, ...problem } } : { recent };
 }
 
 /**
@@ -169,9 +176,6 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
     const outcome = reply.value?.outcome;
     if (isJson(outcome) && outcome.status === "pending") {
       if (typeof outcome.retry === "string") args = { token, retry: outcome.retry };
-      else if (action.kind === "talk" && typeof outcome.talkId === "string") {
-        args = { token, key, action: { ...action, talkId: outcome.talkId } };
-      }
     } else if (reply.reached) return reply.value;
   }
   return null;
@@ -212,8 +216,9 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const { outcome } = value;
   let recent: Recent = { since: [] };
   let lost: Json | undefined;
-  if (isJson(value.look)) recent = shorten(readTold(takeIn(slot, value.look, value), outcome));
-  else {
+  if (isJson(value.look)) {
+    ({ recent, problem: lost } = takeIn(slot, value.look, value, outcome));
+  } else {
     // It was answered, but not with the place. Read that on its own.
     slot.update((thread) => ({ ...thread, scene: null }));
     const after = await arrive(url, slot, game, signal);
