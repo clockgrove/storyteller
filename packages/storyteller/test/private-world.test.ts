@@ -97,12 +97,12 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.equal((await a.start()).place, "Lighthouse hall");
   assert.ok((await a.guest())?.gameId !== owner.gameId);
 
-  const host = thread("host", false);
-  await host.start();
-  const message = String((await host.invite()).forward);
+  const inviter = thread("erin", false);
+  await inviter.start();
+  const message = String((await inviter.invite()).forward);
   assert.match(message, /Anyone with a copy can join, even after you do/);
   const reusable = message.match(/Invitation: (\S+)/)![1]!;
-  const shared = (await host.guest())!.gameId;
+  const shared = (await inviter.guest())!.gameId;
   for (const name of ["cy", "dee"]) {
     const friend = thread(name, false);
     assert.equal((await friend.join(reusable)).place, "Lighthouse hall");
