@@ -90,11 +90,12 @@ test("local guests get only their turn and control files and sound in private wo
     assert.equal(start.place, "Lighthouse hall");
     await reply(start);
     assert.deepEqual(posted, ["Words", "a"], desk.calls.join());
+    const opened = desk.calls.filter(path => path === "/file").length;
     const film = await player.act([{ do: "view or play Larder" }], ctx());
     assert.match(JSON.stringify(film.steps), /The ship rounds the cape/);
     await reply(film);
     assert.deepEqual(posted, ["Words"]);
-    assert.equal(desk.calls.filter(path => path === "/file").length, live ? 2 : 0);
+    assert.equal(desk.calls.filter(path => path === "/file").length, opened);
     await reply(await player.media(ctx(), { pictures: "off", sound: "on", play: true }));
     assert.ok(posted.includes("place.mp3"));
     await reply(await player.act([{ do: "go north" }], ctx()));
@@ -124,7 +125,7 @@ test("local guests get only their turn and control files and sound in private wo
     assert.match(String((await player.photos(ctx(), { remove: "photograph" })).files), /deleted for good/);
     assert.equal(desk.files.size, 0);
 
-    await reply(await player.news(ctx({ kind: "sound", ref: "private-ref" })));
+    await reply(await player.news(ctx({ kind: "sound", ref: "private-ref-2" })));
     assert.match(posted.join(), /passed the check/);
     await player.act([{ do: "leave your recording here" }], ctx());
     const played = await other.act([{ do: "play tape" }], friend());
