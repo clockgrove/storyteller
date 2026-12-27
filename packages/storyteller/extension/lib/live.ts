@@ -22,11 +22,16 @@ const unknown = (value: Json) => value.error === "invalid-token" || value.status
 const failed = (value: Json) => value.ok === false || Boolean(value.error);
 
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
-function takeIn(slot: Slot, look: Json, answer: Json): { news: News[]; missed: string[] } {
+function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json): { recent: Recent; problem?: Json } {
   const { known: before, game } = slot.get();
-  const { scene, known } = readPlace(look, before, game?.guestId ?? null);
-  slot.update((thread) => ({ ...thread, scene, known, resultLost: false, over: false }));
-  return readNews(answer, scene, before.names);
+  const { scene, known } = readPlace(look, answer.may, before, game?.guestId ?? null);
+  const items = readNews(answer, scene, before.names);
+  const recent = shorten(outcome ? readTold(items, outcome) : items);
+  const problem = isJson(answer.unobserved) && !isJson(answer.may)
+    ? refuse("unobserved", text(answer.unobserved.reason) || "The world could not say what the player can do here just now.")
+    : undefined;
+  slot.update((thread) => ({ ...thread, scene: problem ? null : scene, known, resultLost: false, over: false }));
+  return { recent, problem };
 }
 
 /** The place as it is now, remembered as told. */
@@ -45,7 +50,7 @@ const clean = (slot: Slot, value: Json, before: Record<string, string>): Json =>
 
 /** Joins as a new guest, or as the same one again when `game` is given. Only the start tool does either. */
 async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent; howTo: unknown }> {
-  const reply = await callTool(url, "shared_join", game ? { token: game.token } : {}, signal);
+  const reply = await callTool(url, "play_join", game ? { token: game.token } : {}, signal);
   const value = reply.value ?? {};
   // A guest the world let in and then refused keeps its token, so that the next try is the same guest.
   const token = typeof value.token === "string" ? value.token : game?.token;
@@ -62,12 +67,13 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
   if (failed(value) || !token || !isJson(value.look)) {
     return { refused: refuse("not-let-in", text(value.reason) || "The world did not let the player in just now. Tell them.") };
   }
-  return { recent: shorten(takeIn(slot, value.look, value)), howTo: value.howTo };
+  const { recent, problem } = takeIn(slot, value.look, value);
+  return problem ? { refused: { ...recent, ...problem } } : { recent, howTo: value.howTo };
 }
 
 /** Reads the place as it is now, and what went on since the last call. */
 async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent }> {
-  const reply = await callTool(url, "shared_look", { token: game.token }, signal);
+  const reply = await callTool(url, "play_look", { token: game.token }, signal);
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(reply.value)) {
     slot.update((thread) => ({ ...thread, over: true }));
@@ -78,7 +84,9 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal)
     return { refused: AWAY };
   }
   if (failed(reply.value)) return { refused: refuse("world-refused", text(reply.value.reason) || "The world would not answer just now. Tell the player.") };
-  return { recent: shorten(takeIn(slot, reply.value, reply.value)) };
+  if (!isJson(reply.value.look)) return { refused: UNREACHABLE };
+  const { recent, problem } = takeIn(slot, reply.value.look, reply.value);
+  return problem ? { refused: { ...recent, ...problem } } : { recent };
 }
 
 /**
@@ -160,12 +168,15 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
  * Sends one action. An answer that was lost is asked for once more under the same key, which the world
  * answers without acting twice. Null when it is still not known whether it happened.
  */
-async function send(url: string, tool: string, args: Json, signal?: AbortSignal): Promise<Json | null> {
-  const key = tool === "shared_talk" ? { talkId: randomUUID() } : tool === "shared_wait" ? {} : { key: randomUUID() };
+async function send(url: string, token: string, action: Json, signal?: AbortSignal): Promise<Json | null> {
+  const key = randomUUID();
+  let args: Json = { token, key, action };
   for (let tries = 0; tries < 2 && !signal?.aborted; tries++) {
-    const reply = await callTool(url, tool, { ...args, ...key }, signal);
-    const pending = isJson(reply.value?.outcome) && reply.value.outcome.status === "pending";
-    if (reply.reached && !pending) return reply.value;
+    const reply = await callTool(url, "play_act", args, signal);
+    const outcome = reply.value?.outcome;
+    if (isJson(outcome) && outcome.status === "pending") {
+      if (typeof outcome.retry === "string") args = { token, retry: outcome.retry };
+    } else if (reply.reached) return reply.value;
   }
   return null;
 }
@@ -181,7 +192,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     return { told: { tried: wish.do, notInSight: call.notInSight, note: "They are not in sight here now, so this was not said to them." }, stop: true };
   }
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
-  const value = await send(url, call.tool, { ...call.args, token: game.token }, signal);
+  const value = await send(url, game.token, { kind: call.kind, ...call.args }, signal);
   if (!value) {
     slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
     return { told: refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
@@ -205,8 +216,9 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const { outcome } = value;
   let recent: Recent = { since: [] };
   let lost: Json | undefined;
-  if (isJson(value.look)) recent = shorten(readTold(takeIn(slot, value.look, value), outcome));
-  else {
+  if (isJson(value.look)) {
+    ({ recent, problem: lost } = takeIn(slot, value.look, value, outcome));
+  } else {
     // It was answered, but not with the place. Read that on its own.
     slot.update((thread) => ({ ...thread, scene: null }));
     const after = await arrive(url, slot, game, signal);
@@ -214,7 +226,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     else lost = after.refused;
   }
   const refused = outcome.status === "refused";
-  const went = call.tool === "shared_go" && !refused && slot.get().scene;
+  const went = call.kind === "go" && !refused && slot.get().scene;
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;
   const speaker = reply && isJson(reply.speaker) ? reply.speaker : {};
@@ -223,7 +235,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     ...(refused ? refusal(outcome) : {}),
     ...(isJson(outcome.ruling) ? { told: text(outcome.text) } : {}),
     ...(reply ? { said: [{ who: names[text(speaker.id)] ?? text(speaker.name), words: text(reply.text) }] } : {}),
-    ...(call.tool === "shared_talk" && !refused && !reply ? { noAnswer: text(outcome.reason) || "They did not answer." } : {}),
+    ...(call.kind === "talk" && !refused && !reply ? { noAnswer: text(outcome.reason) || "They did not answer." } : {}),
     // What became of what the player asked a resident to do.
     ...(isJson(outcome.act) ? { askedOfThem: { status: outcome.act.status, reason: outcome.act.reason } } : {}),
     ...meanwhile(recent),
