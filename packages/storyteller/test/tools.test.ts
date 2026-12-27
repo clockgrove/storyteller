@@ -11,7 +11,7 @@ test("the extension calls only Clockgrove guest play tools", () => {
     "play_look", "play_recap", "play_start", "play_undo", "play_why",
   ]);
   const root = new URL("../extension/", import.meta.url);
-  for (const path of readdirSync(root, { recursive: true })) {
+  for (const path of readdirSync(root, { recursive: true, encoding: "utf8" })) {
     if (!path.endsWith(".ts") || path === "lib/world.ts") continue;
     const source = readFileSync(new URL(path, root), "utf8");
     assert.doesNotMatch(source, /\bcallTool\b|tools\/call|\bshared_\w+/, path);

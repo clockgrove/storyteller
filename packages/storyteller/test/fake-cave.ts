@@ -147,7 +147,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     const latest = visitor.journal.flatMap((entry): Json[] => {
       if (entry.kind === "action") {
         const action = entry.action as Json;
-        return [{ text: action.kind === "move" ? "go " + action.exit : "light lantern" }];
+        return [{ text: action.kind === "move" ? "go " + action.exit : action.kind === "pickup" ? "take stone" : "light lantern" }];
       }
       if (entry.text) return [{ text: entry.text }];
       if (!entry.perception) return [];
