@@ -182,10 +182,27 @@ test("without a store, the message carries the world's own invitation, and two t
   await ada.says("play", (players, ctx) => players.start(ctx, "Ada"));
   await ada.says("bring bo", (players, ctx) => players.invite(ctx));
   assert.match(ada.posted[0]!, /send this whole message to the storyteller I play with/);
+  assert.match(ada.posted[0]!, /Anyone with a copy can join, even after you do\. Please keep it private\./);
   const joined = await bo.says(ada.posted[0]!, (players, ctx) => players.join(ctx, codeIn(ada.posted[0]!)));
   assert.deepEqual([joined.error, joined.people], [undefined, ["Ada"]]);
   assert.match(String((joined.tellThemFirst as Json).othersSee), /^A guest name chosen by the world/);
   assert.equal(cave.games.length, 1);
+});
+
+test("an invitation and a replacement question include the newly observed scene", async () => {
+  const ada = thread(ADA);
+  await ada.says("play", (players, ctx) => players.start(ctx));
+  const visitor = cave.games[0]!.visitors[0]!;
+  visitor.place = "mouth";
+  const invitation = await ada.says("bring bo", (players, ctx) => players.invite(ctx));
+  assert.equal((invitation.now as Json).description, "Wind at the cave mouth.");
+  visitor.place = "stairs";
+  const question = await ada.says("start over", (players, ctx) => players.start(ctx));
+  assert.equal(question.error, "confirm-first");
+  assert.equal((question.now as Json).description, "Wet steps going down.");
+  const fresh = await ada.says("yes", (players, ctx) => players.start(ctx));
+  assert.equal(fresh.place, "hut");
+  assert.equal(fresh.now, undefined);
 });
 
 test("news waits while the world can't be reached, and an action whose answer was lost is told from the feed", async () => {

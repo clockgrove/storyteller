@@ -22,6 +22,7 @@ test("two private threads race to the gallery, undo together and return", { skip
       join: (code: string) => players.join(ctx(), code),
       call: (name: string, args: Json = {}) => players.call(name, args, ctx()),
       act: (...steps: string[]) => players.act(steps.map(doIt => ({ do: doIt })), ctx()),
+      news: () => players.news(ctx()),
       guest: () => players.game(ctx()),
     };
   }
@@ -84,7 +85,14 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.equal(ended.length, 1);
   assert.match(JSON.stringify(ended), /win|won/i);
   assert.equal(((await b.call("leave")).outcome as Json).status, "committed");
-  assert.equal((await thread("bo").call("return")).place, "Lighthouse hall");
+  const away = thread("bo");
+  for (const reply of [await away.act("wait"), await away.call("look"), await away.news()]) {
+    assert.equal(reply.error, "left-world");
+    assert.match(String(reply.reason), /player left.*return tool/);
+    assert.doesNotMatch(String(reply.reason), /start/);
+  }
+  assert.equal((await away.call("return")).place, "Lighthouse hall");
+  assert.equal((await away.guest())?.gameId, owner.gameId);
   assert.equal((await a.start()).error, "confirm-first");
   assert.equal((await a.start()).place, "Lighthouse hall");
   assert.ok((await a.guest())?.gameId !== owner.gameId);

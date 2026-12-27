@@ -78,6 +78,9 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
 
 /** Reads the place as it is now, and what went on since the last call. */
 async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent }> {
+  if (slot.get().left) {
+    return { refused: refuse("left-world", "The player left this world. Ask if they want to come back. If they do, use the return tool to bring them back as the same guest.") };
+  }
   const reply = await callGuest(url, "play_look", { token: game.token }, signal);
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(reply.value)) {

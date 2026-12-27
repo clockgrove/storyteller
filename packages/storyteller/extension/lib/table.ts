@@ -453,11 +453,14 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
   async function withNews(slot: Slot, ctx: TurnContext, run: () => Promise<Json>): Promise<Json> {
     const { game, over, left } = slot.get();
     if (mediaGame || !game || over || left) return run();
-    const { now, ...recent } = await newsLive(config().url, slot, ctx.abortSignal);
+    const recent = await newsLive(config().url, slot, ctx.abortSignal);
     if (recent.error && !slot.get().over && recent.error !== "sent-away") return recent;
     const result = await run();
     if (recent.error) return result;
-    if (slot.get().game !== game) delete recent.undo;
+    if (slot.get().game !== game) {
+      delete recent.now;
+      delete recent.undo;
+    }
     return { ...recent, ...result, since: [...(recent.since as unknown[]), ...((result.since ?? []) as unknown[])] };
   }
 

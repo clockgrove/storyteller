@@ -43,13 +43,13 @@ Ask in your own words, such as "can my friend Bo play too?". The storyteller ans
 >
 > It lets one person in.
 
-A new invitation replaces the previous one. Forward it to one friend. They send it to the same number, or paste it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
+Forward it only to someone you trust. Without a store, anyone who gets a copy can join, even after your friend joins. Ask for a new invitation to replace the old one. With a store, the storyteller rejects a short code once someone has used it. They send it to the same number, or paste it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
 
 You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
 
 Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
 
-A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the code is a long one from the world, and the names you know follow it:
+A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the message warns that anyone with a copy can join, even after your friend does. The world gives you a long code followed by the names you know.
 
 > Invitation: q3Zk…9Tw (in the game: Ada, Bo; also invited: Dee)
 
