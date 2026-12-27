@@ -457,6 +457,7 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
     if (recent.error && !slot.get().over && recent.error !== "sent-away") return recent;
     const result = await run();
     if (recent.error) return result;
+    if (slot.get().game !== game) delete recent.undo;
     return { ...recent, ...result, since: [...(recent.since as unknown[]), ...((result.since ?? []) as unknown[])] };
   }
 

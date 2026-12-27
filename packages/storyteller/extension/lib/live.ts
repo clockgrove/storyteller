@@ -30,6 +30,7 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json): { recent:
   const visitors = list(look.people).filter(({ id }) => id !== game?.guestId).map(({ name }) => text(name));
   const items = readNews(answer, scene, before.names);
   const recent = shorten(outcome ? readTold(items, outcome) : items);
+  if (list(look.acts).length) Object.assign(recent, { acts: look.acts });
   if (undo) Object.assign(recent, { undo: { needsYou: Boolean(undoId), askedBy: undo.askedBy } });
   const problem = isJson(answer.unobserved) && !isJson(answer.may)
     ? refuse("unobserved", text(answer.unobserved.reason) || "The world could not say what the player can do here just now.")
@@ -52,7 +53,7 @@ const clean = (slot: Slot, value: Json, before: Record<string, string>): Json =>
   return game ? hide(value, game, { ...known, names: { ...before, ...known.names } }) : value;
 };
 
-/** Joins as a new guest, or as the same one again when `game` is given. Only the start tool does either. */
+/** Joins as a new guest, or as the same one again when `game` is given. A return keeps the private world id. */
 async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent; howTo: unknown }> {
   const reply = await callGuest(url, "play_join", game ? { token: game.token } : {}, signal);
   const value = reply.value ?? {};
@@ -129,8 +130,7 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
 
 /**
  * Tells what went on since the last call, then does the wishes in order in the place as it is now. It
- * stops where the player would want to think again: at a refusal, when someone speaks, or when the one
- * they meant is no longer there. Then it says what was left undone.
+ * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
 export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal): Promise<Json> {
   const { game, resultLost, known: { names } } = slot.get();
@@ -179,7 +179,7 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
     const reply = await callGuest(url, tool, args, signal);
     const outcome = reply.value?.outcome;
     if (isJson(outcome) && outcome.status === "pending") {
-      if (typeof outcome.retry === "string") args = { token, retry: outcome.retry };
+      if (tool === "play_act" && typeof outcome.retry === "string") args = { token, retry: outcome.retry };
     } else if (reply.reached) return reply.value;
   }
   return null;
@@ -230,7 +230,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     else lost = after.refused;
   }
   const refused = !["committed", "waiting", "waited"].includes(text(outcome.status));
-  const went = call.kind === "go" && !refused && slot.get().scene;
+  const went = call.kind === "go" && outcome.status === "committed" && slot.get().scene;
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;
   const speaker = reply && isJson(reply.speaker) ? reply.speaker : {};
@@ -238,8 +238,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     [refused ? "tried" : "did"]: wish.do,
     ...(refused ? refusal(outcome) : {}),
     ...(outcome.status === "waiting" ? { waiting: true } : {}),
-    ...(game.gameId && typeof outcome.text === "string" ? { told: outcome.text } : {}),
-    ...(isJson(outcome.ruling) ? { told: text(outcome.text) } : {}),
+    ...((game.gameId || isJson(outcome.ruling)) && typeof outcome.text === "string" ? { told: outcome.text } : {}),
     ...(reply ? { said: [{ who: names[text(speaker.id)] ?? text(speaker.name), words: text(reply.text) }] } : {}),
     ...(call.kind === "talk" && !refused && !reply ? { noAnswer: text(outcome.reason) || "They did not answer." } : {}),
     // What became of what the player asked a resident to do.
@@ -315,7 +314,8 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
     }
     if (failed(value)) return { ...before, ...refuse("undo-refused", text(value.reason)) };
     const after = isJson(value.look) ? takeIn(slot, value.look, value) : null;
-    return clean(slot, { ...before, outcome: value.outcome, ...(after ? { ...meanwhile(after.recent), now: after.problem ?? show(slot, true) } : {}) }, names);
+    const { undo, ...observed } = before;
+    return clean(slot, { ...observed, outcome: value.outcome, ...(after ? { ...meanwhile(after.recent), now: after.problem ?? show(slot, true) } : {}) }, names);
   }
   const reply = tool === "leave" ? await callGuest(url, "play_leave", { token }, signal)
     : Object.hasOwn(questions, tool) ? await callGuest(url, questions[tool as keyof typeof questions], {

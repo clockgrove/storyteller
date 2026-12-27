@@ -281,3 +281,40 @@ test("hide takes out phone numbers but leaves the world's other numbers", () => 
     "Call [hidden], [hidden], [hidden] or [hidden]. The plaque reads 1066-1087; the dial shows 4 8 15 16 23 42.",
   );
 });
+
+test("waiting is accepted once, speech does not interrupt a private message and an unknown status stops it", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const statuses = ["waiting", "committed", "interrupted"];
+  respond = name => name === "play_act"
+    ? envelope(place, {
+        outcome: { status: statuses.shift() },
+        items: [{ speech: { speaker: { name: "Ann" }, text: "Hello!" } }],
+      })
+    : world(name);
+  const result = await act(url, thread, ["wait", "say: hello", "wait", "go north"].map(doIt => ({ do: doIt })));
+  const steps = result.steps as Json[];
+  assert.equal(steps[0]!.waiting, true);
+  assert.equal(steps[1]!.did, "say: hello");
+  assert.equal(steps[2]!.tried, "wait");
+  assert.deepEqual(result.notDone, ["go north"]);
+  assert.equal(calls.filter(c => c.name === "play_act").length, 3);
+});
+
+test("an undo answer applies only to the question this guest saw", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  let undoId = "first";
+  respond = name => name === "play_undo"
+    ? envelope(place, { outcome: { status: "committed" } })
+    : envelope({ ...place, undo: { undoId, needsYou: true } });
+  assert.deepEqual((await ask(url, thread, "look", {})).undo, { needsYou: true, askedBy: undefined });
+  undoId = "another";
+  assert.equal((await ask(url, thread, "undo", { answer: "agree" })).error, "question-changed");
+  assert.ok(!calls.some(c => c.name === "play_undo"));
+  const result = await ask(url, thread, "undo", { answer: "decline" });
+  assert.equal((result.outcome as Json).status, "committed");
+  assert.equal(result.undo, undefined);
+  assert.equal(calls.at(-1)?.arguments.undoId, "another");
+  assert.equal(calls.at(-1)?.arguments.answer, "decline");
+});

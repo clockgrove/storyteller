@@ -82,7 +82,7 @@ export function mediaFixture(run: (operation: string, args: Json) => Json): Medi
         now = look(slot);
         steps.push({ did: wish.do, ...showAnswer(answer, action) });
         if (media || answer.refusal) break;
-        const mine = leave && slot.get().scene!.things.find(thing => thing.carried && !before.things.some(t => t.id === thing.id));
+        const mine = Boolean(leave) && slot.get().scene!.things.find(thing => thing.carried && !before.things.some(t => t.id === thing.id));
         if (mine) left.unshift({ do: "drop " + mine.name });
       }
       return hide({ steps, now }, game, slot.get().known);
