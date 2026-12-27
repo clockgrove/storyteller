@@ -201,7 +201,7 @@ const credentials = connectLinqCredentials("linq/my-world");
 export default linqChannel({
   credentials,
   turnPolicy: "queue",
-  // Sends replies with their pictures and sound, and an invitation on its own. When the model can't be reached,
+  // Sends replies in words and posts each invitation separately. When the model can't be reached,
   // players get one plain text and never the cause.
   events: linqEvents(credentials),
   // Linq's adapter drops blank lines when it converts markdown. Replies are plain text, so send them as they are.
