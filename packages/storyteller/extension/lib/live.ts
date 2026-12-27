@@ -229,7 +229,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     if ("recent" in after) recent = after.recent;
     else lost = after.refused;
   }
-  const refused = outcome.status !== "committed" && outcome.status !== "waiting";
+  const refused = !["committed", "waiting", "waited"].includes(text(outcome.status));
   const went = call.kind === "go" && !refused && slot.get().scene;
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;
@@ -238,7 +238,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     [refused ? "tried" : "did"]: wish.do,
     ...(refused ? refusal(outcome) : {}),
     ...(outcome.status === "waiting" ? { waiting: true } : {}),
-    ...(typeof outcome.text === "string" ? { told: outcome.text } : {}),
+    ...(game.gameId && typeof outcome.text === "string" ? { told: outcome.text } : {}),
     ...(isJson(outcome.ruling) ? { told: text(outcome.text) } : {}),
     ...(reply ? { said: [{ who: names[text(speaker.id)] ?? text(speaker.name), words: text(reply.text) }] } : {}),
     ...(call.kind === "talk" && !refused && !reply ? { noAnswer: text(outcome.reason) || "They did not answer." } : {}),

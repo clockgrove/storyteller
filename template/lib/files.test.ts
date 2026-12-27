@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 
-import { FILES_ATTRIBUTE } from "@clockgrove/storyteller/media";
+
 
 import { linqHands, takeFiles, type LinqPlace } from "./linq.ts";
 import { screen } from "./screen.ts";
@@ -43,19 +43,11 @@ after(() => (server.closeAllConnections(), server.close()));
 const auth = { principalId: "linq:+15551234567", attributes: { service: "iMessage" } };
 const file = (type: string, name = "a.jpg", ref = "att-1") => ({ ref, type, name, size: 4 });
 
-test("a message's words go on with a note of its photo, and the file goes along sealed", async () => {
-  const screened = await files.screenWithFiles(auth, "leave this by the door", [file("image/jpeg")]);
-  assert.ok(screened.stopped === null);
-  assert.equal(screened.text, "leave this by the door\n\n[They sent a photo with this message.]");
-  const { [FILES_ATTRIBUTE as "service"]: sealed, ...others } = screened.auth.attributes;
-  assert.deepEqual(others, auth.attributes);
-  assert.ok(sealed && !sealed.includes("att-1"));
-
-  const alone = await files.screenWithFiles(auth, "", [file("image/heic", "IMG_1.HEIC"), file("video/quicktime", "IMG_1.MOV"), file("audio/x-m4a", "memo.m4a")]);
-  assert.equal(alone.stopped === null && alone.text, "[They sent a photo and a voice memo with this message.]", "a Live Photo is one photo");
+test("private play screens every attachment before it reaches the model", async () => {
+  for (const type of ["image/jpeg", "audio/x-m4a", "video/quicktime", "application/pdf"]) {
+    assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file(type)]), { stopped: screen("", 1) });
+  }
   assert.deepEqual(await files.screenWithFiles(auth, "go north", []), { stopped: null, text: "go north", auth });
-  assert.match((await files.screenWithFiles(auth, "4242424242424242", [file("image/jpeg")])).stopped ?? "", /card number/);
-  assert.equal((await files.screenWithFiles(auth, "", [file("application/pdf", "a.pdf")])).stopped, files.OTHER_FILES);
 });
 
 test("a world that takes no files still turns them away as before, words and all", async (t) => {
@@ -72,13 +64,11 @@ test("a world that takes no files still turns them away as before, words and all
   assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, "nor without a secret to seal them with");
 });
 
-test("while the world can't be asked, the words and the photo go on to the turn", async (t) => {
+test("while the world can't be asked, the photo stays out of the turn", async (t) => {
   t.after(() => void (down = false));
   down = true;
   const screened = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]);
-  assert.ok(screened.stopped === null);
-  assert.equal(screened.text, "leave this here\n\n[They sent a photo with this message.]");
-  assert.ok(FILES_ATTRIBUTE in screened.auth.attributes);
+  assert.deepEqual(screened, { stopped: screen("", 1) });
 });
 
 test("Linq's files come off the message, and are fetched and deleted at Linq by their ids", async () => {

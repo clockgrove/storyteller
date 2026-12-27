@@ -53,7 +53,7 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.ok(hint.hint || (hint.outcome as Json)?.status === "refused");
   const moved = await a.act("say: onward", "go north", "say: gallery only");
   assert.deepEqual(steps(moved), ["say: onward", "go north", "say: gallery only"]);
-  assert.equal((moved.now as Json).place, "Gallery");
+  assert.equal((moved.now as Json).place, "Chart gallery");
   const other = await b.call("recap");
   assert.match(JSON.stringify(other.since), /onward/);
   assert.doesNotMatch(JSON.stringify(other), /gallery only/);
