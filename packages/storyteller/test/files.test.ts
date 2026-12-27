@@ -1,4 +1,3 @@
-import * as mediaGame from "./media-game.ts";
 /** Players' photos and voice memos in a texting thread: the tools' answers, what the phone shows, and what the world gets. */
 
 import assert from "node:assert/strict";
@@ -58,7 +57,7 @@ function service() {
 function phone({ number = "+15551234567", config = {} as Partial<TableConfig>, voice = true } = {}) {
   const linq = service();
   const saved = savedState();
-  const players = table(() => ({ url: cave.url, secret: SECRET, cards: { phone: card }, ...config }), saved, mediaGame);
+  const players = table(() => ({ url: cave.url, secret: SECRET, cards: { phone: card }, ...config }), saved, cave.fixture);
   const chat = `chat-${Math.random()}`;
   const sent: Sent[] = [];
   /** All that a model was given. */

@@ -14,12 +14,14 @@ import type { AddressInfo } from "node:net";
 import { MEDIA_KINDS } from "@clockgrove/client";
 
 import type { Json } from "../extension/lib/world.ts";
+import { mediaFixture } from "./media-game.ts";
 import type { FakeFiles } from "./fake-files.ts";
 
 export interface Visitor { token: string; guestId: string; ordinal: number; name: string; place: string; journal: Json[]; turn: number }
 interface Game { gameId: string; visitors: Visitor[]; invitations: Set<string>; lit: boolean; stone: Visitor | null; outcome: "playing" | "won" }
 
 export interface FakeCave {
+  fixture: ReturnType<typeof mediaFixture>;
   url: string;
   calls: { name: string; arguments: Json }[];
   games: Game[];
@@ -40,7 +42,7 @@ const WAYS: Record<string, Record<string, string>> = {
 const LOOKS: Record<string, string> = { hut: "A hut with a cold hearth.", mouth: "Wind at the cave mouth.", stairs: "Wet steps going down." };
 
 export async function fakeCave(maximum = 2): Promise<FakeCave> {
-  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, mediaRequests: [], files: null };
+  const cave: Omit<FakeCave, "url" | "close" | "fixture"> = { calls: [], games: [], lose: null, media: null, mediaRequests: [], files: null };
   const person = ({ ordinal, name }: Visitor) => ({ id: `visitor-person-${ordinal}`, name, kind: "visitor" });
   const write = (visitor: Visitor, entry: Json, cause?: number) => {
     const position = visitor.journal.length + 1;
@@ -246,7 +248,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     if (method === "tools/list") return send({ result: { tools: ["play_look", "play_act", "play_recap", ...(cave.files ? ["game_media"] : [])].map((name) => ({ name, inputSchema: { type: "object" } })) } });
     if (method !== "tools/call") return send({ error: { code: -32601, message: "Method not found" } });
     cave.calls.push(params);
-    const value = params.name.startsWith("play_") ? play(params.name, params.arguments) : run(params.name, params.arguments);
+    const value = params.name.startsWith("play_") ? play(params.name, params.arguments) : no(404, "unknown-tool", "Guest play only.");
     if (cave.lose === params.name) {
       cave.lose = null;
       return void request.socket.destroy();
@@ -255,6 +257,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return Object.assign(cave, {
+    fixture: mediaFixture(run),
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`,
     close: () => {
       server.closeAllConnections();

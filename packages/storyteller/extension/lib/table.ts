@@ -126,11 +126,10 @@ const NONE_TO_JOIN = refuse(
 class StoreError extends Error {}
 
 /** The dormant media pipeline needs a game that can issue passes and receive uploads. */
-interface MediaGame {
+export interface MediaGame {
   startGame(url: string, slot: Slot, turn: number, steered: boolean, called?: string): Promise<Json>;
   joinGame(url: string, slot: Slot, turn: number, steered: boolean, invitation: string, called?: string): Promise<Json>;
   invitation: typeof invitation;
-  news: typeof newsLive;
   act(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void): Promise<Json>;
   check(url: string, slot: Slot, signal?: AbortSignal): Promise<void>;
   ask: typeof ask;
@@ -209,15 +208,13 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
         const slot: Slot = { get: () => now, update: (change) => void (now = change(now)) };
         try {
           ran = true;
-          // A live world's own answers hold what went on.
-          const since = mediaGame && !config().live ? await mediaGame.news(config().url, slot, ctx.abortSignal) : {};
           const at = gameAt(slot);
           const theirs = takes && at ? await refresh(at, slot, turn, ctx.abortSignal) : {};
           const played = await run(slot, seat);
           // After the call, which may have begun the game that the file is for.
           const taken = takes ? await takeIn(gameAt(slot), slot, turn, filesOf(ctx.session.auth.current, secret()), ctx.abortSignal) : {};
           const ofFiles = [played.files, taken.files].filter((said) => typeof said === "string").join(" ");
-          const told = { ...since, ...theirs, ...played, ...taken, ...(ofFiles ? { files: ofFiles } : {}) };
+          const told = { ...theirs, ...played, ...taken, ...(ofFiles ? { files: ofFiles } : {}) };
           return shows || files ? withTicket(told, await ticketFor(slot, ctx, seat, shows).catch(noTicket)) : told;
         } finally {
           // A call that changed nothing leaves the record alone, even one that won't open.
