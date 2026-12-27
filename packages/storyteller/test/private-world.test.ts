@@ -13,8 +13,8 @@ test("two private threads race to the gallery, undo together and return", { skip
     get: async (key: string) => entries.get(key),
     set: async (key: string, value: string) => entries.set(key, value),
   } };
-  function thread(id: string) {
-    const players = table(() => config, savedState());
+  function thread(id: string, withStore = true) {
+    const players = table(() => withStore ? config : { url }, savedState());
     let n = 0;
     const ctx = () => from(slack(id), n++, id);
     return {
@@ -96,4 +96,16 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.equal((await a.start()).error, "confirm-first");
   assert.equal((await a.start()).place, "Lighthouse hall");
   assert.ok((await a.guest())?.gameId !== owner.gameId);
+
+  const host = thread("host", false);
+  await host.start();
+  const message = String((await host.invite()).forward);
+  assert.match(message, /Anyone with a copy can join, even after you do/);
+  const reusable = message.match(/Invitation: (\S+)/)![1]!;
+  const shared = (await host.guest())!.gameId;
+  for (const name of ["cy", "dee"]) {
+    const friend = thread(name, false);
+    assert.equal((await friend.join(reusable)).place, "Lighthouse hall");
+    assert.equal((await friend.guest())?.gameId, shared);
+  }
 });

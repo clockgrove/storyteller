@@ -33,7 +33,7 @@ By text there is no code. You choose who gets in with `WHO_CAN_PLAY`: see [Who g
 
 ### Play with friends
 
-Ask in your own words, such as "can my friend Bo play too?". The storyteller answers with an invitation as a message of its own:
+Ask in your own words, such as "can my friend Bo play too?". The storyteller answers with an invitation as a message of its own. With a [store of your own](#keep-games-in-your-own-store), it looks like this:
 
 > Come and play a small world with me. You explore it by writing, and an AI tells the story.
 >
@@ -43,15 +43,17 @@ Ask in your own words, such as "can my friend Bo play too?". The storyteller ans
 >
 > It lets one person in.
 
-Forward it only to someone you trust. Without a store, anyone who gets a copy can join, even after your friend joins. Ask for a new invitation to replace the old one. With a store, the storyteller rejects a short code once someone has used it. They send it to the same number, or paste it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
+Forward it only to someone you trust. Your friend sends it to the same number, or pastes it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
 
 You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
 
 Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
 
-A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the message warns that anyone with a copy can join, even after your friend does. The world gives you a long code followed by the names you know.
+With a store, the storyteller rejects a short code once someone has used it and can tell your friend everyone's name. Without a store, the world gives you a long code that stays valid until a new invitation replaces it. The message includes the names you know and a warning.
 
 > Invitation: q3Zk…9Tw (in the game: Ada, Bo; also invited: Dee)
+>
+> Anyone with a copy can join, even after you do. Please keep it private.
 
 Those are you, the friends you have met in the game, and friends you invited before who may have joined since. Your friend is told all of them, and that someone invited later may be there too. Say who each invitation is for, so that the next friend can be told.
 
