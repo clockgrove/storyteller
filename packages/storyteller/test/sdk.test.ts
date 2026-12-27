@@ -18,7 +18,7 @@ test("the storyteller calls the world through the official MCP SDK and nothing h
   assert.doesNotMatch(source, /\bfetch\(|jsonrpc/, "no request of its own");
 
   assert.deepEqual(await listTools(world.url), ["look", "act", "recap"]);
-  const reply = await callTool(world.url, "start_game", {});
-  assert.ok(reply.reached && typeof reply.value.gameId === "string");
+  const reply = await callTool(world.url, "play_start", {});
+  assert.ok(reply.reached && typeof reply.value.token === "string");
   assert.ok(world.methods.indexOf("initialize") < world.methods.indexOf("tools/call"), "the SDK's own handshake came first");
 });

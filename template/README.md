@@ -2,7 +2,11 @@
 
 This app lets people play a [Clockgrove](https://github.com/clockgrove/clockgrove) world by chatting with it. Clockgrove runs worlds: places with people, things and rules that remember what happened.
 
-It starts with a small cave. You write "grab the lantern and go outside", and the world tells you what happens.
+Use a world running **Clockgrove 0.325.0 or later** with guest play enabled. The first message starts a private living world. Ask to bring a friend and forward the invitation yourself. Your friend sends it to the same storyteller in their own chat. Each reply begins with what you personally saw and heard since your last message.
+
+Try “go north and wait”, “take that back”, “what did I miss?”, “why did that happen?”, “give me a hint” or “how does the game stand?”. If someone asks to undo something that affects you, answer yes or no. Say “leave” and later “come back” to return as yourself. To start over, ask and then confirm in your next message.
+
+Towns use the same guest play tools. Everyone joins the town directly. Pictures and sounds are described in words, and players cannot send files. Worlds offering only the older tools are unsupported. Set `WORLD_URL` to a compatible world if the default cave has not yet upgraded.
 
 ## Deploy it
 
@@ -29,7 +33,7 @@ By text there is no code. You choose who gets in with `WHO_CAN_PLAY`: see [Who g
 
 ### Play with friends
 
-Ask in your own words, such as "can my friend Bo play too?". The storyteller answers with an invitation as a message of its own:
+Ask in your own words, such as "can my friend Bo play too?". The storyteller answers with an invitation as a message of its own. With a [store of your own](#keep-games-in-your-own-store), it looks like this:
 
 > Come and play a small world with me. You explore it by writing, and an AI tells the story.
 >
@@ -37,17 +41,19 @@ Ask in your own words, such as "can my friend Bo play too?". The storyteller ans
 >
 > Invitation: KTRW-7MQX
 >
-> It lets one person in, within 24 hours.
+> It lets one person in.
 
-Forward it to one friend. They send it to the same number, or paste it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
+Forward it only to someone you trust. Your friend sends it to the same number, or pastes it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
 
 You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
 
 Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
 
-A [store of your own](#keep-games-in-your-own-store) makes the invitation a short code, as above, and lets the storyteller tell your friend everyone's name. Without one, the code is a long one from the world, and the names you know follow it:
+With a store, the storyteller rejects a short code once someone has used it and can tell your friend everyone's name. Without a store, the world gives you a long code that stays valid until a new invitation replaces it. The message includes the names you know and a warning.
 
 > Invitation: q3Zk…9Tw (in the game: Ada, Bo; also invited: Dee)
+>
+> Anyone with a copy can join, even after you do. Please keep it private.
 
 Those are you, the friends you have met in the game, and friends you invited before who may have joined since. Your friend is told all of them, and that someone invited later may be there too. Say who each invitation is for, so that the next friend can be told.
 
@@ -61,11 +67,11 @@ At first each game is kept with its chat, which needs nothing from you. To keep 
 2. Add `WORLD_URL` with your world's address. It ends in `/mcp`.
 3. Redeploy.
 
-Your world must be on the public internet, run Clockgrove 0.111 or later, and let guests start a private game.
+Your world must be on the public internet, run Clockgrove 0.325.0 or later, and let guests start a private game.
 
 ### Enter a live world
 
-A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.210 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
+A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.325.0 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
 
 Each player comes in as a guest. The world keeps going between their messages, and each reply begins with what they missed. The storyteller doesn't message them on its own. What happens to a player who goes quiet is up to the world.
 
@@ -184,16 +190,12 @@ export const card = {
   },
   pace: "Quick and casual, like texting. Each message wants a reply soon.",
   turn: "One message is one turn. Messages sent together are one turn, and get one reply.",
-  shows: "Your text. The world's own pictures and sound may go out beside it.",
+  shows: "Words only.",
   group: false,
   who: "sure" as const,
   // This channel posts invitations as messages of their own, and a friend writes to this number.
   // `door` says WHO_CAN_PLAY applies here, so a player hears when you must add their friend to PLAYERS first.
   invites: { to: process.env.STORYTELLER_NUMBER || undefined, door: true },
-  // Pictures and voice memos come once MEDIA_DESK_URL is set.
-  media: { pictures: true, sound: true },
-  // Players can send photos and voice memos, where the world takes them.
-  files: true,
 };
 
 const credentials = connectLinqCredentials("linq/my-world");
@@ -201,7 +203,7 @@ const credentials = connectLinqCredentials("linq/my-world");
 export default linqChannel({
   credentials,
   turnPolicy: "queue",
-  // Sends replies with their pictures and sound, and an invitation on its own. When the model can't be reached,
+  // Sends replies in words and posts each invitation separately. When the model can't be reached,
   // players get one plain text and never the cause.
   events: linqEvents(credentials),
   // Linq's adapter drops blank lines when it converts markdown. Replies are plain text, so send them as they are.
@@ -249,7 +251,6 @@ export default world({
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,
   door: WHO,
-  desk: process.env.MEDIA_DESK_URL || undefined,
 });
 ```
 
@@ -268,36 +269,6 @@ const credentials = { apiKey: process.env.LINQ_API_KEY!, signingSecret: process.
 ```
 
 Deploy. In Linq, create a webhook for `https://<your site>/eve/v1/linq` with the events `message.received`, `reaction.added` and `reaction.removed`. Set `LINQ_API_KEY` and `LINQ_WEBHOOK_SECRET` in your Vercel project, and deploy again.
-
-### Pictures and sound by text
-
-Players can get the world's pictures and sound in the thread. Your world needs a Clockgrove media desk, which is a service of its own next to the world. In your Vercel project, add:
-
-- `MEDIA_DESK_URL`: the desk's address.
-- `STORYTELLER_SECRET`: 16 characters or more, if you haven't set it yet. The storyteller won't start with a desk and no secret.
-
-For private games, run Clockgrove 0.276.0 or later and allow the kinds of media you want in both `allowedMedia` and `guestMedia` in the world's visitor policy. The storyteller uses the player's game token to ask for a media pass and keeps it sealed. You can leave `sharedGuests` unset. If the world gives no pass, the words still come.
-
-- A move brings the words and a picture of the place in one message.
-- A look, the start of a game or a return after 30 minutes brings the words first. A painting follows as its own message, in up to a minute and a half. It is marked as made by AI.
-- A move that changes nothing to see gets a thumbs-up on the player's message and no picture.
-- A ten-second clip of the place comes as a voice memo on a return, or when a player asks how it sounds.
-
-A player says "no more pictures" or "turn the sound on" in their own words. With sound on, each message brings a clip too, with voices made by AI. The words always tell everything. iMessage takes no alt text for pictures.
-
-The desk's owner pays for paintings and voices. When its budget is spent, the player is told and goes on in words. Live worlds, the browser page and Slack get words only.
-
-### Photos and voice memos from players
-
-Players can text a photo or a voice memo, and leave it in the world for others to find. The world must run Clockgrove 0.244 or later and take photos or recordings from its players. Set `STORYTELLER_SECRET`, 16 characters or more. You don't need `MEDIA_DESK_URL` for this. A world that takes no files turns them away politely.
-
-- Before the first one, the player reads who will see it and what checks it, in the world's own words. It goes nowhere until they say yes in their next message.
-- They hear that it is being checked, and then that it passed or why it didn't.
-- Once it has passed, they say where to leave it: "leave my photo here". They can ask to delete it later.
-- A photo that someone finds comes as a picture with its words, and a recording as a voice memo.
-- A message with words and a photo is one turn, and gets one reply.
-
-The storyteller's model never gets the file. It goes from Linq to the world's media desk, and the storyteller then deletes Linq's copy. A file that never reached the desk, because the player said no or the check couldn't be made, stays at Linq for as long as Linq keeps it. Videos and other files are turned away.
 
 ## Add Slack
 

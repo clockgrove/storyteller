@@ -40,6 +40,17 @@ export async function once<T>(url: string, ask: (client: Client, timeout: { time
   }
 }
 
+/** All MCP calls made during play, including subscriptions requested by town guests. */
+export const guestTools = [
+  "news", "play_act", "play_games", "play_hint", "play_invite", "play_join", "play_leave",
+  "play_look", "play_recap", "play_start", "play_undo", "play_why",
+] as const;
+
+export function callGuest(url: string, name: typeof guestTools[number], args: Json, signal?: AbortSignal): Promise<WorldReply> {
+  if (!guestTools.includes(name)) throw new Error("Unknown guest tool");
+  return callTool(url, name, args, signal);
+}
+
 export async function callTool(url: string, name: string, args: Json, signal?: AbortSignal): Promise<WorldReply> {
   const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, { ...timeout, ...(signal ? { signal } : {}) }));
   if (!reply) return { reached: false };

@@ -48,6 +48,15 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const offered = isJson(may) ? list(may.act) : [];
   const actions: Record<string, Json> = {};
   for (const { kind, exit } of offered) if (kind === "go") actions[`go ${text(exit)}`] = { kind: "go", args: { exit } };
+  for (const { kind, ...args } of offered) {
+    if (kind === "game-start") actions[`start ${text(args.game)}`] = { kind, args };
+    if (kind === "game-join") actions["join game"] = { kind, args };
+    if (kind === "game-agree") actions["agree to end game"] = { kind, args };
+    if (kind === "game-give-up") actions["give up game"] = { kind, args };
+    if (kind === "game-invite") {
+      for (const { id } of visitors) actions[`invite ${name(id)} to game`] = { kind, args: { ...args, personaId: id } };
+    }
+  }
   for (const { id } of visitors) {
     if (offered.some(({ kind }) => kind === "say")) actions[`say to ${name(id)}`] = { kind: "say", args: {} };
     if (offered.some(({ kind, personId }) => kind === "whisper" && personId === id)) {
@@ -158,12 +167,17 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     if (!action) return null;
     return said ? { kind: action.kind, args: { text: said } } : { wordless: true };
   }
-  return doing(scene, wanted);
+  const direct = doing(scene, wanted);
+  if (direct) return direct;
+  if (scene.actions.attempt && /^(take|light|drop|use) /i.test(wanted)) return { kind: "attempt", args: { text: wanted } };
+  return null;
 }
 
 /** Going and waiting. An exit that is shut can still be tried, since the world says why. */
 function doing(scene: Scene, wanted: string): { kind: string; args: Json } | null {
   if (same(wanted, "wait")) return (scene.actions.wait as { kind: string; args: Json } | undefined) ?? null;
+  const label = Object.keys(scene.actions).find(key => same(key, wanted) && text(scene.actions[key]?.kind).startsWith("game-"));
+  if (label) return scene.actions[label] as { kind: string; args: Json };
   const exit = scene.exits.find(({ name }) => same(`go ${name}`, wanted));
   return exit ? { kind: "go", args: { exit: exit.name } } : null;
 }

@@ -34,11 +34,14 @@ test("with the owner's store, each person's game lives there, its token sealed, 
   // A later process with nothing in memory plays on from the store.
   world.calls.length = 0;
   await table(() => ({ url: world.url, store, secret: SECRET }), savedState()).act([{ do: "take rock" }], from(ann, 2));
-  assert.deepEqual(world.calls[0]?.arguments, { action: { kind: "pickup", objectId: "yard.rock" }, gameId: annGame!.gameId, token: annGame!.token });
+  assert.deepEqual(world.calls.map(call => call.name), ["play_look", "play_act"]);
+  const { key, ...args } = world.calls[1]!.arguments;
+  assert.equal(typeof key, "string");
+  assert.deepEqual(args, { action: { kind: "attempt", text: "take rock" }, token: annGame!.token });
   // Under another secret the seat is another key, so there is no game to play, and the old record stays as it was.
   const before = new Map(entries);
   const rotated = table(() => ({ url: world.url, store, secret: "another secret entirely" }), savedState());
-  assert.equal((await rotated.act([{ do: "wait" }], from(ann, 3))).error, "no-game");
+  assert.equal((await rotated.act([{ do: "wait" }], from(ann, 3))).error, "not-in-yet");
   for (const [key, value] of before) assert.equal(entries.get(key), value);
   // A record whose token won't open is told as such, and kept until the player starts anew.
   const [annKey, annValue] = [...entries].find(([, value]) => value.includes(annGame!.gameId))!;

@@ -24,14 +24,14 @@ test("two people text one number and play one game, and each one's model reads o
   assert.match((await says(CY, `CYWORD ${invitation}`))[0]!, /already been used/);
 
   const told = async (phone: string, text: string) => JSON.parse((await says(phone, text))[0]!);
-  assert.deepEqual((await told(ADA, "do go mouth, go stairs")).since, ["Bo arrived."]);
-  assert.deepEqual((await told(BO, "do light lantern")).since, ["Ada left."]);
+  assert.deepEqual((await told(ADA, "do go mouth, go stairs")).since, [{ what: "Bo arrived." }]);
+  assert.deepEqual((await told(BO, "do light lantern")).since, [{ what: "Ada left." }]);
   const adasStory = await told(ADA, "what happened?");
-  assert.deepEqual([adasStory.since, adasStory.steps.at(-1)], [["The hum stops."], "The hum stops."]);
+  assert.deepEqual([adasStory.since, adasStory.latest.at(-1).text], [[{ what: "The hum stops." }], "The hum stops."]);
   const bosStory = await told(BO, "what happened?");
-  assert.deepEqual([bosStory.since, bosStory.steps], [undefined, ["Ada left.", "light lantern", "The hum stops."]]);
-  assert.equal((await told(ADA, "do take stone")).steps[0].gameOver, "won");
-  assert.deepEqual((await told(BO, "lol")).since, ["Ada won the game."]);
+  assert.deepEqual([bosStory.since, bosStory.latest], [[], ["Ada left.", "light lantern", "The hum stops."].map(text => ({ text }))]);
+  assert.match(JSON.stringify((await told(ADA, "do take stone")).steps), /You won the game/);
+  assert.deepEqual((await told(BO, "lol")).since, [{ what: "Ada won the game." }]);
   assert.deepEqual([cave.games.length, cave.games[0]!.visitors.length, cave.games[0]!.outcome], [1, 2, "won"]);
 
   // Every request to the model, by whose thread it was for.

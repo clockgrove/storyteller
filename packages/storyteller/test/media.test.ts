@@ -33,7 +33,7 @@ type Sent = { words?: string; picture?: Picture; voice?: Clip; reaction?: true }
 /** One player's phone, and the storyteller they text. Its replies are just "Words." */
 function phone(config: Partial<TableConfig> = {}, chat = `chat-${Math.random()}`) {
   const saved = savedState();
-  const players = table(() => ({ url: cave.url, desk: desk.url, secret: SECRET, cards, ...config }), saved);
+  const players = table(() => ({ url: cave.url, desk: desk.url, secret: SECRET, cards, ...config }), saved, cave.fixture);
   const sent: Sent[] = [];
   const hands = {
     post: async (words: string, picture?: Picture) => void sent.push({ words, ...(picture ? { picture } : {}) }),

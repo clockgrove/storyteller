@@ -33,13 +33,20 @@ function noteOf(files: readonly Upload[]): string {
 
 /**
  * Screens a message whose files were taken off it, before any model or saved chat sees it: why it goes no further
- * (`stopped`), or its words and `auth` to go on with. The files go along sealed, for the storyteller's tools alone.
+ * (`stopped`), or its words and `auth` to go on with.
  */
 export async function screenWithFiles<Auth extends { attributes: Readonly<Record<string, string | readonly string[]>> }>(
   auth: Auth, text: string, arrived: readonly Arrived[],
 ): Promise<{ stopped: string } | { stopped: null; text: string; auth: Auth }> {
+  const stopped = screen(text, arrived.length);
+  return stopped ? { stopped } : { stopped: null, text, auth };
+}
+
+/** Reserved for worlds that can take uploads. Living worlds currently use only screenWithFiles. */
+async function withUploads<Auth extends { attributes: Readonly<Record<string, string | readonly string[]>> }>(
+  auth: Auth, text: string, arrived: readonly Arrived[],
+) {
   const secret = process.env.STORYTELLER_SECRET || undefined;
-  // When the world can't be asked, the message goes on, and the turn says what became of its files.
   const taking = secret !== undefined && arrived.length > 0 && !LIVE && (await takesFiles(WORLD)) !== false;
   const stopped = screen(text, taking ? 0 : arrived.length);
   if (stopped) return { stopped };

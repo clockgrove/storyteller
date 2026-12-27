@@ -14,12 +14,14 @@ import type { AddressInfo } from "node:net";
 import { MEDIA_KINDS } from "@clockgrove/client";
 
 import type { Json } from "../extension/lib/world.ts";
+import { mediaFixture } from "./media-game.ts";
 import type { FakeFiles } from "./fake-files.ts";
 
 export interface Visitor { token: string; guestId: string; ordinal: number; name: string; place: string; journal: Json[]; turn: number }
 interface Game { gameId: string; visitors: Visitor[]; invitations: Set<string>; lit: boolean; stone: Visitor | null; outcome: "playing" | "won" }
 
 export interface FakeCave {
+  fixture: ReturnType<typeof mediaFixture>;
   url: string;
   calls: { name: string; arguments: Json }[];
   games: Game[];
@@ -40,7 +42,7 @@ const WAYS: Record<string, Record<string, string>> = {
 const LOOKS: Record<string, string> = { hut: "A hut with a cold hearth.", mouth: "Wind at the cave mouth.", stairs: "Wet steps going down." };
 
 export async function fakeCave(maximum = 2): Promise<FakeCave> {
-  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, mediaRequests: [], files: null };
+  const cave: Omit<FakeCave, "url" | "close" | "fixture"> = { calls: [], games: [], lose: null, media: null, mediaRequests: [], files: null };
   const person = ({ ordinal, name }: Visitor) => ({ id: `visitor-person-${ordinal}`, name, kind: "visitor" });
   const write = (visitor: Visitor, entry: Json, cause?: number) => {
     const position = visitor.journal.length + 1;
@@ -123,6 +125,50 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     return refuse("Nothing comes of it.");
   };
   const no = (status: number, error: string, reason: string): Json => ({ ok: false, status, error, reason });
+  // Guest play shares the cave simulation with the dormant media fixtures.
+  const receipts = new Map<string, Json>();
+  const seen = new Map<Visitor, number>();
+  const play = (name: string, args: Json): Json => {
+    const entering = name === "play_start" || name === "play_join";
+    const seat = entering ? run(name === "play_start" ? "start_game" : "join_game", {
+      invitation: args.invitation, name: name === "play_start" ? "Ada" : "Bo",
+    }) : args;
+    if (seat.error) return seat;
+    const game = cave.games.find(g => g.visitors.some(v => v.token === seat.token))!;
+    const visitor = game.visitors.find(v => v.token === seat.token)!;
+    if (name === "play_invite") return run("invite", { token: seat.token, gameId: game.gameId });
+    const key = String(args.key);
+    let outcome: Json | undefined;
+    if (name === "play_act") {
+      if (receipts.has(key)) return receipts.get(key)!;
+      const action = args.action as Json;
+      const result = act(game, visitor, action.kind === "go" ? { kind: "move", exit: action.exit }
+        : action.kind === "attempt" ? { kind: action.text === "light lantern" ? "light" : "pickup" } : action);
+      outcome = result.refusal ? { status: "refused", ...result.refusal as Json } : { status: "committed" };
+    }
+    const latest = visitor.journal.flatMap((entry): Json[] => {
+      if (entry.kind === "action") {
+        const action = entry.action as Json;
+        return [{ text: action.kind === "move" ? "go " + action.exit : action.kind === "pickup" ? "take stone" : "light lantern" }];
+      }
+      if (entry.text) return [{ text: entry.text }];
+      if (!entry.perception) return [];
+      const event = entry.perception as Json;
+      if (event.kind === "speech") return [{ speech: { ...event, kind: "say" } }];
+      return [{ text: event.text ?? (event.person as Json).name + " " + event.kind + "." }];
+    });
+    if (name === "play_recap") return { latest };
+    const items = latest.slice(seen.get(visitor) ?? 0);
+    if (cave.lose !== "play_look") seen.set(visitor, latest.length);
+    const { place, people, things, exits } = look(game, visitor);
+    const response = {
+      ...(entering ? { token: visitor.token, personaId: visitor.guestId, world: { worldId: game.gameId } } : {}),
+      look: { place, people, things, exits }, outcome, items,
+      may: { act: [{ kind: "attempt" }, { kind: "say" }, ...Object.keys(WAYS[visitor.place]!).map(exit => ({ kind: "go", exit }))] },
+    };
+    if (outcome) receipts.set(key, response);
+    return response;
+  };
   const run = (name: string, args: Json): Json => {
     if (name === "start_game") {
       const game: Game = { gameId: randomUUID(), visitors: [], invitations: new Set(), lit: false, stone: null, outcome: "playing" };
@@ -199,10 +245,10 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       response.end(JSON.stringify({ jsonrpc: "2.0", id, ...message }));
     };
     if (method === "initialize") return send({ result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "cave", version: "1" } } });
-    if (method === "tools/list") return send({ result: { tools: ["look", "act", "recap", ...(cave.files ? ["game_media"] : [])].map((name) => ({ name, inputSchema: { type: "object" } })) } });
+    if (method === "tools/list") return send({ result: { tools: ["play_look", "play_act", "play_recap", ...(cave.files ? ["game_media"] : [])].map((name) => ({ name, inputSchema: { type: "object" } })) } });
     if (method !== "tools/call") return send({ error: { code: -32601, message: "Method not found" } });
     cave.calls.push(params);
-    const value = run(params.name, params.arguments);
+    const value = params.name.startsWith("play_") ? play(params.name, params.arguments) : no(404, "unknown-tool", "Guest play only.");
     if (cave.lose === params.name) {
       cave.lose = null;
       return void request.socket.destroy();
@@ -211,6 +257,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return Object.assign(cave, {
+    fixture: mediaFixture(run),
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`,
     close: () => {
       server.closeAllConnections();

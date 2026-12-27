@@ -81,37 +81,37 @@ test("two players in two threads part, one stops a sound, both ask what happened
   const told = joined.tellThemFirst as Json;
   assert.match(String(told.ai), /AI runs this world/);
   assert.deepEqual(told.alsoInThisGame, ["Ada"]);
-  assert.match(String(told.othersSee), /The name Bo, and, when in the same place, what they do and say there/);
+  assert.match(String(told.othersSee), /A guest name chosen by the world, and, when in the same place, what they do and say there/);
   assert.equal(cave.games.length, 1, "one game");
   assert.equal(cave.games[0]!.visitors.length, 2, "with both in it");
   assert.equal(await door(owner, { sender: bo.sender, name: BO, text: "ok what now" }), "in", "Bo stays let in");
 
   // They part. Ada goes down to the stairs, and Bo stays in the hut.
   const down = await ada.says("go down to the stairs", does("go mouth", "go stairs"));
-  assert.deepEqual(down.since, ["Bo arrived."]);
+  assert.deepEqual(down.since, [{ what: "Bo arrived." }]);
   assert.equal(Object.keys(down)[0], "since", "it comes first");
   const stuck = await ada.says("take the stone", does("take stone"));
-  assert.equal(stuck.since, undefined, "Ada has been told of Bo's arrival");
+  assert.deepEqual(stuck.since, [], "Ada has been told of Bo's arrival");
   assert.match(JSON.stringify(stuck.steps), /will not come loose/);
 
   // Bo stops the hum.
   const lit = await bo.says("light the lantern", does("light lantern"));
-  assert.deepEqual(lit.since, ["Ada left."]);
+  assert.deepEqual(lit.since, [{ what: "Ada left." }]);
   assert.match(JSON.stringify(lit.steps), /The hum stops\./);
 
   // Both ask what happened. Ada heard it stop. Bo did it.
   const adaAsks = await ada.says("what happened?", (players, ctx) => players.call("recap", {}, ctx));
-  assert.deepEqual(adaAsks.since, ["The hum stops."]);
-  assert.deepEqual(adaAsks.steps, ["Bo arrived.", "go mouth, to mouth", "go stairs, to stairs", "The hum stops."]);
+  assert.deepEqual(adaAsks.since, [{ what: "The hum stops." }]);
+  assert.deepEqual(adaAsks.latest, ["Bo arrived.", "go mouth", "go stairs", "The hum stops."].map(text => ({ text })));
   const boAsks = await bo.says("what happened?", (players, ctx) => players.call("recap", {}, ctx));
-  assert.equal(boAsks.since, undefined, "Bo's own doing is no news to Bo");
-  assert.deepEqual(boAsks.steps, ["Ada left.", "light lantern", "The hum stops."]);
+  assert.deepEqual(boAsks.since, [], "Bo's own doing is no news to Bo");
+  assert.deepEqual(boAsks.latest, ["Ada left.", "light lantern", "The hum stops."].map(text => ({ text })));
 
   // Ada takes the stone, which wins it for both. Bo hears of it whatever Bo writes next.
   const won = await ada.says("take the stone now", does("take stone"));
-  assert.equal((won.steps as Json[])[0]!.gameOver, "won");
+  assert.match(JSON.stringify(won.steps), /You won the game/);
   const boHears = await bo.says("lol nice", (players, ctx) => players.news(ctx));
-  assert.deepEqual(boHears, { since: ["Ada won the game."], gameOver: "won" });
+  assert.deepEqual(boHears.since, [{ what: "Ada won the game." }]);
   assert.equal(cave.games[0]!.outcome, "won");
 
   // Nothing one perceived is anywhere in what the other's model read.
@@ -160,7 +160,7 @@ test("a player who started without a name goes by the one they invite with, and 
   assert.deepEqual([(joined.tellThemFirst as Json).alsoInThisGame, joined.people], [["Ada"], ["Ada"]]);
   await ada.says("say hi", does("say: hi Bo", "go mouth"));
   const next = await bo.says("look", (players, ctx) => players.call("look", {}, ctx));
-  assert.deepEqual(next.since, ['Ada said: "hi Bo"', "Ada left."]);
+  assert.deepEqual(next.since, [{ who: "Ada", words: "hi Bo", outOfSight: true }, { what: "Ada left." }]);
   assert.doesNotMatch(bo.read.join(), /Visitor 1/);
 });
 
@@ -182,10 +182,27 @@ test("without a store, the message carries the world's own invitation, and two t
   await ada.says("play", (players, ctx) => players.start(ctx, "Ada"));
   await ada.says("bring bo", (players, ctx) => players.invite(ctx));
   assert.match(ada.posted[0]!, /send this whole message to the storyteller I play with/);
+  assert.match(ada.posted[0]!, /Anyone with a copy can join, even after you do\. Please keep it private\./);
   const joined = await bo.says(ada.posted[0]!, (players, ctx) => players.join(ctx, codeIn(ada.posted[0]!)));
   assert.deepEqual([joined.error, joined.people], [undefined, ["Ada"]]);
-  assert.match(String((joined.tellThemFirst as Json).othersSee), /^A number for a name/);
+  assert.match(String((joined.tellThemFirst as Json).othersSee), /^A guest name chosen by the world/);
   assert.equal(cave.games.length, 1);
+});
+
+test("an invitation and a replacement question include the newly observed scene", async () => {
+  const ada = thread(ADA);
+  await ada.says("play", (players, ctx) => players.start(ctx));
+  const visitor = cave.games[0]!.visitors[0]!;
+  visitor.place = "mouth";
+  const invitation = await ada.says("bring bo", (players, ctx) => players.invite(ctx));
+  assert.equal((invitation.now as Json).description, "Wind at the cave mouth.");
+  visitor.place = "stairs";
+  const question = await ada.says("start over", (players, ctx) => players.start(ctx));
+  assert.equal(question.error, "confirm-first");
+  assert.equal((question.now as Json).description, "Wet steps going down.");
+  const fresh = await ada.says("yes", (players, ctx) => players.start(ctx));
+  assert.equal(fresh.place, "hut");
+  assert.equal(fresh.now, undefined);
 });
 
 test("news waits while the world can't be reached, and an action whose answer was lost is told from the feed", async () => {
@@ -195,15 +212,19 @@ test("news waits while the world can't be reached, and an action whose answer wa
   await ada.says("play", (players, ctx) => players.start(ctx, "Ada"));
   await ada.says("bring bo", (players, ctx) => players.invite(ctx));
   await bo.says("join", (players, ctx) => players.join(ctx, codeIn(ada.posted[0]!), "Bo"));
-  cave.lose = "wait_for_perceptions";
-  assert.deepEqual(await ada.says("hm", (players, ctx) => players.news(ctx)), {});
-  assert.deepEqual(await ada.says("hm", (players, ctx) => players.news(ctx)), { since: ["Bo arrived."] });
-  assert.deepEqual(await ada.says("hm", (players, ctx) => players.news(ctx)), {}, "told once");
-  cave.lose = "act";
-  assert.equal(((await bo.says("light it", does("light lantern"))).steps as Json[])[0]!.error, "result-lost");
-  assert.deepEqual((await bo.says("and?", (players, ctx) => players.call("look", {}, ctx))).since, ["The hum stops."]);
+  cave.lose = "play_look";
+  assert.equal((await ada.says("hm", (players, ctx) => players.news(ctx))).error, "world-unreachable");
+  assert.deepEqual((await ada.says("hm", (players, ctx) => players.news(ctx))).since, [{ what: "Bo arrived." }]);
+  assert.deepEqual((await ada.says("hm", (players, ctx) => players.news(ctx))).since, [], "told once");
+  cave.lose = "play_act";
+  assert.match(JSON.stringify((await bo.says("light it", does("light lantern"))).steps), /The hum stops/);
+  const attempts = cave.calls.filter(c => c.name === "play_act");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0], attempts[1]);
+  assert.equal(cave.games[0]!.visitors[1]!.turn, 1);
+  assert.deepEqual((await bo.says("and?", (players, ctx) => players.call("look", {}, ctx))).since, []);
   // The one beside them saw who did it.
-  assert.deepEqual((await ada.says("what was that", (players, ctx) => players.news(ctx))).since, ["Bo lit the lantern.", "The hum stops."]);
+  assert.deepEqual((await ada.says("what was that", (players, ctx) => players.news(ctx))).since, [{ what: "Bo lit the lantern." }, { what: "The hum stops." }]);
 });
 
 test("a world for one says so, a player with no game is told, and the owner's list is mentioned", async () => {
@@ -216,7 +237,7 @@ test("a world for one says so, a player with no game is told, and the owner's li
   assert.deepEqual(ada.posted, []);
   const calls = cave.calls.length;
   await ada.says("hm", (players, ctx) => players.news(ctx));
-  assert.equal(cave.calls.length, calls, "a game with nobody else in it asks the world for no news");
+  assert.equal(cave.calls.length, calls + 1, "a private world can change even with one guest");
   cave.close();
   cave = await fakeCave();
   const listed = thread(BO, { door: "listed" });
@@ -246,7 +267,7 @@ test("a third player is told of the friend who joined before, whom nobody there 
     await bo.says("go", does("go mouth"));
     await ada.says("bring cy", (players, ctx) => players.invite(ctx));
     const joined = await cy.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[1]!), "Cy"));
-    assert.equal(joined.people, undefined);
+    assert.equal(joined.people, "nobody else in sight");
     assert.deepEqual((joined.tellThemFirst as Json).alsoInThisGame, ["Ada", "Bo"], config.store ? "with a store" : "without one");
   }
 });
@@ -287,5 +308,5 @@ test("without a store, an inviter who never gave a name is listed as the world n
   await bo.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[0]!), "Bo"));
   await ada.says("bring cy", (players, ctx) => players.invite(ctx));
   const joined = await cy.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[1]!), "Cy"));
-  assert.deepEqual([(joined.tellThemFirst as Json).alsoInThisGame, joined.people], [["Visitor 1", "Bo"], ["Visitor 1", "Bo"]]);
+  assert.deepEqual([(joined.tellThemFirst as Json).alsoInThisGame, joined.people], [["Visitor 1", "Bo"], ["Ada", "Bo"]]);
 });

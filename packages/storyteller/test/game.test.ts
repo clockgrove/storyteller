@@ -3,7 +3,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 
-import { act, ask, hide, newThread, startGame, type Slot, type Thread } from "../extension/lib/game.ts";
+import { hide, newThread, type Slot, type Thread } from "../extension/lib/game.ts";
+import { actLive as act, ask, begin } from "../extension/lib/live.ts";
+import { readScene, showAnswer, showScene } from "../extension/lib/view.ts";
 import { readAnswer, type Json } from "../extension/lib/world.ts";
 
 const TOKEN = "eyJ.secret-token.sig";
@@ -28,9 +30,14 @@ const place = {
 const answer = { gameId: GAME, guestId: GUEST, turn: 1, outcome: "playing", people: [{ id: GUEST, name: "you" }],
   look: { ok: true, exits: [{ name: "north" }, { name: "gate" }] } };
 const structured = (value: Json): Json => ({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });
-const world = (name: string): Json =>
-  name === "start_game" ? structured({ gameId: GAME, token: TOKEN, narrator: null, answer })
-    : name === "look" ? structured({ answer, ...place }) : structured({ answer });
+function envelope(look: Json = place, more: Json = {}): Json {
+  return structured({
+    token: TOKEN, world: { worldId: GAME }, personaId: GUEST, look,
+    may: { act: [{ kind: "wait" }, { kind: "attempt" }, { kind: "say" }] }, ...more,
+  });
+}
+const world = (name: string) => envelope(place, name === "play_act" ? { outcome: { status: "committed" } } : {});
+const startGame = (url: string, thread: Slot, turn: number) => begin(url, thread, turn, false);
 
 function slot(): Slot & { thread: Thread } {
   return {
@@ -76,40 +83,44 @@ beforeEach(() => {
 test("the token and every id stay out of what the model sees, and still reach the world", async () => {
   const thread = slot();
   // Secrets hidden inside text that isn't the answer's own JSON must go too.
-  respond = (name) => name === "act" ? { content: [{ type: "text", text: `yard.box1 is not listed ${TOKEN} ${GAME} ${GUEST}` }] } : world(name);
+  respond = (name) => name === "play_act" ? { content: [{ type: "text", text: `yard.box1 is not listed ${TOKEN} ${GAME} ${GUEST}` }] } : world(name);
   const seen = [await startGame(url, thread, 0), await ask(url, thread, "look", {}), await act(url, thread, [{ do: "take box (Red tape)" }])];
   for (const secret of [TOKEN, GAME, GUEST, "yard.box"]) assert.ok(!JSON.stringify(seen).includes(secret), secret);
-  assert.deepEqual(calls.find((call) => call.name === "act")?.arguments, { action: { kind: "pickup", objectId: "yard.box1" }, gameId: GAME, token: TOKEN });
+  const { key, ...sent } = calls.find(call => call.name === "play_act")!.arguments;
+  assert.equal(typeof key, "string");
+  assert.deepEqual(sent, { action: { kind: "attempt", text: "take box (Red tape)" }, token: TOKEN });
 });
 
 test("things of one name are told apart, and only what the world accepts is offered", async () => {
   const thread = slot();
   const seen = await startGame(url, thread, 0);
   assert.deepEqual(seen.here, ["box (Red tape): Red tape.", "box (Blue tape): Blue tape.", "rock: Grey."]);
-  assert.deepEqual(seen.canDo, ["take box (Red tape)", "take box (Blue tape)", "talk to Ann"]);
-  assert.deepEqual([seen.exits, seen.carrying], [["north", "gate"], "nothing"]);
-  assert.deepEqual(seen.alwaysThere, ["wait", "listen"]);
+  assert.deepEqual(seen.canDo, ["say to Ann"]);
+  assert.deepEqual(seen.exits, ["north (to north)"]);
+  assert.deepEqual(seen.alwaysThere, ["say:", "try:", "wait"]);
 });
 
 test("a shut way and a fixed thing can be tried, and anything unknown never reaches the world", async () => {
   const thread = slot();
+  respond = name => envelope({
+    ...place, exits: [{ id: "gate" }], residents: [{ id: "yard.ann", name: "Ann" }],
+  }, name === "play_act" ? { outcome: { status: "committed" } } : {});
   await startGame(url, thread, 0);
-  const acted = () => calls.filter((call) => call.name === "act").map((call) => call.arguments.action);
+  const acted = () => calls.filter((call) => call.name === "play_act").map((call) => call.arguments.action);
   await act(url, thread, [{ do: "Go the gate" }]);
   await act(url, thread, [{ do: "take rock" }]);
   await act(url, thread, [{ do: "talk to Ann", about: "the gate" }]);
-  const heard = await act(url, thread, [{ do: "listen" }]);
-  assert.deepEqual(heard.steps, [{ did: "listen", nothingNew: true }]);
-  calls = calls.filter((call) => (call.arguments.action as Json | undefined)?.kind !== "listen");
+  const heard = await act(url, thread, [{ do: "try: listen" }]);
+  assert.deepEqual(heard.steps, [{ did: "try: listen" }]);
   const before = calls.length;
   const looked = await act(url, thread, [{ do: "examine the rock" }, { do: "talk to rock" }, { do: "examine the far wall" }, { do: "look around" }]);
   assert.deepEqual((looked.steps as Json[]).map((step) => step.looks ?? step.description), ["Grey.", "Grey.", "A yard.", "A yard."]);
-  assert.equal(calls.length, before, "looking asks the world nothing");
+  assert.deepEqual(calls.slice(before).map(c => c.name), ["play_look"], "one fresh observation serves the entire message");
   await act(url, thread, [{ do: "try: take the rock" }, { do: "try: sing to the rock" }]);
-  assert.deepEqual(acted().splice(3), [{ kind: "pickup", objectId: "yard.rock" }, { kind: "attempt", text: "sing to the rock" }], "a real action tried in words is still that action");
-  const vague = await act(url, thread, [{ do: "take box" }, { do: "wait" }]);
+  assert.deepEqual(acted().slice(4), [{ kind: "attempt", text: "take the rock" }, { kind: "attempt", text: "sing to the rock" }]);
+  const vague = await act(url, thread, [{ do: "talk to nobody" }, { do: "wait" }]);
   assert.deepEqual(vague.notDone, ["wait"], "nothing after it is done either");
-  assert.deepEqual(acted().slice(0, 3), [{ kind: "move", exit: "gate" }, { kind: "pickup", objectId: "yard.rock" }, { kind: "talk", characterId: "yard.ann", topic: "the gate" }]);
+  assert.deepEqual(acted().slice(0, 3), [{ kind: "go", exit: "gate" }, { kind: "attempt", text: "take rock" }, { kind: "talk", personId: "yard.ann", text: "the gate" }]);
 });
 
 test("several things are done in order, back over known ways, and stop at a refusal", async () => {
@@ -117,15 +128,14 @@ test("several things are done in order, back over known ways, and stop at a refu
   const rooms: Record<string, Record<string, string>> = { Yard: { north: "Hall" }, Hall: { south: "Yard", up: "Loft" }, Loft: { down: "Hall" } };
   let at = "Yard";
   respond = (name) => {
-    const exits = Object.keys(rooms[at]!).map((exit) => ({ name: exit }));
-    const answered = { ...answer, look: { ok: true, exits } };
-    if (name === "act") {
-      const { kind, exit } = calls.at(-1)!.arguments.action as { kind: string; exit: string };
-      if (kind === "pickup") return structured({ ...answered, refusal: { code: "anchored", reason: "The rock will not budge." } });
-      at = rooms[at]?.[exit] ?? at;
+    let outcome: Json = { status: "committed" };
+    if (name === "play_act") {
+      const { kind, exit } = calls.at(-1)!.arguments.action as Json;
+      if (kind === "attempt") outcome = { status: "refused", code: "anchored", reason: "The rock will not budge." };
+      else at = rooms[at]?.[String(exit)] ?? at;
     }
-    if (name !== "look") return world(name);
-    return structured({ ...place, answer: answered, place: { id: at, name: at, description: "" }, exits, actions: exits.map((exit) => ({ kind: "move", exit: exit.name })) });
+    const exits = Object.entries(rooms[at]!).map(([id, name]) => ({ id, name }));
+    return envelope({ ...place, place: { name: at }, exits }, { outcome });
   };
   await startGame(url, thread, 0);
   await act(url, thread, ["go north", "go up", "go down", "go south", "go north", "go up"].map((wish) => ({ do: wish })));
@@ -136,25 +146,23 @@ test("several things are done in order, back over known ways, and stop at a refu
   assert.deepEqual(back.notDone, ["go north"]);
 });
 
-test("news stops a long walk, but not steps the player spelled out", async () => {
+test("news accompanies every committed step of a walk", async () => {
   const thread = slot();
   const row = ["Yard", "Hall", "Loft"];
   let at = 0, moves = 0;
   respond = (name) => {
-    const exits = [{ name: "up" }, { name: "down" }].filter((exit) => row[at + (exit.name === "up" ? 1 : -1)]);
-    if (name === "act") at += (calls.at(-1)!.arguments.action as Json).exit === "up" ? 1 : -1;
-    const now = [{ name: "up" }, { name: "down" }].filter((exit) => row[at + (exit.name === "up" ? 1 : -1)]);
-    const answered = { ...answer, look: { ok: true, exits: now }, ...(name === "act" ? { changes: [{ kind: "sound-stopped", text: `Bell ${++moves} stops.` }] } : {}) };
-    if (name === "act") return structured({ answer: answered });
-    if (name !== "look") return world(name);
-    return structured({ ...place, answer: { ...answered, look: { ok: true, exits } }, place: { id: row[at], name: row[at], description: "" }, exits, actions: exits.map((exit) => ({ kind: "move", exit: exit.name })) });
+    if (name === "play_act") at += (calls.at(-1)!.arguments.action as Json).exit === "up" ? 1 : -1;
+    const exits = [{ id: "up", name: row[at + 1] }, { id: "down", name: row[at - 1] }].filter(exit => exit.name);
+    return envelope({ ...place, place: { name: row[at] }, exits }, {
+      outcome: { status: "committed" }, items: name === "play_act" ? [{ text: `Bell ${++moves} stops.` }] : [],
+    });
   };
   await startGame(url, thread, 0);
   const spelled = await act(url, thread, ["go up", "go up", "go down", "go down"].map((wish) => ({ do: wish })));
   assert.deepEqual([row[at], moves, spelled.notDone], ["Yard", 4, undefined]);
   assert.match(JSON.stringify(spelled.steps), /Bell 1 stops.*Bell 4 stops/);
   const walked = await act(url, thread, [{ do: "go back to the Loft" }]);
-  assert.deepEqual([row[at], walked.notDone], ["Hall", ["go up"]]);
+  assert.deepEqual([row[at], walked.notDone], ["Loft", undefined]);
 });
 
 test("walking to and fro costs the same each time, and far less than the world's own answers", async () => {
@@ -162,10 +170,10 @@ test("walking to and fro costs the same each time, and far less than the world's
   const long = "Salt on the rail, and gulls. ".repeat(12);
   let at = "Yard", raw = 0;
   respond = (name) => {
-    if (name === "act") at = at === "Yard" ? "Hall" : "Yard";
+    if (name === "play_act") at = at === "Yard" ? "Hall" : "Yard";
     const now = { ...place, place: { id: at, name: at, description: `${at}. ${long}` }, answer: { ...answer, look: { ok: true, name: at, description: `${at}. ${long}`, exits: [{ name: "north" }] } }, actions: [{ kind: "move", exit: "north" }] };
     raw += JSON.stringify(now).length;
-    return structured(name === "start_game" ? { ...now, gameId: GAME, token: TOKEN } : now);
+    return envelope(now, { outcome: { status: "committed" } });
   };
   await startGame(url, thread, 0);
   const sizes: number[] = [];
@@ -178,9 +186,9 @@ test("a burning light is called lit, and what is left of it is told", async () =
   const thread = slot();
   const lamp = { id: "yard.lamp", name: "lamp", description: "Tin.", carried: true, lit: true };
   const burning = { ...answer, inventory: [lamp], lightLeft: { id: "yard.lamp", name: "lamp", left: 2, capacity: 4 } };
-  respond = (name) => name === "look" ? structured({ answer: burning, ...place, things: [lamp] }) : name === "act" ? structured(burning) : world(name);
-  assert.deepEqual((await startGame(url, thread, 0)).carrying, ["lamp (lit): Tin."]);
-  assert.equal(((await act(url, thread, [{ do: "wait" }])).steps as Json[])[0]?.lightLeft, "2 of 4");
+  const { scene, known } = readScene({ answer: burning, ...place, things: [lamp] }, thread.get().known, GUEST);
+  assert.deepEqual(showScene(scene, known, true).carrying, ["lamp (lit): Tin."]);
+  assert.equal(showAnswer(burning, { kind: "wait" }).lightLeft, "2 of 4");
 });
 
 test("words after the answer's JSON are kept beside it", () => {
@@ -192,7 +200,7 @@ test("words after the answer's JSON are kept beside it", () => {
 
 test("starting over needs the player's yes in the very next turn", async () => {
   const thread = slot();
-  const starts = () => calls.filter((call) => call.name === "start_game").length;
+  const starts = () => calls.filter((call) => call.name === "play_start").length;
   await startGame(url, thread, 0);
   assert.equal((await startGame(url, thread, 4)).error, "confirm-first");
   assert.equal((await startGame(url, thread, 4)).error, "confirm-first", "the same turn can't confirm itself");
@@ -202,24 +210,22 @@ test("starting over needs the player's yes in the very next turn", async () => {
   assert.equal(starts(), 2);
 });
 
-test("a finished game can be replaced without asking", async () => {
+test("a finished game still needs confirmation to replace its living world", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
-  respond = (name) => name === "act" ? structured({ turn: 13, outcome: "won" }) : world(name);
-  await act(url, thread, [{ do: "listen" }]);
-  assert.equal((await startGame(url, thread, 5)).error, undefined);
-  assert.equal((await startGame(url, thread, 9)).error, "confirm-first", "the new game is protected again");
+  respond = name => name === "play_act" ? envelope(place, { outcome: { status: "committed" }, over: true }) : world(name);
+  await act(url, thread, [{ do: "wait" }]);
+  assert.equal((await startGame(url, thread, 5)).error, "confirm-first");
+  assert.equal((await startGame(url, thread, 6)).error, undefined);
+  assert.equal((await startGame(url, thread, 9)).error, "confirm-first");
 });
 
-test("a game that ended without the player's own action is replaced without asking", async () => {
-  for (const seen of [structured({ answer: { ...answer, outcome: "won" }, ...place }), structured({ ok: false, error: "unknown-game" })]) {
-    const thread = slot();
-    respond = world;
-    await startGame(url, thread, 0);
-    let first = true;
-    respond = (name) => name === "look" && first ? (first = false, seen) : world(name);
-    assert.equal((await startGame(url, thread, 5)).error, undefined);
-  }
+test("a friend's ending does not abandon the player's world", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  respond = () => envelope(place, { items: [{ text: "The race has ended." }] });
+  assert.deepEqual((await ask(url, thread, "look", {})).since, [{ what: "The race has ended." }]);
+  assert.equal((await startGame(url, thread, 5)).error, "confirm-first");
 });
 
 test("a world that can't be reached is reported, and the current game is kept", async () => {
@@ -235,11 +241,11 @@ test("a world that can't be reached is reported, and the current game is kept", 
 test("after a lost result the storyteller must look before it acts again", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
-  respond = () => "drop";
+  respond = name => name === "play_act" ? "drop" : world(name);
   const first = (await act(url, thread, [{ do: "wait" }])).steps as Json[];
   assert.equal(first[0]?.error, "result-lost");
   respond = world;
-  assert.equal(calls.filter((call) => call.name === "act").length, 1, "the action was sent once");
+  assert.equal(calls.filter((call) => call.name === "play_act").length, 2, "the lost answer was requested once more");
   const before = calls.length;
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, "look-first");
   assert.equal(calls.length, before, "the world was not asked");
@@ -250,9 +256,9 @@ test("after a lost result the storyteller must look before it acts again", async
 test("a call the world rejects outright is not a lost result, and its words stay out", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
-  respond = (name) => (name === "act" ? "error" : world(name));
+  respond = (name) => (name === "play_act" ? "error" : world(name));
   const told = await act(url, thread, [{ do: "wait" }]);
-  assert.equal((told.steps as Json[])[0]?.error, "world-refused-call");
+  assert.equal((told.steps as Json[])[0]?.refused, "The world would not take this just now.");
   assert.equal(thread.thread.resultLost, false);
   assert.ok(!JSON.stringify(told).includes(TOKEN));
 });
@@ -261,7 +267,7 @@ test("a game the world has forgotten can be replaced without asking", async () =
   const thread = slot();
   await startGame(url, thread, 0);
   respond = () => ({ isError: true, content: [{ type: "text", text: '{"ok":false,"status":401,"error":"invalid-token"}' }] });
-  assert.equal((await ask(url, thread, "look", {})).error, "game-gone");
+  assert.equal((await ask(url, thread, "look", {})).error, "guest-gone");
   respond = world;
   assert.equal((await startGame(url, thread, 9)).error, undefined);
 });
@@ -274,4 +280,41 @@ test("hide takes out phone numbers but leaves the world's other numbers", () => 
     hide({ text }, game, known).text,
     "Call [hidden], [hidden], [hidden] or [hidden]. The plaque reads 1066-1087; the dial shows 4 8 15 16 23 42.",
   );
+});
+
+test("waiting is accepted once, speech does not interrupt a private message and an unknown status stops it", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const statuses = ["waiting", "committed", "interrupted"];
+  respond = name => name === "play_act"
+    ? envelope(place, {
+        outcome: { status: statuses.shift() },
+        items: [{ speech: { speaker: { name: "Ann" }, text: "Hello!" } }],
+      })
+    : world(name);
+  const result = await act(url, thread, ["wait", "say: hello", "wait", "go north"].map(doIt => ({ do: doIt })));
+  const steps = result.steps as Json[];
+  assert.equal(steps[0]!.waiting, true);
+  assert.equal(steps[1]!.did, "say: hello");
+  assert.equal(steps[2]!.tried, "wait");
+  assert.deepEqual(result.notDone, ["go north"]);
+  assert.equal(calls.filter(c => c.name === "play_act").length, 3);
+});
+
+test("an undo answer applies only to the question this guest saw", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  let undoId = "first";
+  respond = name => name === "play_undo"
+    ? envelope(place, { outcome: { status: "committed" } })
+    : envelope({ ...place, undo: { undoId, needsYou: true } });
+  assert.deepEqual((await ask(url, thread, "look", {})).undo, { needsYou: true, askedBy: undefined });
+  undoId = "another";
+  assert.equal((await ask(url, thread, "undo", { answer: "agree" })).error, "question-changed");
+  assert.ok(!calls.some(c => c.name === "play_undo"));
+  const result = await ask(url, thread, "undo", { answer: "decline" });
+  assert.equal((result.outcome as Json).status, "committed");
+  assert.equal(result.undo, undefined);
+  assert.equal(calls.at(-1)?.arguments.undoId, "another");
+  assert.equal(calls.at(-1)?.arguments.answer, "decline");
 });

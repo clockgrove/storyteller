@@ -41,8 +41,8 @@ test("each sender eve recorded plays their own game in a shared thread", async (
   world.calls.length = 0;
   await players.act([{ do: "take rock" }], from(bo, 2));
   await players.call("look", {}, from(ann, 3));
-  assert.deepEqual(world.calls.map((call) => [call.name, call.arguments.gameId]),
-    [["act", boGame!.gameId], ["look", boGame!.gameId], ["look", annGame!.gameId]]);
+  assert.deepEqual(world.calls.map((call) => [call.name, call.arguments.token]),
+    [["play_look", boGame!.token], ["play_act", boGame!.token], ["play_look", annGame!.token]]);
   const seats = Object.keys(saved.kept.seats);
   assert.equal(seats.length, 2);
   assert.ok(seats.every((seat) => /^[\w-]{22}$/.test(seat)), "saved under a hash, never the sender");
@@ -51,10 +51,10 @@ test("each sender eve recorded plays their own game in a shared thread", async (
 test("no tool lets the model name a player: the player comes only from eve's record", async () => {
   const dynamic = Object.getOwnPropertySymbols(more).find((symbol) => symbol.description === "eve.dynamic")!;
   const offered = await (more as unknown as Record<symbol, (ctx: object) => Promise<Record<string, { inputSchema: z.ZodType }>>>)[dynamic]!({
-    session: { id: "chat-1" }, memo: () => Promise.resolve(["recap", "why", "hint"]),
+    session: { id: "chat-1" }, memo: () => Promise.resolve(["play_recap", "play_why", "play_hint", "play_games", "play_undo", "play_join", "play_leave"]),
   });
   const tools = { act, invite, join, look, start, nothing_to_do: nothingToDo, ...offered };
-  assert.deepEqual(Object.keys(tools).sort(), ["act", "hint", "invite", "join", "look", "nothing_to_do", "recap", "start", "why"]);
+  assert.deepEqual(Object.keys(tools).sort(), ["act", "games", "hint", "invite", "join", "leave", "look", "nothing_to_do", "recap", "return", "start", "undo", "why"]);
   const fields = (schema: unknown): string[] => {
     if (Array.isArray(schema)) return schema.flatMap(fields);
     if (typeof schema !== "object" || schema === null) return [];

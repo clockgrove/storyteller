@@ -188,8 +188,8 @@ importers:
         specifier: 26.x
         version: 26.6.12
       clockgrove:
-        specifier: 0.313.0
-        version: 0.313.0(wrangler@4.176.0(@types/node@26.6.12))
+        specifier: 0.325.0
+        version: 0.325.0(wrangler@4.176.0(@types/node@26.6.12))
       eve:
         specifier: 1.24.0
         version: 1.24.0(@linqapp/sdk@0.47.1)(ai@7.1.16(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -1325,8 +1325,8 @@ packages:
   client-only@0.0.1:
     resolution: {integrity: sha512-IV3Ou0jSMzZrd3pZ48nLkT9DA7Ag1pnPzaiQhpW7c3RbcqqzvzzVu+L8gfqMp/8IM2MQtSiqaCxrrcfu8I8rMA==}
 
-  clockgrove@0.313.0:
-    resolution: {integrity: sha512-VtGXfmbm3NOwzcgzAD1DUNgM8l+uso0XeyQ7NWh84Unkpj0u2ntyd6xAUcTttE7MwIF4VLnk0qwESrRVtS9GuA==}
+  clockgrove@0.325.0:
+    resolution: {integrity: sha512-0GpxStHdhwUxdjIuwjrgw/J5dZp5AjLf6o6j6O5uUCyANgPgbPcT+pY6OoGz8Nqwf9Pl56Rwlud+mv/JvVPfTw==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
@@ -2541,7 +2541,7 @@ snapshots:
 
   client-only@0.0.1: {}
 
-  clockgrove@0.313.0(wrangler@4.176.0(@types/node@26.6.12)):
+  clockgrove@0.325.0(wrangler@4.176.0(@types/node@26.6.12)):
     optionalDependencies:
       wrangler: 4.176.0(@types/node@26.6.12)
 

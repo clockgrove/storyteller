@@ -57,7 +57,7 @@ function service() {
 function phone({ number = "+15551234567", config = {} as Partial<TableConfig>, voice = true } = {}) {
   const linq = service();
   const saved = savedState();
-  const players = table(() => ({ url: cave.url, secret: SECRET, cards: { phone: card }, ...config }), saved);
+  const players = table(() => ({ url: cave.url, secret: SECRET, cards: { phone: card }, ...config }), saved, cave.fixture);
   const chat = `chat-${Math.random()}`;
   const sent: Sent[] = [];
   /** All that a model was given. */

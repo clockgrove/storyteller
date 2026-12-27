@@ -94,13 +94,16 @@ export function othersIn(line: string): Others {
 }
 
 /** The message a player forwards, in their voice, since it reaches the friend from them. */
-export function wording(code: string, to: string | undefined, expiresAt: string | null, others: Others = { playing: [], invited: [] }, now = Date.now()): string {
+export function wording(code: string, to: string | undefined, expiresAt: string | null, others?: Others, now = Date.now()): string {
   const hours = expiresAt ? Math.floor((Date.parse(expiresAt) - now) / 3_600_000 + 0.1) : 0;
+  const duration = hours === 1 ? "an hour" : `${hours} hours`;
   return [
     "Come and play a small world with me. You explore it by writing, and an AI tells the story.",
     `To join, send this whole message to ${to ?? "the storyteller I play with (ask me where)"}, and add the name you want to go by.`,
-    `Invitation: ${code}${listed(others)}`,
-    `It lets one person in${hours > 0 ? `, within ${hours === 1 ? "an hour" : `${hours} hours`}` : ""}.`,
+    `Invitation: ${code}${others ? listed(others) : ""}`,
+    others
+      ? `Anyone with a copy can join, even after you do. Please keep it private.${hours > 0 ? ` Use it within ${duration}.` : ""}`
+      : `It lets one person in${hours > 0 ? `, within ${duration}` : ""}.`,
   ].join("\n\n");
 }
 
