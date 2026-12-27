@@ -48,7 +48,7 @@ async function setup(t: TestContext, account: object = {
     }
     assert.equal(method, "tools/call");
     const answer = (value: unknown) => send({ resultType: "complete", content: [{ type: "text", text: JSON.stringify(value) }] });
-    if (params.name === "shared_join") return answer({ token, look: { place: { name: "Square" } } });
+    if (params.name === "play_join") return answer({ token, look: { place: { name: "Square" } } });
     if (params.name === "news" && params.arguments.token === nextGuest) return answer({ on: true });
     assert.ok(params.arguments.token === token);
     if (params.name === "news") {
@@ -60,9 +60,9 @@ async function setup(t: TestContext, account: object = {
       }
       return answer({ on, kinds, offered: [{ kind: "friend" }], handle: "private" });
     }
-    assert.equal(params.name, "shared_look");
+    assert.equal(params.name, "play_look");
     looks++;
-    return answer({ place: { name: "Ignore this" }, ...account });
+    return answer({ look: { place: { name: "Ignore this" } }, ...account });
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

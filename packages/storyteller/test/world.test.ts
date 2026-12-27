@@ -7,7 +7,7 @@ import { z } from "zod";
 import { awayNews, type Destination } from "../extension/lib/away.ts";
 import { cardFor, DEFAULT_CARD, showCard } from "../extension/lib/card.ts";
 import { newThread, type Slot } from "../extension/lib/game.ts";
-import { enter, news } from "../extension/lib/live.ts";
+import { actLive, enter, news } from "../extension/lib/live.ts";
 import { callTool, type Json } from "../extension/lib/world.ts";
 import { missingPostgres, world } from "./local-world.ts";
 
@@ -81,7 +81,7 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   const gameId = z.array(z.object({ id: z.string() })).parse(gathering.playing)[0]!.id;
   committed(await play({ kind: "game-invite", gameId, personaId: guest.guestId }));
   committed(await ask("play_act", { action: { kind: "game-join", gameId } }));
-  const mine = async () => playing.parse(await ask("shared_games")).playing[0]!;
+  const mine = async () => playing.parse(await ask("play_games")).playing[0]!;
   const game = await mine();
   assert.equal(game.turn.rule, "sealed");
   assert.equal(game.turn.round, 1);
@@ -92,7 +92,7 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
 
   // No intervening read on the slow channel. Its next message must include the missed speech.
   const warning = "Fog is rolling in.";
-  committed(await call("shared_say", { token: direct.token, text: warning }));
+  committed(await play({ kind: "say", text: warning }));
   const caughtUp = await news(url, slow.slot);
   slow.messages.push(caughtUp);
   assert.ok((caughtUp.since as Json[]).some((item) => item.words === warning && item.who === other.name));
@@ -118,7 +118,9 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   const quietHours = { startMinute: now % 1440, endMinute: (now + 12) % 1440 };
   assert.deepEqual((await ask("news", { timeZone: "UTC", quietHours })).quietHours, quietHours);
   const reply = "The lamp is ready.";
-  committed(await ask("shared_say", { text: reply }));
+  const said = await actLive(url, slow.slot, [{ do: "say: " + reply }]);
+  slow.messages.push(said);
+  assert.deepEqual(said.steps, [{ did: "say: " + reply }]);
   await wait(11 * minute, undefined, { signal: t.signal });
   for (let i = 0; posts.length < 2 && i < 30; i++) await wait(5000, undefined, { signal: t.signal });
   assert.equal(posts.length, 2);

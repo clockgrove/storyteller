@@ -127,7 +127,7 @@ export function awayNews(app: NewsApp) {
         const turns = Array.isArray(allowed.kinds) && allowed.kinds.includes("turn");
         let pending = address.pending[id];
         if (!pending) {
-          const look = await callTool(app.url, "shared_look", { token });
+          const look = await callTool(app.url, "play_look", { token });
           if (!look.reached || look.value.error || look.value.ok === false) return retry();
           pending = account(look.value, turns);
           if (pending) {

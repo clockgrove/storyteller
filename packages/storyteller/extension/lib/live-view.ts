@@ -1,6 +1,6 @@
 /**
  * What the model is told of a live world: the place as it is now, and what went on there since the
- * player's last message, in names and never ids. The shapes are those of Clockgrove's guest shared play.
+ * player's last message, in names and never ids. The shapes are those of Clockgrove's guest play.
  */
 
 import { createHash } from "node:crypto";
@@ -29,8 +29,8 @@ export const MOST = 12;
 /** Whether an item is something a person said or did to be noticed, rather than other news. */
 export const spoken = (item: News): boolean => !("what" in item);
 
-/** The world's tool for each thing the player can do here, by the words the model uses. */
-const GENERAL: Record<string, string> = { say: "shared_say", emote: "shared_emote", attempt: "shared_attempt", wait: "shared_wait" };
+/** The world's action kind for each thing the player can do here, by the words the model uses. */
+const GENERAL = new Set(["say", "emote", "attempt", "wait"]);
 
 /** Reads the world's look into a scene. Names are kept only for who and what is here, so a crowd passing through leaves nothing. */
 export function readPlace(look: Json, known: Known, self: string | null): { scene: Scene; known: Known } {
@@ -47,15 +47,15 @@ export function readPlace(look: Json, known: Known, self: string | null): { scen
   const name = (id: unknown) => names[text(id)]!;
   const offered = list(look.actions);
   const actions: Record<string, Json> = {};
-  for (const { kind, exit } of offered) if (kind === "go") actions[`go ${text(exit)}`] = { tool: "shared_go", args: { exit } };
+  for (const { kind, exit } of offered) if (kind === "go") actions[`go ${text(exit)}`] = { kind: "go", args: { exit } };
   for (const { id } of visitors) {
-    if (offered.some(({ kind }) => kind === "say")) actions[`say to ${name(id)}`] = { tool: "shared_say", args: {} };
+    if (offered.some(({ kind }) => kind === "say")) actions[`say to ${name(id)}`] = { kind: "say", args: {} };
     if (offered.some(({ kind, personId }) => kind === "whisper" && personId === id)) {
-      actions[`whisper to ${name(id)}`] = { tool: "shared_whisper", args: { personId: id } };
+      actions[`whisper to ${name(id)}`] = { kind: "whisper", args: { personId: id } };
     }
   }
-  for (const { id } of residents) actions[`talk to ${name(id)}`] = { tool: "shared_talk", args: { personId: id } };
-  for (const [kind, tool] of Object.entries(GENERAL)) if (offered.some((action) => action.kind === kind)) actions[kind] = { tool, args: {} };
+  for (const { id } of residents) actions[`talk to ${name(id)}`] = { kind: "talk", args: { personId: id } };
+  for (const kind of GENERAL) if (offered.some((action) => action.kind === kind)) actions[kind] = { kind, args: {} };
   const exits = list(look.exits).map((exit) => ({ name: text(exit.id), to: text(exit.name) || null }));
   const ways = Object.fromEntries(exits.flatMap(({ name: exit, to }) => (to ? [[exit, to]] : [])));
   return {
@@ -111,7 +111,6 @@ const markOf = (scene: Scene): string => {
 export function showPlace(scene: Scene, known: Known, full: boolean): Json {
   const isNew = full || !known.described.includes(markOf(scene));
   const labels = Object.keys(scene.actions);
-  const general = new Set(Object.keys(GENERAL));
   return drop({
     place: scene.place,
     description: isNew ? scene.description : undefined,
@@ -119,8 +118,8 @@ export function showPlace(scene: Scene, known: Known, full: boolean): Json {
     exits: scene.exits.map(({ name, to }) => (to ? `${name} (to ${to})` : name)),
     here: scene.things.map(({ name, looks }) => `${name}${isNew && looks ? `: ${looks}` : ""}`),
     people: scene.people.length > 0 ? scene.people.map(({ name }) => name) : "nobody else in sight",
-    canDo: labels.filter((label) => !general.has(label)),
-    alwaysThere: labels.filter((label) => general.has(label)).map((label) => (label === "wait" ? label : `${label === "attempt" ? "try" : label}:`)),
+    canDo: labels.filter((label) => !GENERAL.has(label)),
+    alwaysThere: labels.filter((label) => GENERAL.has(label)).map((label) => (label === "wait" ? label : `${label === "attempt" ? "try" : label}:`)),
   });
 }
 
@@ -131,7 +130,7 @@ export const toldPlace = (known: Known, scene: Scene): Known => ({
 });
 
 /** What a wish comes to: a call to the world, or why there is none. */
-export type Sent = { tool: string; args: Json } | { notInSight: string } | { wordless: true } | null;
+export type Sent = { kind: string; args: Json } | { notInSight: string } | { wordless: true } | null;
 
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
@@ -148,23 +147,23 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     }
     // Speaking to someone aloud is the same however it is put. A whisper is never said aloud instead.
     const labels = verb === "whisper" ? ["whisper"] : ["talk", "say"];
-    const action = labels.map((label) => scene.actions[`${label} to ${person.name}`]).find(Boolean) as { tool: string; args: Json } | undefined;
+    const action = labels.map((label) => scene.actions[`${label} to ${person.name}`]).find(Boolean) as { kind: string; args: Json } | undefined;
     if (!action) return null;
-    return said ? { tool: action.tool, args: { ...action.args, text: said } } : { wordless: true };
+    return said ? { kind: action.kind, args: { ...action.args, text: said } } : { wordless: true };
   }
   if (verb && verb !== "talk" && verb !== "whisper") {
     const tried = verb === "try" ? doing(scene, said) : null;
     if (tried) return tried;
-    const action = scene.actions[verb === "try" ? "attempt" : verb] as { tool: string; args: Json } | undefined;
+    const action = scene.actions[verb === "try" ? "attempt" : verb] as { kind: string; args: Json } | undefined;
     if (!action) return null;
-    return said ? { tool: action.tool, args: { text: said } } : { wordless: true };
+    return said ? { kind: action.kind, args: { text: said } } : { wordless: true };
   }
   return doing(scene, wanted);
 }
 
 /** Going and waiting. An exit that is shut can still be tried, since the world says why. */
-function doing(scene: Scene, wanted: string): { tool: string; args: Json } | null {
-  if (same(wanted, "wait")) return (scene.actions.wait as { tool: string; args: Json } | undefined) ?? null;
+function doing(scene: Scene, wanted: string): { kind: string; args: Json } | null {
+  if (same(wanted, "wait")) return (scene.actions.wait as { kind: string; args: Json } | undefined) ?? null;
   const exit = scene.exits.find(({ name }) => same(`go ${name}`, wanted));
-  return exit ? { tool: "shared_go", args: { exit: exit.name } } : null;
+  return exit ? { kind: "go", args: { exit: exit.name } } : null;
 }

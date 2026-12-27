@@ -24,7 +24,8 @@ function chat(saved = savedState(), sender = cy) {
     chatter: () => players.news(from(sender, turn++)),
   };
 }
-const sent = () => world.calls.filter(({ name }) => name !== "shared_look" && name !== "shared_join").map(({ name, arguments: { token, key, talkId, ...args } }) => ({ name, ...args }));
+const sent = () => world.calls.filter(({ name }) => name !== "play_look" && name !== "play_join")
+  .map(({ name, arguments: { token, key, ...args } }) => ({ name, ...args }));
 const step = (told: Json, at = 0) => (told.steps as Json[])[at]!;
 
 test("someone speaks to the player and moves on before the reply: the answer tells it as past, and says nothing to an empty place", async () => {
@@ -49,7 +50,7 @@ test("someone speaks to the player and moves on before the reply: the answer tel
   const found = await player.act("go to The Heron", "whisper to Ann: Yes, I will.");
   assert.deepEqual(found.since, []);
   assert.equal(step(found).place, "The Heron");
-  assert.deepEqual(sent(), [{ name: "shared_go", exit: "north" }, { name: "shared_whisper", personId: ann.id, text: "Yes, I will." }]);
+  assert.deepEqual(sent(), [{ name: "play_act", action: { kind: "go", exit: "north" } }, { name: "play_act", action: { kind: "whisper", personId: ann.id, text: "Yes, I will." } }]);
   assert.equal(step(found, 1).did, "whisper to Ann: Yes, I will.");
 });
 
@@ -57,7 +58,7 @@ test("someone who leaves in the instant between the look and the words is told a
   const ann = world.person("Ann");
   const player = chat();
   await player.start();
-  world.next.push({ tool: "shared_whisper", what: "before", then: () => ann.goes("north") });
+  world.next.push({ tool: "play_act", what: "before", then: () => ann.goes("north") });
   const told = await player.act("whisper to Ann: Wait!", "wait");
   assert.match(String(step(told).refused), /no longer in sight/);
   assert.deepEqual(step(told).meanwhile, [{ what: "Ann left Market square." }]);
@@ -68,7 +69,7 @@ test("a player joins a live world as a guest over /mcp, and is told what is happ
   world.person("Ann");
   const told = await chat().start();
   assert.match(world.url, /\/mcp$/);
-  assert.deepEqual(world.calls, [{ name: "shared_join", arguments: {} }], "as a guest, with no credential and no private game");
+  assert.deepEqual(world.calls, [{ name: "play_join", arguments: {} }], "as a guest, with no credential and no private game");
   assert.deepEqual(told, {
     since: [], howTo: "Look around, wait, or greet everyone.", place: "Market square", description: "Stalls around a dry fountain.",
     exits: ["north (to The Heron)"], here: ["fountain: Dry, with a coin in it."], people: ["Ann"],
@@ -88,13 +89,13 @@ test("what went on comes first, then the act in the place as it is now, then wha
   ann.says("Fresh bread!");
   ann.emotes("waves");
   bo.goes("south");
-  world.next.push({ tool: "shared_say", what: "before", then: () => bo.says("Not so loud.") });
+  world.next.push({ tool: "play_act", what: "before", then: () => bo.says("Not so loud.") });
   const told = await player.act("say: Good morning!", "go north");
   assert.deepEqual(told.since, [{ who: "Ann", words: "Fresh bread!" }, { who: "Ann", does: "waves" }, { what: "Bo moved into Market square." }]);
   assert.deepEqual(told.steps, [{ did: "say: Good morning!", meanwhile: [{ who: "Bo", words: "Not so loud." }] }]);
   assert.deepEqual(told.notDone, ["go north"], "someone spoke, so the player can think again");
   assert.deepEqual((told.now as Json).people, ["Ann", "Bo"]);
-  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_join", "shared_look", "shared_say"], "it looked before it acted");
+  assert.deepEqual(world.calls.map(({ name }) => name), ["play_join", "play_look", "play_act"], "it looked before it acted");
   // Told once: the next message brings only what is new.
   assert.deepEqual((await player.act("wait")).since, []);
 });
@@ -145,11 +146,11 @@ test("a quiet player is the world's to rule on: the storyteller sends nothing, a
   world.calls.length = 0;
   assert.equal((await player.look()).error, "sent-away");
   assert.equal((await player.chatter()).error, "sent-away");
-  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_look", "shared_look"]);
+  assert.deepEqual(world.calls.map(({ name }) => name), ["play_look", "play_look"]);
   // Then the same guest asks the world, and goes where the world puts them.
   world.calls.length = 0;
   const back = await player.start();
-  assert.deepEqual(world.calls, [{ name: "shared_look", arguments: { token } }, { name: "shared_join", arguments: { token } }]);
+  assert.deepEqual(world.calls, [{ name: "play_look", arguments: { token } }, { name: "play_join", arguments: { token } }]);
   assert.match(String(back.letBackIn), /taken them out/);
   assert.deepEqual([back.place, back.alreadyHere], ["Market square", undefined]);
   assert.equal(world.guests.length, 1);
@@ -173,22 +174,22 @@ test("a guest the world took out is told so, and their words are not said anywhe
   world.calls.length = 0;
   const told = await player.act("say: Marta, here is my secret.", "wait");
   assert.deepEqual([told.error, told.notDone], ["sent-away", ["say: Marta, here is my secret.", "wait"]]);
-  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_look"], "no way back in was asked for, and nothing was said");
+  assert.deepEqual(world.calls.map(({ name }) => name), ["play_look"], "no way back in was asked for, and nothing was said");
   assert.equal(world.guests[0]!.at, null);
 
   // Asked back in, they hear that they had been out, and only new words are said.
   assert.match(String((await player.start()).letBackIn), /taken them out/);
   assert.deepEqual(sent(), []);
   assert.equal(step(await player.act("whisper to Bo: Hello.")).did, "whisper to Bo: Hello.");
-  assert.deepEqual(sent(), [{ name: "shared_whisper", personId: bo.id, text: "Hello." }]);
+  assert.deepEqual(sent(), [{ name: "play_act", action: { kind: "whisper", personId: bo.id, text: "Hello." } }]);
 
   // Taken out in the instant between the look and the words, it is the same.
   world.calls.length = 0;
-  world.next.push({ tool: "shared_say", what: "before", then: () => world.move(world.guests[0]!, null) });
+  world.next.push({ tool: "play_act", what: "before", then: () => world.move(world.guests[0]!, null) });
   const cut = await player.act("say: Anyone?", "wait");
   assert.match(String(step(cut).refused), /not done/);
   assert.deepEqual([(cut.now as Json).error, cut.notDone], ["sent-away", ["wait"]]);
-  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_look", "shared_say"]);
+  assert.deepEqual(world.calls.map(({ name }) => name), ["play_look", "play_act"]);
 });
 
 test("a world with no rule for quiet players keeps them where they are, however long", async () => {
@@ -198,7 +199,7 @@ test("a world with no rule for quiet players keeps them where they are, however 
   world.calls.length = 0;
   const told = await player.act("say: Still here.");
   assert.deepEqual([(told.now as Json).place, world.guests.length], ["Market square", 1]);
-  assert.deepEqual(world.calls.map(({ name }) => name), ["shared_look", "shared_say"]);
+  assert.deepEqual(world.calls.map(({ name }) => name), ["play_look", "play_act"]);
 });
 
 test("a guest the world no longer knows is told so, and comes in as a new one only by the start tool", async () => {
@@ -241,14 +242,16 @@ test("an answer that was lost is asked for again under the same key, so nothing 
   await player.start();
   for (const what of ["lose-answer", "pending"] as const) {
     world.calls.length = 0;
-    world.next.push({ tool: "shared_say", what });
+    world.next.push({ tool: "play_act", what });
     assert.equal(step(await player.act("say to Ann: Hello.")).did, "say to Ann: Hello.");
-    const said = world.calls.filter(({ name }) => name === "shared_say");
+    const said = world.calls.filter(({ name }) => name === "play_act");
     assert.equal(said.length, 2);
-    assert.deepEqual(said[0], said[1]);
+    assert.equal(typeof said[0]!.arguments.key, "string");
+    if (what === "lose-answer") assert.deepEqual(said[0], said[1]);
+    else assert.deepEqual(said[1]!.arguments, { token: said[0]!.arguments.token, retry: "eyJ.retry" });
   }
   // Lost twice, it may have happened. The storyteller looks before it acts again.
-  world.next.push({ tool: "shared_say", what: "lose-answer" }, { tool: "shared_say", what: "lose-answer" });
+  world.next.push({ tool: "play_act", what: "lose-answer" }, { tool: "play_act", what: "lose-answer" });
   ann.says("Hm?");
   const lost = await player.act("say: Anyone?", "go north");
   assert.deepEqual([step(lost).error, lost.notDone, lost.since], ["result-lost", ["go north"], [{ who: "Ann", words: "Hm?" }]]);
