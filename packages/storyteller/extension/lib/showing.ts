@@ -75,7 +75,7 @@ export function visibleTurn(look: Json, answer: Json, guestId: string | null, wo
     light: look.light === "dark" || look.light === "lantern" ? look.light : "daylight",
     look: { ok: true, spaceId: place.id, name: place.name, description: text(place.description),
       exits: list(look.exits).map(({ id, name, to }) => ({ name: text(id) || text(name), ...(to ? { to, destination: name } : {}) })),
-      entities: things.filter(thing => !inventory.includes(thing.id)) },
+      entities: things.filter(thing => !inventory.includes(text(thing.id))) },
     people: list(look.people).filter(person => person.id !== guestId).map(({ id, name }) => ({ id, name, kind: "visitor" })),
     inventory: inventory.map(id => things.find(thing => thing.id === id) ?? { id, name: "carried item", description: "" }),
     heard: list(look.heard).map(({ sound, exit, text }) => ({ sound, exit, text })),
@@ -118,6 +118,6 @@ export function due({ pictures, sound, turn: { before, answer, back, looked, act
     picture: pictures ? picture : null,
     react: acted !== null && !changed && !(pictures && picture),
     clip: asked || (back && sound !== "off"),
-    voiced: sound === "on" && answer !== null && !asked,
+    voiced: sound === "on" && answer !== null && (!asked || acted !== null || looked),
   };
 }

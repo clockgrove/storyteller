@@ -21,7 +21,13 @@ function pack(directory: string, race: boolean, media: boolean) {
   function policy(name: string, changes: object) {
     const path = "policies/" + name + ".json";
     const file = join(directory, "resources", path);
-    const content = JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...changes });
+    const policy = JSON.parse(readFileSync(file, "utf8"));
+    if (media && name === "visitors") {
+      policy.entities.find((entry: { id: string }) => entry.id === "beacon.larder").media = {
+        kind: "film", description: "The ship rounds the cape.",
+      };
+    }
+    const content = JSON.stringify({ ...policy, ...changes });
     writeFileSync(file, content);
     manifest.policies.find((p: { path: string }) => p.path === path).sha256 = createHash("sha256").update(content).digest("hex");
   }
