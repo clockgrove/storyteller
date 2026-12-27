@@ -1,6 +1,6 @@
 /** Sends a turn's words with their pictures and sound. The channel does the sending, and this asks the desk. */
 
-import { MediaDeskPictures, MediaDeskRadio, MediaDeskSounds, type PrivateGameAnswer } from "@clockgrove/client";
+import { decodePrivateGameAnswer, MediaDeskPictures, MediaDeskRadio, MediaDeskSounds } from "@clockgrove/client";
 
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
@@ -102,7 +102,10 @@ export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Ha
   if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, ticket.clip!, hands, voice)));
   if (voice && ticket.voiced) work.push(quietly("send a turn's clip", () => voiced(ticket, ticket.voiced!, hands, voice)));
   if (ticket.silent) work.push(quietly("say why no clip came", () => silence(ticket, ticket.silent!, hands)));
-  if (work.length === 0) return void newest.delete(ticket.thread);
+  if (work.length === 0) {
+    if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
+    return;
+  }
   later(Promise.all(work).then(() => {
     if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
   }));
@@ -119,7 +122,7 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
 }
 
 /** The desk reads the world's answers itself, so they go to it as they came. */
-const asPicture = ({ radio, ...answer }: Record<string, unknown>) => answer as unknown as PrivateGameAnswer;
+const asPicture = ({ radio, ...answer }: Record<string, unknown>) => decodePrivateGameAnswer(answer);
 const asAnswers = ({ answer, before }: Pair) => [asPicture(answer), before ? asPicture(before) : undefined] as const;
 const deskFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
 

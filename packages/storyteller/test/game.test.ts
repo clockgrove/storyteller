@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 
 import { hide, newThread, type Slot, type Thread } from "../extension/lib/game.ts";
 import { actLive as act, ask, begin } from "../extension/lib/live.ts";
-import { readScene, showAnswer, showScene } from "../extension/lib/view.ts";
+import { readPlace, showPlace } from "../extension/lib/live-view.ts";
 import { readAnswer, type Json } from "../extension/lib/world.ts";
 
 const TOKEN = "eyJ.secret-token.sig";
@@ -185,10 +185,11 @@ test("walking to and fro costs the same each time, and far less than the world's
 test("a burning light is called lit, and what is left of it is told", async () => {
   const thread = slot();
   const lamp = { id: "yard.lamp", name: "lamp", description: "Tin.", carried: true, lit: true };
-  const burning = { ...answer, inventory: [lamp], lightLeft: { id: "yard.lamp", name: "lamp", left: 2, capacity: 4 } };
-  const { scene, known } = readScene({ answer: burning, ...place, things: [lamp] }, thread.get().known, GUEST);
-  assert.deepEqual(showScene(scene, known, true).carrying, ["lamp (lit): Tin."]);
-  assert.equal(showAnswer(burning, { kind: "wait" }).lightLeft, "2 of 4");
+  const look = { ...place, things: [lamp], inventory: [lamp.id], lightLeft: { id: lamp.id, name: "lamp", left: 2, capacity: 4 } };
+  const { scene, known } = readPlace(look, {}, thread.get().known, GUEST);
+  const shown = showPlace(scene, known, true);
+  assert.deepEqual(shown.carrying, ["lamp (lit): Tin."]);
+  assert.equal(shown.lightLeft, "2 of 4");
 });
 
 test("words after the answer's JSON are kept beside it", () => {

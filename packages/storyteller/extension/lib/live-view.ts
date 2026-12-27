@@ -55,7 +55,9 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const actions: Record<string, Json> = {};
   for (const { id } of things) {
     if (offered.some(action => action.kind === "play")) actions[`view or play ${name(id)}`] = { kind: "play", args: { target: id } };
-    if (offered.some(action => action.kind === "carry" && carried.includes(text(id)))) actions[`drop ${name(id)}`] = { kind: "carry", args: { act: "drop", thingId: id } };
+    if (carried.includes(text(id)) && offered.some(action => action.kind === "carry")) {
+      actions[`drop ${name(id)}`] = { kind: "carry", args: { act: "drop", thingId: id } };
+    }
   }
   for (const { kind, exit } of offered) if (kind === "go") actions[`go ${text(exit)}`] = { kind: "go", args: { exit } };
   for (const { kind, ...args } of offered) {
@@ -80,8 +82,10 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   return {
     known: { ...known, names, ways: { ...known.ways, [here]: ways } },
     scene: {
-      place: here, description: text(place.description), light: "", exits, actions,
-      things: things.map(({ id, description }) => ({ id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: false })),
+      place: here, description: text(place.description), exits, actions,
+      ...(isJson(look.lightLeft) && things.some(thing => thing.lit === true && carried.includes(text(thing.id)))
+        ? { lightLeft: `${look.lightLeft.left} of ${look.lightLeft.capacity}` } : {}),
+      things: things.map(({ id, description, lit }) => ({ id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: lit === true })),
       people: people.map(({ id }) => ({ id: text(id), name: name(id) })),
     },
   };
@@ -135,7 +139,9 @@ export function showPlace(scene: Scene, known: Known, full: boolean): Json {
     description: isNew ? scene.description : undefined,
     toldBefore: isNew ? undefined : true,
     exits: scene.exits.map(({ name, to }) => (to ? `${name} (to ${to})` : name)),
-    here: scene.things.map(({ name, looks }) => `${name}${isNew && looks ? `: ${looks}` : ""}`),
+    here: scene.things.filter(item => !item.carried).map(({ name, looks }) => `${name}${isNew && looks ? `: ${looks}` : ""}`),
+    carrying: scene.things.filter(item => item.carried).map(({ name, looks, lit }) => `${name}${lit ? " (lit)" : ""}${isNew && looks ? `: ${looks}` : ""}`),
+    lightLeft: scene.lightLeft,
     people: scene.people.length > 0 ? scene.people.map(({ name }) => name) : "nobody else in sight",
     canDo: labels.filter((label) => !GENERAL.has(label)),
     alwaysThere: labels.filter((label) => GENERAL.has(label)).map((label) => (label === "wait" ? label : `${label === "attempt" ? "try" : label}:`)),

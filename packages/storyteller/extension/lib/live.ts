@@ -155,7 +155,7 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
   const { game, resultLost, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
-  const now = await arrive(url, slot, game, signal, wishes.some(wish => wish.do === "look around"));
+  const now = await arrive(url, slot, game, signal, wishes.some(wish => /^look around$/i.test(wish.do.trim())));
   if ("refused" in now) return clean(slot, { ...now.refused, notDone: wishes.map((wish) => wish.do) }, names);
   const steps: Json[] = [];
   const left = [...wishes];
@@ -269,7 +269,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const reply = isJson(outcome.reply) ? outcome.reply : null;
   const speaker = reply && isJson(reply.speaker) ? reply.speaker : {};
   const told: Json = {
-    ...(media && text(media.words) ? { words: text(media.words) } : {}),
+    ...(media && text(media.words) ? { shown: text(media.words) } : {}),
     [refused ? "tried" : "did"]: wish.do,
     ...(refused ? refusal(outcome) : {}),
     ...(outcome.status === "waiting" ? { waiting: true } : {}),
@@ -281,7 +281,9 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     ...meanwhile(recent),
     ...(went ? { place: arrived.place, description: arrived.description, here: arrived.here, people: arrived.people } : {}),
   };
-  const drop = brought && /^leave /i.test(wish.do) ? slot.get().known.names[text(outcome.thingId)] : undefined;
+  const leaving = brought && /^leave /i.test(wish.do);
+  const drop = leaving ? slot.get().known.names[text(outcome.thingId)] : undefined;
+  if (leaving && !drop) told.note = "It came into the world, but could not be put down here.";
   return { told, drop, lost, stop: Boolean(media) || refused || (!game.gameId && (Boolean(reply) || recent.since.some(spoken))) || !slot.get().scene };
 }
 

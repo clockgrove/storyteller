@@ -71,11 +71,14 @@ export function visibleTurn(look: Json, answer: Json, guestId: string | null, wo
   });
   return {
     gameId: world ?? "town", guestId, turn: 0, score: 0, outcome: "playing",
+    // Guest looks omit lighting in ordinary visibility. The desk requires the light field.
+    light: look.light === "dark" || look.light === "lantern" ? look.light : "daylight",
     look: { ok: true, spaceId: place.id, name: place.name, description: text(place.description),
-      exits: list(look.exits).map(({ name }) => ({ name })), entities: things },
+      exits: list(look.exits).map(({ id, name, to }) => ({ name: text(id) || text(name), ...(to ? { to, destination: name } : {}) })),
+      entities: things.filter(thing => !inventory.includes(thing.id)) },
     people: list(look.people).filter(person => person.id !== guestId).map(({ id, name }) => ({ id, name, kind: "visitor" })),
-    inventory: inventory.map(name => ({ id: name, name, description: "" })),
-    heard: list(look.heard).map(({ sound, exit, distanceM, text }) => ({ sound, exit, distanceM, text })),
+    inventory: inventory.map(id => things.find(thing => thing.id === id) ?? { id, name: "carried item", description: "" }),
+    heard: list(look.heard).map(({ sound, exit, text }) => ({ sound, exit, text })),
     radio: { perceived, told: text(outcome.text) || text(outcome.reason) || undefined },
   };
 }
@@ -115,6 +118,6 @@ export function due({ pictures, sound, turn: { before, answer, back, looked, act
     picture: pictures ? picture : null,
     react: acted !== null && !changed && !(pictures && picture),
     clip: asked || (back && sound !== "off"),
-    voiced: sound === "on" && (acted !== null || looked),
+    voiced: sound === "on" && answer !== null && !asked,
   };
 }

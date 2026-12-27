@@ -13,7 +13,7 @@ import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { askForPass, NONE, UNASKED, type Kind, type Pass } from "./pass.ts";
 import { seal, unseal } from "./seal.ts";
-import { due, newShowing, opened, type Pair, type Showing } from "./showing.ts";
+import { due, newShowing, opened, type Pair } from "./showing.ts";
 import { sealTicket, withTicket } from "./ticket.ts";
 import type { Found, GameAt } from "./world-files.ts";
 import type { Json } from "./world.ts";
@@ -269,21 +269,14 @@ export function table(config: () => TableConfig, saved: Saved) {
     if (!showing || !shows || over || left || resultLost) {
       return own.game && sealTicket({ ...own, pass: null, react: false, picture: null, clip: null, voiced: null, silent: null }, secret());
     }
-    const wants = (now: Showing) => {
-      const all = due({ ...now, pictures: now.pictures && shows.pictures });
-      return shows.sound ? all : { ...all, clip: false, voiced: false };
-    };
-    let want = wants(showing);
-    let media: Pass | null = null;
-    if (want.picture || want.clip || want.voiced) {
-      media = await passIn(slot);
-      want = wants(slot.get().showing!);
-    }
-    const { turn } = slot.get().showing!;
+    const { turn } = showing;
+    const all = due({ ...showing, pictures: showing.pictures && shows.pictures });
+    const want = shows.sound ? all : { ...all, clip: false, voiced: false };
+    const media = turn.answer && (want.picture || want.clip || want.voiced) ? await passIn(slot) : null;
     const may = (kind: Kind) => media?.pass && !media.refused[kind];
     const pair: Pair | null = turn.answer && { answer: turn.answer, before: turn.before };
     return sealTicket({
-      ...own, pass: media?.pass ?? null, react: want.react && !found,
+      ...own, pass: media?.pass ?? null, react: want.react && !found && !showing.pass?.refused.picture,
       // One message gets one picture, and the photo they found is it.
       picture: found?.medium !== "photograph" && want.picture && pair && may("picture") ? { ...pair, ...want.picture } : null,
       clip: want.clip && pair && may("ambient_sound") ? { ...pair, asked: turn.asked } : null,
@@ -327,11 +320,12 @@ export function table(config: () => TableConfig, saved: Saved) {
     const at = gameAt(slot);
     if (!at) return refuse("no-game", "No game has started in this conversation. Start one.");
     // A thing is named as the player's last look had it, which a shared game forgets with each message.
-    if (wish.remove !== undefined && !slot.get().scene) await newsLive(config().url, slot, ctx.abortSignal);
-    return {
-      ...(wish.agree === undefined ? {} : await answered(at, slot, ctx.session.turn.sequence, steered(ctx), wish.agree, ctx.abortSignal)),
-      ...(wish.remove === undefined ? {} : await remove(at, slot, wish.remove, ctx.abortSignal)),
-    };
+    if (wish.remove !== undefined) {
+      const recent = await newsLive(config().url, slot, ctx.abortSignal);
+      if (recent.error) return recent;
+      return { ...recent, ...await remove(at, slot, wish.remove, ctx.abortSignal) };
+    }
+    return wish.agree === undefined ? {} : answered(at, slot, ctx.session.turn.sequence, steered(ctx), wish.agree, ctx.abortSignal);
   }
 
   const steered = (ctx: TurnContext) => (ctx.session.auth.steeredBy ?? []).length > 0;
