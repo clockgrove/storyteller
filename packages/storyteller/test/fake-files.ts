@@ -1,9 +1,4 @@
-/**
- * What players bring into the fake cave, with the routes and answers of the engine's own private games (read from the
- * published `clockgrove` 0.244.0: `/v1/private-games/{id}/media/...`, and the `bring` and `play` actions), and a
- * messaging service that holds the files they text. Nothing here checks a file: `verdicts` says what the desk finds.
- */
-
+/** Guest runtime media routes with scripted desk verdicts. */
 import { createHash, randomUUID } from "node:crypto";
 
 import type { Checked, FileKind } from "../extension/lib/world-files.ts";
@@ -39,7 +34,6 @@ export interface FakeFiles {
   carried(visitor: Visitor): Json;
   actions(visitor: Visitor): Json[];
   act(visitor: Visitor, action: Json): Json | null;
-  withPass(answer: Json): Json;
   route(route: string, visitor: Visitor, query: URLSearchParams, body: Buffer): Answer;
 }
 
@@ -53,7 +47,6 @@ export function fakeFiles(): FakeFiles {
   const ownName = (kind: FileKind) => (kind === "photo" ? "photograph" : "tape");
   const shown = (thing: Thing) => ({ id: thing.id, name: ownName(thing.kind), description: `A ${ownName(thing.kind)} a visitor brought into the world.` });
   const near = (visitor: Visitor) => things.filter(({ holder, place }) => holder === visitor.token || (holder === null && place === visitor.place));
-  const passFor = (visitor: string, thing: string) => `pass.${createHash("sha256").update(visitor + thing).digest("hex")}`;
   const settle = (upload: Checked, bytes: Buffer, verdict: Partial<Checked>) => {
     Object.assign(upload, { state: "passed", ...verdict });
     if (upload.state !== "passed") return;
@@ -81,7 +74,7 @@ export function fakeFiles(): FakeFiles {
         const id = `brought.${createHash("sha256").update(upload.item!).digest("hex").slice(0, 32)}`;
         if (things.some((other) => other.id === id)) return { refusal: "That is already in the world." };
         things.push({ id, item: upload.item!, kind: upload.kind, holder: visitor.token, place: visitor.place });
-        return { answer: {} };
+        return { answer: { thingId: id } };
       }
       if (!thing) return null;
       if (action.kind === "drop") return Object.assign(thing, { holder: null, place: visitor.place }), { answer: {} };
@@ -89,11 +82,6 @@ export function fakeFiles(): FakeFiles {
       if (action.kind !== "play") return null;
       const media = { objectId: thing.id, medium: thing.kind === "photo" ? "photograph" : "recording", mediaId: thing.item, words: kept.get(thing.item)!.words };
       return { did: `${thing.kind === "photo" ? "showed" : "played"} the ${ownName(thing.kind)}`, seen: { medium: media.medium, words: media.words }, answer: { media: { ...media, by: visitor.token } } };
-    },
-    // The world's tool leaves the pass out of its answer, and its route puts it in.
-    withPass: (answer) => {
-      const { by, ...media } = (answer.media ?? {}) as Json;
-      return by ? { ...answer, media: { ...media, pass: passFor(String(by), String(media.objectId)) } } : answer;
     },
     route(route, visitor, query, body) {
       files.asked.push(route);
@@ -131,10 +119,10 @@ export function fakeFiles(): FakeFiles {
         return { status: 200, body: { erased: true } };
       }
       if (route === "media/file") {
-        const thing = near(visitor).find(({ id }) => id === given.thing);
+        const thing = near(visitor).find(({ id }) => id === given.event);
         const action = last.get(visitor.token);
         if (!thing) return no(404, "media_not_opened", "There is nothing to open here now.");
-        if (action?.kind !== "play" || action.objectId !== thing.id || given.pass !== passFor(visitor.token, thing.id) || given.presents !== "both") {
+        if (action?.kind !== "play" || action.objectId !== thing.id || given.presents !== "both") {
           return no(403, "media_file_refused", "You viewed or played it too long ago to open its file now.");
         }
         return { file: kept.get(thing.item)!.bytes, type: thing.kind === "photo" ? "image/jpeg" : "audio/mp4" };

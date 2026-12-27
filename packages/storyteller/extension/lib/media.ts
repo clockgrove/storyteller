@@ -5,6 +5,7 @@ import { MediaDeskPictures, MediaDeskRadio, MediaDeskSounds, type PrivateGameAns
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
 import { pngOf } from "./png.ts";
+import { isJson } from "./world.ts";
 import type { Pair } from "./showing.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
@@ -118,7 +119,9 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
 }
 
 /** The desk reads the world's answers itself, so they go to it as they came. */
-const asAnswers = ({ answer, before }: Pair) => [answer as unknown as PrivateGameAnswer, (before ?? undefined) as unknown as PrivateGameAnswer | undefined] as const;
+const asPicture = ({ radio, ...answer }: Record<string, unknown>) => answer as unknown as PrivateGameAnswer;
+const asAnswers = ({ answer, before }: Pair) => [asPicture(answer), before ? asPicture(before) : undefined] as const;
+const deskFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
 
 /** The world's leave was checked when the ticket was made, and the desk checks the pass again. */
 function settings({ pass }: Ticket) {
@@ -135,7 +138,7 @@ async function pictureFor(ticket: Ticket): Promise<Picture | null> {
     // The client would draw a picture in a refused painting's place, even when a later turn is why.
     fetch: async (input, init) => {
       if (superseded) return new Response(null, { status: 409 });
-      const response = await fetch(input, init);
+      const response = await deskFetch(input, init);
       superseded = response.status === 409;
       return response;
     },
@@ -149,7 +152,7 @@ async function pictureFor(ticket: Ticket): Promise<Picture | null> {
 }
 
 async function clip(ticket: Ticket, pair: Pair & { asked: boolean }, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
-  const desk = new MediaDeskSounds({ deskUrl: ticket.desk! });
+  const desk = new MediaDeskSounds({ deskUrl: ticket.desk!, fetch: deskFetch });
   desk.useSettings(settings(ticket));
   const heard = await desk.clip(...asAnswers(pair));
   if (heard) await voice({ bytes: Buffer.from(heard.audio, "base64"), type: heard.type, name: nameOf("place", heard.type), transcript: heard.transcript.map(({ words }) => words).join("\n") });
@@ -163,9 +166,14 @@ async function silence({ thread }: Ticket, why: string, hands: Hands): Promise<v
 }
 
 async function voiced(ticket: Ticket, pair: Pair, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
-  const desk = new MediaDeskRadio({ deskUrl: ticket.desk! });
+  const desk = new MediaDeskRadio({ deskUrl: ticket.desk!, fetch: deskFetch });
   desk.useSettings(settings(ticket));
-  const play = await desk.play(...asAnswers(pair));
+  const turn = ({ look, inventory, heard, radio }: Pair["answer"]) => ({
+    look: { ...(isJson(look) ? look : {}), heard, inventory: Array.isArray(inventory) ? inventory.map(item => item.name) : [] },
+    ...(isJson(radio) ? radio : {}),
+  } as unknown as Parameters<MediaDeskRadio["worldTurn"]>[0]);
+  desk.sound(true);
+  const play = await desk.worldTurn(turn(pair.answer), pair.before ? turn(pair.before) : undefined).play;
   if (!play) return;
   if ("told" in play) return silence(ticket, play.told, hands);
   told.delete(ticket.thread);

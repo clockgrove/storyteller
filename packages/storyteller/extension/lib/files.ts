@@ -46,7 +46,7 @@ export interface Files {
   ready: Ready[];
   /** The items that came into the world or were deleted, so they are not offered again. */
   brought: string[];
-  /** What was shown or played in a turn, with the pass that opens it, sealed. */
+  /** What was shown or played in a turn, with the event that opens it, sealed. */
   found: { turn: number; sealed: string } | null;
 }
 
@@ -78,7 +78,7 @@ export const kindOf = (type: string): FileKind | null => (/^image\//i.test(type)
  * Whether the world has the tools for players' files, or undefined when it can't be asked. One that has them may still
  * take none, which its games say.
  */
-export const takesFiles = async (url: string): Promise<boolean | undefined> => (await listTools(url))?.includes("game_media");
+export const takesFiles = async (url: string): Promise<boolean | undefined> => (await listTools(url))?.includes("play_media");
 
 export const nameOf = (kind: FileKind) => (kind === "photo" ? "photo" : "recording");
 

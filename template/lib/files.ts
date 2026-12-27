@@ -1,7 +1,7 @@
 import { FILES_ATTRIBUTE, kindOf, sealFiles, takesFiles, type Upload } from "@clockgrove/storyteller/media";
 
 import { screen } from "./screen.ts";
-import { LIVE, WORLD } from "./world.ts";
+import { WORLD } from "./world.ts";
 
 /** A file as the messaging service names it. The file itself stays there. */
 export interface Arrived {
@@ -38,23 +38,15 @@ function noteOf(files: readonly Upload[]): string {
 export async function screenWithFiles<Auth extends { attributes: Readonly<Record<string, string | readonly string[]>> }>(
   auth: Auth, text: string, arrived: readonly Arrived[],
 ): Promise<{ stopped: string } | { stopped: null; text: string; auth: Auth }> {
-  const stopped = screen(text, arrived.length);
-  return stopped ? { stopped } : { stopped: null, text, auth };
-}
-
-/** Reserved for worlds that can take uploads. Living worlds currently use only screenWithFiles. */
-async function withUploads<Auth extends { attributes: Readonly<Record<string, string | readonly string[]>> }>(
-  auth: Auth, text: string, arrived: readonly Arrived[],
-) {
   const secret = process.env.STORYTELLER_SECRET || undefined;
-  const taking = secret !== undefined && arrived.length > 0 && !LIVE && (await takesFiles(WORLD)) !== false;
+  const taking = secret !== undefined && arrived.length > 0 && (await takesFiles(WORLD)) === true;
   const stopped = screen(text, taking ? 0 : arrived.length);
   if (stopped) return { stopped };
   if (!taking) return { stopped: null, text, auth };
   const files: Upload[] = [];
   for (const { ref, type, size } of withoutLiveFilms(arrived)) {
     const kind = kindOf(type);
-    if (!kind) return { stopped: OTHER_FILES };
+    if (!kind || !ref) return { stopped: type.startsWith("video/") ? "I can’t take videos. Send a still photo or a voice memo instead." : OTHER_FILES };
     files.push({ ref, kind, size });
   }
   return {

@@ -47,6 +47,10 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const name = (id: unknown) => names[text(id)]!;
   const offered = isJson(may) ? list(may.act) : [];
   const actions: Record<string, Json> = {};
+  for (const { id } of things) {
+    if (offered.some(action => action.kind === "play")) actions[`view or play ${name(id)}`] = { kind: "play", args: { target: id } };
+    if (offered.some(action => action.kind === "drop" && action.thingId === id)) actions[`drop ${name(id)}`] = { kind: "drop", args: { thingId: id } };
+  }
   for (const { kind, exit } of offered) if (kind === "go") actions[`go ${text(exit)}`] = { kind: "go", args: { exit } };
   for (const { kind, ...args } of offered) {
     if (kind === "game-start") actions[`start ${text(args.game)}`] = { kind, args };
@@ -143,6 +147,10 @@ export type Sent = { kind: string; args: Json } | { notInSight: string } | { wor
 
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
+  const label = Object.keys(scene.actions).find(key =>
+    ["play", "bring", "drop"].includes(text(scene.actions[key]?.kind)) &&
+    same(key, wanted.replace(/^(play|view(?! or play)|look at|listen to) /i, "view or play ")));
+  if (label) return scene.actions[label] as { kind: string; args: Json };
   const [, how = "", to, words = ""] = /^\s*(say|whisper|talk|emote|try)\b(?:\s+to\s+([^:]+?))?\s*(?::\s*(.*))?$/is.exec(wanted) ?? [];
   const verb = how.toLowerCase();
   const said = words.trim() || (about?.trim() ?? "");

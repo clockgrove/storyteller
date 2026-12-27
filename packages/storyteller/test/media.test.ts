@@ -33,7 +33,7 @@ type Sent = { words?: string; picture?: Picture; voice?: Clip; reaction?: true }
 /** One player's phone, and the storyteller they text. Its replies are just "Words." */
 function phone(config: Partial<TableConfig> = {}, chat = `chat-${Math.random()}`) {
   const saved = savedState();
-  const players = table(() => ({ url: cave.url, desk: desk.url, secret: SECRET, cards, ...config }), saved, cave.fixture);
+  const players = table(() => ({ url: cave.url, desk: desk.url, secret: SECRET, cards, ...config }), saved);
   const sent: Sent[] = [];
   const hands = {
     post: async (words: string, picture?: Picture) => void sent.push({ words, ...(picture ? { picture } : {}) }),
@@ -79,7 +79,7 @@ test("a private game sends a picture and a clip without shared guests", async ()
   assert.equal(move.first[0]!.picture?.type, "image/png");
   const sound = await ada.says(ada.media({ play: true }));
   assert.deepEqual(sound.then.map(heard), [PLACE]);
-  assert.deepEqual(cave.mediaRequests, [`/v1/private-games/${cave.games.at(-1)!.gameId}/media/settings`]);
+  assert.deepEqual(cave.mediaRequests, [cave.games.at(-1)!.gameId]);
 });
 
 test("a new private game cannot use the previous game's media pass", async () => {
@@ -92,13 +92,13 @@ test("a new private game cannot use the previous game's media pass", async () =>
   cave.media = null;
   desk.asked = [];
   const again = await ada.says(ada.start);
-  assert.ok(again.told.opening);
+  assert.ok(again.told.place);
   const secondGame = cave.games.at(-1)!.gameId;
   assert.notEqual(secondGame, firstGame);
   const move = await ada.says(ada.act("go mouth"));
   assert.deepEqual([move.first, move.then], [[{ words: "Words." }], []]);
   assert.deepEqual(desk.asked, []);
-  assert.deepEqual(cave.mediaRequests, [firstGame, secondGame].map((id) => `/v1/private-games/${id}/media/settings`));
+  assert.deepEqual(cave.mediaRequests, [firstGame, secondGame]);
 });
 
 test("a refused or missing pass leaves the words alone", async () => {
@@ -167,8 +167,8 @@ test("the place's clip comes as a voice message on a return or when asked, and e
   desk.asked = [];
   const turn = await ada.says(ada.act("go mouth", "go stairs"));
   assert.deepEqual(turn.then.map(heard), [TURN]);
-  const { answer, before: was } = desk.asked.find(({ path }) => path === "/radio")!.body as Record<string, { look: Json }>;
-  assert.deepEqual([was!.look.name, answer!.look.name], ["mouth", "stairs"], "the clip is of the last step");
+  const { world, before: was } = desk.asked.find(({ path }) => path === "/radio")!.body as Record<string, { place: Json }>;
+  assert.deepEqual([was!.place.name, world!.place.name], ["mouth", "stairs"], "the clip is of the last step");
 
   await ada.says(ada.media({ sound: "off" }));
   assert.deepEqual((await ada.says(ada.act("go mouth"))).then, []);
@@ -210,7 +210,7 @@ test("a player's pictures and sound go off and on, and stay so in a new game", a
   assert.deepEqual([off.told.pictures, off.told.sound], ["off", "off, except when they ask to hear the place"]);
   await ada.says(ada.start);
   const again = await ada.says(ada.start);
-  assert.ok(again.told.opening, "a new game began");
+  assert.ok(again.told.place, "a new game began");
   assert.deepEqual(again.then, []);
   assert.deepEqual((await ada.says(ada.act("go mouth"))).first, [{ words: "Words." }]);
 
@@ -285,14 +285,14 @@ test("a world that could not answer about media is asked again in a minute, and 
   assert.match(JSON.stringify((await bo.says(bo.media({ pictures: "on" }))).told.cannot), /sends no pictures or sound here/);
 });
 
-test("live play stays words-only even on a phone with a media desk", async (t) => {
+test("a town without settings stays in words even on a phone with a media desk", async (t) => {
   const world = await liveWorld();
   t.after(() => world.close());
   const player = phone({ url: world.url, live: true });
   const { told, first, then } = await player.says(player.start);
   assert.equal(told.place, "Market square");
-  assert.deepEqual([ticketIn(told), first, then], [null, [{ words: "Words." }], []]);
-  assert.equal((await player.says(player.media({ pictures: "on", sound: "on" }))).told.error, "words-only");
+  assert.deepEqual([first, then], [[{ words: "Words." }], []]);
+  assert.match(JSON.stringify((await player.says(player.media({ pictures: "on", sound: "on" }))).told.cannot), /couldn't be asked/);
   assert.deepEqual(desk.asked, []);
 });
 

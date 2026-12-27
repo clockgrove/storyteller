@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import { linqHands, takeFiles, type LinqPlace } from "./linq.ts";
 import { screen } from "./screen.ts";
 
-let tools = ["look", "act", "game_media"];
+let tools = ["look", "act", "play_media"];
 let down = false;
 /** Each call to Linq's API and to its file store. */
 const calls: string[] = [];
@@ -41,23 +41,31 @@ after(() => (server.closeAllConnections(), server.close()));
 const auth = { principalId: "linq:+15551234567", attributes: { service: "iMessage" } };
 const file = (type: string, name = "a.jpg", ref = "att-1") => ({ ref, type, name, size: 4 });
 
-test("private play screens every attachment before it reaches the model", async () => {
-  for (const type of ["image/jpeg", "audio/x-m4a", "video/quicktime", "application/pdf"]) {
-    assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file(type)]), { stopped: screen("", 1) });
+test("screen photos and recordings, keeping only the still of a Live Photo", async () => {
+  const photo = file("image/jpeg");
+  const movie = file("video/quicktime", "a.mov", "movie");
+  for (const arrived of [[photo], [file("audio/x-m4a")], [movie, photo]]) {
+    const result = await files.screenWithFiles(auth, "leave this here", arrived);
+    assert.equal(result.stopped, null);
+    assert.doesNotMatch(JSON.stringify(result), /att-1|a\.jpg|a\.mov/);
+    assert.match(result.text, /photo|recording/i);
+    assert.ok("storyteller_files" in result.auth.attributes);
   }
+  assert.match((await files.screenWithFiles(auth, "", [movie])).stopped!, /videos/);
+  assert.deepEqual(await files.screenWithFiles(auth, "", [file("application/pdf")]), { stopped: files.OTHER_FILES });
   assert.deepEqual(await files.screenWithFiles(auth, "go north", []), { stopped: null, text: "go north", auth });
 });
 
 test("a world that takes no files still turns them away as before, words and all", async (t) => {
   t.after(() => {
-    tools = ["look", "act", "game_media"];
+    tools = ["look", "act", "play_media"];
     process.env.STORYTELLER_SECRET = "a secret of the owner's own";
   });
   const today = screen("", 1);
   assert.match(today!, /photos/);
   tools = ["look", "act"];
   assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today });
-  tools = ["look", "act", "game_media"];
+  tools = ["look", "act", "play_media"];
   process.env.STORYTELLER_SECRET = "";
   assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, "nor without a secret to seal them with");
 });
