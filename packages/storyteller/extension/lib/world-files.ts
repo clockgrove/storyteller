@@ -89,7 +89,9 @@ export async function standing(at: GameAt, signal?: AbortSignal): Promise<Standi
   if (!reached || !isJson(value?.notice)) return undefined;
   const { version, seenBy, checkedBy, deleting } = value.notice as unknown as Notice;
   // Nobody checks anything in a world that takes neither photos nor recordings.
-  if (typeof version !== "string" || !Array.isArray(checkedBy) || checkedBy.length === 0) return null;
+  if (!Array.isArray(checkedBy) || checkedBy.length === 0) return null;
+  if (![version, seenBy, deleting].every(field => typeof field === "string" && field.trim())
+    || !checkedBy.every(check => check && typeof check.service === "string" && typeof check.does === "string")) return undefined;
   return { notice: { version, seenBy, checkedBy, deleting }, agreed: value.agreed === true, uploads: (Array.isArray(value.uploads) ? value.uploads : []).flatMap(checkedOf) };
 }
 
@@ -97,7 +99,7 @@ export async function standing(at: GameAt, signal?: AbortSignal): Promise<Standi
 export async function agree(at: GameAt, notice: string | false, signal?: AbortSignal): Promise<"done" | "changed" | "failed"> {
   const { reached, value } = await post(at, "media/consent", { version: 1, agree: notice }, signal);
   if (reached && value.error === "media_notice_changed") return "changed";
-  return reached && !value.error ? "done" : "failed";
+  return reached && value.agreed === (notice !== false) ? "done" : "failed";
 }
 
 /** Passes on one file and waits for its check, which can take a minute and a half. Null when no answer came back. */

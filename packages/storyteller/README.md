@@ -55,7 +55,8 @@ export const card = {
 - `group`: `true` when several people share the conversation.
 - `who`: `"sure"` when the app vouches for who wrote each message, `"unsure"` when it can't.
 - `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number. `door: true` says the channel asks `door` who gets in.
-- `media` and `files` are reserved for future use.
+- Set `media: { pictures: true, sound: true }` for a channel that sends pictures and voice messages. Set `files: true` where the channel also screens incoming files and delivers the consent notice.
+- Configure `desk` and `secret`, then use `deliver` from `@clockgrove/storyteller/media` with the sealed ticket from `ticketIn`. Keep uploads in sealed auth attributes. See the [working channel setup](../../template/README.md#pictures-sound-and-files) for both private worlds and towns.
 
 A channel with no card gets this texting card. If the world gives rules for storytellers when the package connects, the model gets them word for word.
 
@@ -106,7 +107,7 @@ Use a world running **Clockgrove 0.325.0 or later** with guest play enabled. The
 
 Try “go north and wait”, “take that back”, “what did I miss?”, “why did that happen?”, “give me a hint” or “how does the game stand?”. If someone asks to undo something that affects you, answer yes or no. Say “leave” and later “come back” to return as yourself. To start over, ask and then confirm in your next message.
 
-Towns use the same guest play tools. Everyone joins the town directly. Pictures and sounds are described in words, and players cannot send files. Worlds offering only the older tools are unsupported.
+Towns use the same guest play tools. Everyone joins the town directly. Private worlds and towns share the same optional media setup. Worlds offering only the older tools are unsupported.
 
 ## What it does
 
@@ -137,7 +138,7 @@ The world must run Clockgrove 0.325.0 or later and let guests into its shared sp
 - Each reply first tells what happened since the player's last message, as past. Then the player's words are acted on in the place as it is now. If the person they answer has left, nothing is said to an empty place, and the player hears that.
 - Unless you set up [away news](#away-news) and the player asks for it, the storyteller writes only when the player does. It sends the world nothing on its own while a player is quiet, and it has no timeout of its own. The world decides whether a quiet guest stays, moves or has to go, and the storyteller passes that on. A guest the world took out is told so, nothing they wrote is done, and they go back in only when they ask to.
 - A player who comes back gets a short catch-up, at most 12 things, taken only from what the world says they perceived. When there is more, whispers to them are kept first, then what others said, then other news.
-- Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming, trading, pictures and sound are not offered yet.
+- Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming and trading are not offered yet.
 - There are no invitations: everyone is in the one place, and a friend comes in by writing to the storyteller. `door` still decides who gets an answer. With `"invited"`, only the people in `listed` and friends let in earlier do.
 - A guest cannot restart the town.
 - An answer that was lost is asked for once more under the same key, so the world doesn't do it twice.

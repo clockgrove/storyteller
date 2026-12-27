@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -46,7 +47,11 @@ async function deskFor(t: TestContext) {
     }
     if (path === "/erase") return send({ erased: files.delete(String(payload.item)) });
     turns.push(JSON.parse(bytes.toString()));
-    if (path === "/paintings" || path === "/pictures") {
+    if (path === "/pictures") {
+      const svg = readFileSync(new URL("./desk-picture.svg", import.meta.url), "utf8");
+      return send({ type: "image/svg+xml", svg, alt: "A gallery.", view: {} });
+    }
+    if (path === "/paintings") {
       return send({ painted: true, madeBy: "ai", type: "image/jpeg", image: "YQ==", alt: "Made by AI. The hall." });
     }
     return send({ type: "audio/mpeg", sent: true, madeBy: "ai", label: "Made by AI.", audio: "Yg==",
@@ -100,6 +105,8 @@ test("local guests get only their turn and control files and sound in private wo
     assert.ok(posted.includes("place.mp3"));
     await reply(await player.act([{ do: "go north" }], ctx()));
     assert.deepEqual(posted, ["Words", "turn.mp3"]);
+    const radio = desk.turns.at(-1)!.world as Json;
+    assert.equal((radio.place as Json).name, "Chart gallery");
     assert.doesNotMatch(JSON.stringify(desk.turns), /token|invitation|howTo|undoId|private-ref/);
     await player.media(ctx(), { sound: "off" });
     const other = table(() => ({ url, live, desk: desk.url, secret, cards }), savedState());
@@ -111,6 +118,19 @@ test("local guests get only their turn and control files and sound in private wo
     }
     const moved = await other.act([{ do: "go north" }], friend());
     assert.equal((moved.now as Json).place, "Chart gallery");
+    let picture = "";
+    const fallback: string[] = [];
+    await deliver({ text: "Gallery", secret, ticket: ticketIn(moved) }, {
+      post: async (words, image) => {
+        if (image) {
+          picture = image.type;
+          throw new Error("App declined picture");
+        }
+        fallback.push(words);
+      },
+    }, () => {});
+    assert.equal(picture, "image/png");
+    assert.deepEqual(fallback, ["Gallery"]);
     const notice = await player.news(ctx({ kind: "photo", ref: "private-ref" }));
     assert.match(noticeIn(notice) ?? "", /who will see it[^]*checked first/);
     assert.equal(desk.files.size, 0);

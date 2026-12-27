@@ -6,7 +6,7 @@ Use a world running **Clockgrove 0.325.0 or later** with guest play enabled. The
 
 Try “go north and wait”, “take that back”, “what did I miss?”, “why did that happen?”, “give me a hint” or “how does the game stand?”. If someone asks to undo something that affects you, answer yes or no. Say “leave” and later “come back” to return as yourself. To start over, ask and then confirm in your next message.
 
-Towns use the same guest play tools. Everyone joins the town directly. Pictures and sounds are described in words, and players cannot send files. Worlds offering only the older tools are unsupported. Set `WORLD_URL` to a compatible world if the default cave has not yet upgraded.
+Towns use the same guest play tools. Everyone joins the town directly. Private worlds and towns share the same optional media setup. Worlds offering only the older tools are unsupported. Set `WORLD_URL` to a compatible world if the default cave has not yet upgraded.
 
 ## Deploy it
 
@@ -169,6 +169,16 @@ A message from someone who isn't let in is dropped before any model or saved cha
 
 To remove a guest, set `WHO_CAN_PLAY` to `listed`.
 
+### Pictures, sound and files
+
+Use this setup for both private worlds and towns. Set `STORYTELLER_SECRET` to a stable random secret of at least 16 characters. Set `MEDIA_DESK_URL` to the HTTPS base URL of the desk the world trusts. Leave it unset for replies without generated pictures and sound. Keep the desk keys on the world and desk.
+
+On the world, configure [the media desk](https://github.com/clockgrove/clockgrove/blob/main/docs/protocols/media-desk.md) with `MEDIA_DESK` and `MEDIA_DESK_SIGNING_JWK`. In the visitor policy include `picture`, `ambient_sound` and `voice` in both `allowedMedia` and `guestMedia` for the kinds you want. To keep photos and voice memos, configure `bringing` at level `full` with `photograph` and `recording` rules and limits. Allow `drop` and `moveWithinSpace` in the world mobility rules so guests can put them down.
+
+The Linq card below enables pictures, voice messages and incoming files. Omit `files` to decline incoming files and turn off the corresponding screening path. The browser stays in words. Pictures start on. A place clip comes on return or by request. “Turn sound on” adds a radio play. The choices last between messages. The words still tell the story if delivery fails.
+
+Before the first upload, read who can see it and which services check it. Reply yes in the next message. Once it passes, ask to leave it here. Another guest can ask to see or hear it. Ask to delete it to erase the file. Videos are declined, Live Photos keep the still, and films in the world come in words.
+
 ### Set up the channel
 
 Then change `agent/channels/linq.ts` to this. Keep the name that was written inside `connectLinqCredentials`:
@@ -190,7 +200,9 @@ export const card = {
   },
   pace: "Quick and casual, like texting. Each message wants a reply soon.",
   turn: "One message is one turn. Messages sent together are one turn, and get one reply.",
-  shows: "Words only.",
+  shows: "Words, pictures and voice messages.",
+  media: { pictures: true, sound: true },
+  files: true,
   group: false,
   who: "sure" as const,
   // This channel posts invitations as messages of their own, and a friend writes to this number.
@@ -203,7 +215,7 @@ const credentials = connectLinqCredentials("linq/my-world");
 export default linqChannel({
   credentials,
   turnPolicy: "queue",
-  // Sends replies in words and posts each invitation separately. When the model can't be reached,
+  // Sends replies with media and posts each invitation separately. When the model can't be reached,
   // players get one plain text and never the cause.
   events: linqEvents(credentials),
   // Linq's adapter drops blank lines when it converts markdown. Replies are plain text, so send them as they are.
@@ -248,6 +260,7 @@ export default world({
   url: WORLD,
   live: LIVE,
   cards: { eve, linq },
+  desk: process.env.MEDIA_DESK_URL || undefined,
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,
   door: WHO,

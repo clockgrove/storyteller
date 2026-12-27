@@ -121,7 +121,7 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
     : { recording: { bytes, type, name: nameOf("recording", type), transcript: found.words } };
 }
 
-/** The desk reads the world's answers itself, so they go to it as they came. */
+/** Check the projected answer against the desk contract. Only the radio needs spoken lines. */
 const asPicture = ({ radio, ...answer }: Record<string, unknown>) => decodePrivateGameAnswer(answer);
 const asAnswers = ({ answer, before }: Pair) => [asPicture(answer), before ? asPicture(before) : undefined] as const;
 const deskFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });

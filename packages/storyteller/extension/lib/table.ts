@@ -319,11 +319,12 @@ export function table(config: () => TableConfig, saved: Saved) {
     if (!filesFor(config(), channelOf(ctx))) return refuse("words-only", "Photos and recordings can't be sent here. Tell them to say it in words.");
     const at = gameAt(slot);
     if (!at) return refuse("no-game", "No game has started in this conversation. Start one.");
-    // A thing is named as the player's last look had it, which a shared game forgets with each message.
+    // Resolve a name against what is still here for this guest.
     if (wish.remove !== undefined) {
       const recent = await newsLive(config().url, slot, ctx.abortSignal);
       if (recent.error) return recent;
-      return { ...recent, ...await remove(at, slot, wish.remove, ctx.abortSignal) };
+      const removed = await remove(at, slot, wish.remove, ctx.abortSignal);
+      return { since: recent.since, ...removed };
     }
     return wish.agree === undefined ? {} : answered(at, slot, ctx.session.turn.sequence, steered(ctx), wish.agree, ctx.abortSignal);
   }

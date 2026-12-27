@@ -23,7 +23,10 @@ test("private play waits for consent and keeps attachments out of the model", { 
   const turns = () => lines<{ messages: { role: string }[] }>("model.jsonl").filter(({ messages }) => messages.at(-1)!.role === "user").length;
 
   await gets(ADA, "hi, I'm Ada");
-  const [reply] = await gets(ADA, "do go mouth", 2, photo("attachment-1", "SECRET-CAT"));
+  const [reply] = await gets(ADA, "do go mouth", 2, [
+    ...photo("attachment-1", "SECRET-CAT"),
+    { ref: "attachment-movie", type: "video/quicktime", name: "attachment-1.mov", size: 10 },
+  ]);
   assert.match(reply!.text, /who will see it/, said());
   assert.equal(turns(), 2);
   assert.deepEqual([files.desk, lines("deleted.jsonl")], [[], []]);

@@ -13,7 +13,13 @@ Use a world running **Clockgrove 0.325.0 or later** with guest play enabled. The
 
 Try “go north and wait”, “take that back”, “what did I miss?”, “why did that happen?”, “give me a hint” or “how does the game stand?”. If someone asks to undo something that affects you, answer yes or no. Say “leave” and later “come back” to return as yourself. To start over, ask and then confirm in your next message.
 
-Towns use the same guest play tools. Everyone joins the town directly. Pictures and sounds are described in words, and players cannot send files. Worlds offering only the older tools are unsupported.
+Towns use the same guest play tools. Everyone joins the town directly. Private worlds and towns share the same optional media setup. Worlds offering only the older tools are unsupported.
+
+## Pictures, sound and players’ files by text
+
+Use the [Linq channel setup](template/README.md#pictures-sound-and-files) for either kind of world. Set `WORLD_URL` to the world’s MCP endpoint, `MEDIA_DESK_URL` to its trusted desk and `STORYTELLER_SECRET` to a stable private value. Only towns need `WORLD_LIVE=true`. The world controls which media guests may use.
+
+Players can say “no more pictures”, “turn sound on” or “let me hear this place”. Text a photo or voice memo, read the notice and reply yes. After it passes, try “leave my photo here”, “show me the photograph” or “delete my photo”. Films come in words.
 
 ## Work on this repository
 
