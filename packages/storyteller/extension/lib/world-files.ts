@@ -1,7 +1,4 @@
-/**
- * The world's routes for a photo or recording in a private game, called with the player's own game token. The world
- * makes the media desk's ticket and streams the file to the desk. `@clockgrove/client` has no calls for these.
- */
+/** Guest file routes use the same scope and bearer as guest play. No file crosses the model boundary. */
 
 import { isJson, type Json, type WorldReply } from "./world.ts";
 
@@ -11,7 +8,7 @@ export type FileKind = "photo" | "sound";
 export interface GameAt {
   /** The world's MCP address. Its other routes are beside it. */
   mcp: string;
-  gameId: string;
+  gameId: string | null;
   token: string;
 }
 
@@ -40,19 +37,32 @@ export interface Standing {
   uploads: Checked[];
 }
 
-/** What was shown or played last, with the world's pass to open its file. The pass is good for five minutes. */
+/** The event the world verifies against the viewer's credential. */
 export interface Found {
-  thing: string;
-  pass: string;
+  event: string;
   medium: "photograph" | "recording";
   words: string;
 }
 
 const WAIT_MS = 20_000;
 
-async function ask(at: GameAt, path: string, body: BodyInit, signal: AbortSignal | undefined): Promise<Response> {
-  return fetch(new URL(`v1/private-games/${encodeURIComponent(at.gameId)}/${path}`, at.mcp), {
-    method: "POST", body, redirect: "error", signal: AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(signal ? [signal] : [])]),
+/** Read scope from the world, never from tool arguments or an unverified token. */
+export async function scopeOf(at: GameAt, signal: AbortSignal) {
+  const response = await fetch(new URL("v1/private-games/guest", at.mcp), {
+    headers: { authorization: `Bearer ${at.token}` }, redirect: "error", signal,
+  });
+  if (!response.ok) throw new Error("Guest unavailable");
+  const { tenantId, worldId, timelineId, spaceId } = (await response.json()).scope;
+  if (![tenantId, worldId, timelineId, spaceId].every(id => typeof id === "string" && id)
+    || (at.gameId && at.gameId !== worldId)) throw new Error("Invalid guest scope");
+  return { tenantId, worldId, timelineId, spaceId };
+}
+
+export async function ask(at: GameAt, path: string, body: Json, abort?: AbortSignal): Promise<Response> {
+  const signal = AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(abort ? [abort] : [])]);
+  const scope = await scopeOf(at, signal);
+  return fetch(new URL(`v1/runtime/${path}`, at.mcp), {
+    method: "POST", body: JSON.stringify({ ...body, ...scope }), redirect: "error", signal,
     headers: { authorization: `Bearer ${at.token}`, "content-type": "application/json" },
   });
 }
@@ -66,7 +76,7 @@ async function answerOf(response: Response): Promise<WorldReply> {
 
 /** The error is dropped on purpose: it can quote the request, which holds the game's token. */
 const post = (at: GameAt, path: string, body: Json, signal?: AbortSignal): Promise<WorldReply> =>
-  ask(at, path, JSON.stringify(body), signal).then(answerOf).catch(() => ({ reached: false }));
+  ask(at, path, body, signal).then(answerOf).catch(() => ({ reached: false }));
 
 const checkedOf = (value: unknown): Checked[] =>
   isJson(value) && typeof value.uploadId === "string" && typeof value.state === "string" ? [value as unknown as Checked] : [];
@@ -79,7 +89,9 @@ export async function standing(at: GameAt, signal?: AbortSignal): Promise<Standi
   if (!reached || !isJson(value?.notice)) return undefined;
   const { version, seenBy, checkedBy, deleting } = value.notice as unknown as Notice;
   // Nobody checks anything in a world that takes neither photos nor recordings.
-  if (typeof version !== "string" || !Array.isArray(checkedBy) || checkedBy.length === 0) return null;
+  if (!Array.isArray(checkedBy) || checkedBy.length === 0) return null;
+  if (![version, seenBy, deleting].every(field => typeof field === "string" && field.trim())
+    || !checkedBy.every(check => check && typeof check.service === "string" && typeof check.does === "string")) return undefined;
   return { notice: { version, seenBy, checkedBy, deleting }, agreed: value.agreed === true, uploads: (Array.isArray(value.uploads) ? value.uploads : []).flatMap(checkedOf) };
 }
 
@@ -87,15 +99,17 @@ export async function standing(at: GameAt, signal?: AbortSignal): Promise<Standi
 export async function agree(at: GameAt, notice: string | false, signal?: AbortSignal): Promise<"done" | "changed" | "failed"> {
   const { reached, value } = await post(at, "media/consent", { version: 1, agree: notice }, signal);
   if (reached && value.error === "media_notice_changed") return "changed";
-  return reached && !value.error ? "done" : "failed";
+  return reached && value.agreed === (notice !== false) ? "done" : "failed";
 }
 
 /** Passes on one file and waits for its check, which can take a minute and a half. Null when no answer came back. */
 export async function send(at: GameAt, kind: FileKind, bytes: Uint8Array, waitMs: number): Promise<{ checked?: Checked; reason?: string } | null> {
   try {
-    const url = new URL(`v1/private-games/${encodeURIComponent(at.gameId)}/media/send?version=1&kind=${kind}`, at.mcp);
+    const signal = AbortSignal.timeout(waitMs);
+    const query = new URLSearchParams({ version: "1", ...await scopeOf(at, signal), kind });
+    const url = new URL(`v1/runtime/media/send?${query}`, at.mcp);
     const { reached, value } = await answerOf(await fetch(url, {
-      method: "POST", body: Buffer.from(bytes), redirect: "error", signal: AbortSignal.timeout(waitMs),
+      method: "POST", body: Buffer.from(bytes), redirect: "error", signal,
       headers: { authorization: `Bearer ${at.token}`, "content-type": "application/octet-stream" },
     }));
     const [checked] = checkedOf(value?.upload);
@@ -119,15 +133,13 @@ export async function erase(at: GameAt, which: { thing: string } | { item: strin
   return reached && value.erased === true ? "done" : reached && value.error === "media_item_not_found" ? "none" : "failed";
 }
 
-/** Does an action as the world's tool does, where the answer keeps the pass that opens what was shown or played. */
-export const actHere = (at: GameAt, action: Json, signal?: AbortSignal): Promise<WorldReply> => post(at, "act", action, signal);
-
-/** The file of what the player just found, or null when the world won't open it. */
-export async function openFound(at: GameAt, { thing, pass }: Found): Promise<{ bytes: Uint8Array; type: string } | null> {
-  const response = await ask(at, "media/file", JSON.stringify({ version: 1, thing, pass, presents: "both" }), undefined);
-  if (!response.ok) {
+/** Only the world can open a particular event for this guest. */
+export async function openFound(at: GameAt, { event, medium }: Found): Promise<{ bytes: Uint8Array; type: string } | null> {
+  const response = await ask(at, "media/file", { version: 1, event, presents: "both" });
+  const type = response.headers.get("content-type")?.split(";")[0] ?? "";
+  if (!response.ok || !type.startsWith(medium === "photograph" ? "image/" : "audio/")) {
     await response.body?.cancel();
     return null;
   }
-  return { bytes: new Uint8Array(await response.arrayBuffer()), type: response.headers.get("content-type")?.split(";")[0] ?? "" };
+  return { bytes: new Uint8Array(await response.arrayBuffer()), type };
 }

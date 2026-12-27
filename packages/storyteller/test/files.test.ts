@@ -57,7 +57,7 @@ function service() {
 function phone({ number = "+15551234567", config = {} as Partial<TableConfig>, voice = true } = {}) {
   const linq = service();
   const saved = savedState();
-  const players = table(() => ({ url: cave.url, secret: SECRET, cards: { phone: card }, ...config }), saved, cave.fixture);
+  const players = table(() => ({ url: cave.url, secret: SECRET, cards: { phone: card }, ...config }), saved);
   const chat = `chat-${Math.random()}`;
   const sent: Sent[] = [];
   /** All that a model was given. */
@@ -234,7 +234,7 @@ test("words and a file in one message are one turn: one reply for both, whatever
   // The message that begins the game can carry one too.
   const bo = phone({ number: "+15559876543" });
   const first = await bo.says([bo.linq.file("photo", "a face")], [bo.start]);
-  assert.ok(first.told.opening && noticeIn(first.told));
+  assert.ok(first.told.place && noticeIn(first.told));
 });
 
 test("the storyteller's model is given no file, reference, pass or token", async () => {
@@ -275,7 +275,7 @@ test("a photo sent to a game the world no longer has isn't told that the world t
   const ada = await agreed();
   cave.games.pop();
   const { told, then } = await ada.says([ada.linq.file("photo", "a cat")], [ada.look]);
-  assert.equal(told.error, "game-gone");
+  assert.equal(told.error, "guest-gone");
   assert.match(String(told.files), /game is over.*send it again once they have started a new one/);
   assert.deepEqual([then, files.desk, ada.linq.log], [[], [], []]);
 });

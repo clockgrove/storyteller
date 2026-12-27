@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const engine = import.meta.resolve("clockgrove/clockgrove");
 
-function pack(directory: string, race: boolean) {
+function pack(directory: string, race: boolean, media: boolean) {
   // Reuse the released lighthouse and its seed. Only the clock and visitor rules differ.
   cpSync(new URL("../examples/fixture/", engine), directory, { recursive: true });
   const manifestPath = join(directory, "manifest.json");
@@ -21,13 +21,31 @@ function pack(directory: string, race: boolean) {
   function policy(name: string, changes: object) {
     const path = "policies/" + name + ".json";
     const file = join(directory, "resources", path);
-    const content = JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...changes });
+    const policy = JSON.parse(readFileSync(file, "utf8"));
+    if (media && name === "visitors") {
+      policy.entities.find((entry: { id: string }) => entry.id === "beacon.larder").media = {
+        kind: "film", description: "The ship rounds the cape.",
+      };
+    }
+    const content = JSON.stringify({ ...policy, ...changes });
     writeFileSync(file, content);
     manifest.policies.find((p: { path: string }) => p.path === path).sha256 = createHash("sha256").update(content).digest("hex");
   }
   policy("clock", { time: "play" });
   policy("visitors", {
     sharedGuests: true,
+    ...(media && {
+      mobility: {
+        archetypes: [], acceptsGifts: [],
+        bindings: [{ policyId: "carry", policyVersion: "v1", scopeType: "world", scopeId: manifest.id, rules: { drop: "allow", moveWithinSpace: "allow" } }],
+      },
+      allowedMedia: ["picture", "ambient_sound", "voice"], guestMedia: ["picture", "ambient_sound", "voice"],
+      bringing: {
+        level: "full",
+        photograph: { becomes: "photograph", needsLight: false, perVisitor: 5, worldTotal: 10 },
+        recording: { becomes: "tape", needsPlayer: false, perVisitor: 5, worldTotal: 10 },
+      },
+    }),
     games: [{
       id: "race", name: "Race", about: "Race to the gallery.", players: { min: 2, max: 2 }, start: { on: "players" },
       endings: [{
@@ -55,7 +73,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, desk?: { MEDIA_DESK: string; MEDIA_DESK_SIGNING_JWK: string }) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -73,10 +91,10 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race),
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(desk)),
     "--port", "0", "--client-origin", callback], {
     env: {
-      ...process.env, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
+      ...process.env, ...desk, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
       NODE_EXTRA_CA_CERTS: cert, SSL_CERT_FILE: cert,
     },
     stdio: ["ignore", "pipe", "pipe"],

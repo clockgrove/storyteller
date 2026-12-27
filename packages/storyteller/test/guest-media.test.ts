@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, type TestContext } from "node:test";
+import { jwtVerify, SignJWT } from "jose";
+
+import { DEFAULT_CARD } from "../extension/lib/card.ts";
+import { deliver, FILES_ATTRIBUTE, noticeIn, sealFiles, takesFiles, ticketIn, type Upload } from "../extension/lib/media.ts";
+import { table } from "../extension/lib/table.ts";
+import { toModelOutput } from "../extension/lib/ticket.ts";
+import type { Json } from "../extension/lib/world.ts";
+import { savedState, texter, from } from "./fake-world.ts";
+import { world } from "./local-world.ts";
+
+/** Loopback desk. The real world verifies its receipts and signs its own requests. */
+async function deskFor(t: TestContext) {
+  const desk = generateKeyPairSync("ed25519");
+  const worldKey = generateKeyPairSync("ed25519");
+  const files = new Map<string, { bytes: Buffer; type: string }>();
+  const budget = { spent: false };
+  const calls: string[] = [];
+  const turns: Json[] = [];
+  const server = createServer(async (req, res) => {
+    const path = req.url!;
+    const send = (body: Json) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    const { payload } = await jwtVerify(req.headers.authorization!.slice(7), worldKey.publicKey, { audience: "clockgrove-media-desk" });
+    calls.push(path);
+    if (path === "/budget") return send(budget);
+    if (path === "/intake") {
+      const item = randomUUID();
+      const { kind, keep, iss, sub } = payload;
+      files.set(item, { bytes, type: kind === "photo" ? "image/jpeg" : "audio/mp4" });
+      const receipt = await new SignJWT({ item, kind, keep, words: "Red sails." })
+        .setProtectedHeader({ alg: "EdDSA", typ: "media-receipt+jwt" })
+        .setIssuer("clockgrove-media-desk").setAudience(iss!).setSubject(sub!).setIssuedAt().setExpirationTime("3m").sign(desk.privateKey);
+      return send({ status: "passed", item, receipt });
+    }
+    if (path === "/file") {
+      const file = files.get(String(payload.item))!;
+      return res.writeHead(200, { "content-type": file.type }).end(file.bytes);
+    }
+    if (path === "/erase") return send({ erased: files.delete(String(payload.item)) });
+    turns.push(JSON.parse(bytes.toString()));
+    if (path === "/pictures") {
+      const svg = readFileSync(new URL("./desk-picture.svg", import.meta.url), "utf8");
+      return send({ type: "image/svg+xml", svg, alt: "A gallery.", view: {} });
+    }
+    if (path === "/paintings") {
+      return send({ painted: true, madeBy: "ai", type: "image/jpeg", image: "YQ==", alt: "Made by AI. The hall." });
+    }
+    return send({ type: "audio/mpeg", sent: true, madeBy: "ai", label: "Made by AI.", audio: "Yg==",
+      transcript: [{ start: 0, end: 1, speaker: "Ada", words: "Wind." }] });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  return { url, files, calls, turns, budget, env: {
+    MEDIA_DESK: JSON.stringify({ url, publicKey: desk.publicKey.export({ format: "jwk" }) }),
+    MEDIA_DESK_SIGNING_JWK: JSON.stringify(worldKey.privateKey.export({ format: "jwk" })),
+  } };
+}
+
+test("local guests get only their turn and control files and sound in private worlds and towns", async t => {
+  const desk = await deskFor(t);
+  const { url } = await world(t, async () => new Response(), false, desk.env);
+  assert.equal(await takesFiles(url), true, "the messaging service can discover guest uploads");
+  const secret = "a secret of the owner's own";
+  const cards = { phone: { ...DEFAULT_CARD, media: { pictures: true, sound: true }, files: true } };
+  for (const live of [false, true]) {
+    const player = table(() => ({ url, live, desk: desk.url, secret, cards }), savedState());
+    let n = 0;
+    const ctx = (upload?: Upload) => ({
+      ...from({ ...texter("+15551234567"), attributes: upload ? { [FILES_ATTRIBUTE]: sealFiles([upload], secret) } : {} }, ++n),
+      conversation: { channel: { kind: "channel:phone" } },
+    });
+    const posted: string[] = [];
+    const reply = async (answer: Json) => {
+      assert.doesNotMatch(JSON.stringify(toModelOutput(answer)), /private-ref|private-bytes|https?:|mediaPass|storyteller_files/);
+      const work: Promise<unknown>[] = [];
+      posted.length = 0;
+      await deliver({ text: "Words", secret, ticket: ticketIn(answer) }, {
+        post: async (words, picture) => posted.push(picture ? picture.type === "image/png" ? "PNG" : Buffer.from(picture.bytes).toString() : words),
+        voice: async clip => posted.push(clip.name),
+        files: { open: async () => Buffer.from("private-bytes"), forget: async () => {} },
+      }, promise => work.push(promise));
+      await Promise.all(work);
+    };
+    const start = await player.start(ctx());
+    assert.equal(start.place, "Lighthouse hall");
+    await reply(start);
+    assert.deepEqual(posted, ["Words", "a"], desk.calls.join());
+    const opened = desk.calls.filter(path => path === "/file").length;
+    const film = await player.act([{ do: "view or play Larder" }], ctx());
+    assert.match(JSON.stringify(film.steps), /The ship rounds the cape/);
+    await reply(film);
+    assert.deepEqual(posted, ["Words"]);
+    assert.equal(desk.calls.filter(path => path === "/file").length, opened);
+    await reply(await player.media(ctx(), { pictures: "off", sound: "on", play: true }));
+    assert.ok(posted.includes("place.mp3"));
+    await reply(await player.act([{ do: "go north" }], ctx()));
+    assert.deepEqual(posted, ["Words", "turn.mp3"]);
+    const radio = desk.turns.at(-1)!.world as Json;
+    assert.equal((radio.place as Json).name, "Chart gallery");
+    assert.doesNotMatch(JSON.stringify(desk.turns), /token|invitation|howTo|undoId|private-ref/);
+    await player.media(ctx(), { sound: "off" });
+    const other = table(() => ({ url, live, desk: desk.url, secret, cards }), savedState());
+    const friend = () => ({ ...from(texter("+15559876543"), ++n, "friend"), conversation: { channel: { kind: "channel:phone" } } });
+    if (live) await other.start(friend());
+    else {
+      const invitation = await player.invite(ctx());
+      await other.join(friend(), String(invitation.forward).match(/Invitation: (\S+)/)![1]!);
+    }
+    const moved = await other.act([{ do: "go north" }], friend());
+    assert.equal((moved.now as Json).place, "Chart gallery");
+    let picture = "";
+    const fallback: string[] = [];
+    await deliver({ text: "Gallery", secret, ticket: ticketIn(moved) }, {
+      post: async (words, image) => {
+        if (image) {
+          picture = image.type;
+          throw new Error("App declined picture");
+        }
+        fallback.push(words);
+      },
+    }, () => {});
+    assert.equal(picture, "image/png");
+    assert.deepEqual(fallback, ["Gallery"]);
+    const notice = await player.news(ctx({ kind: "photo", ref: "private-ref" }));
+    assert.match(noticeIn(notice) ?? "", /who will see it[^]*checked first/);
+    assert.equal(desk.files.size, 0);
+    await reply(await player.photos(ctx(), { agree: true }));
+    assert.match(posted.join(), /passed the check/);
+    const left = await player.act([{ do: "leave your photo here" }], ctx());
+    assert.deepEqual((left.steps as Json[]).map(step => step.did), ["leave your photo here", "drop your photo"]);
+    const found = await other.act([{ do: "view or play photograph" }], friend());
+    assert.match(JSON.stringify(found.steps), /Red sails/);
+    await reply(found);
+    assert.deepEqual(posted, ["private-bytes"]);
+    assert.match(String((await player.photos(ctx(), { remove: "photograph" })).files), /deleted for good/);
+    assert.equal(desk.files.size, 0);
+
+    await reply(await player.news(ctx({ kind: "sound", ref: "private-ref-2" })));
+    assert.match(posted.join(), /passed the check/);
+    await player.act([{ do: "leave your recording here" }], ctx());
+    const played = await other.act([{ do: "play tape" }], friend());
+    assert.match(JSON.stringify(played.steps), /Red sails/);
+    await reply(played);
+    assert.deepEqual(posted, ["Words", "recording.m4a"]);
+    assert.match(String((await player.photos(ctx(), { remove: "tape" })).files), /deleted for good/);
+    assert.equal(desk.files.size, 0);
+  }
+
+  desk.budget.spent = true;
+  const town = table(() => ({ url, live: true, desk: desk.url, secret, cards }), savedState());
+  const ctx = (n: number) => ({ ...from(texter("+15550000001"), n), conversation: { channel: { kind: "channel:phone" } } });
+  await town.start(ctx(1));
+  const refused = await town.media(ctx(2), { pictures: "on", sound: "on" });
+  assert.match(JSON.stringify(refused.cannot), /budget/);
+});
+
+test("a town without guest media explains its policy and delivers only words", async t => {
+  const desk = await deskFor(t);
+  const { url } = await world(t, async () => new Response(), false);
+  const secret = "a secret of the owner's own";
+  const cards = { phone: { ...DEFAULT_CARD, media: { pictures: true, sound: true } } };
+  const town = table(() => ({ url, live: true, desk: desk.url, secret, cards }), savedState());
+  const ctx = (n: number) => ({ ...from(texter("+15550000001"), n), conversation: { channel: { kind: "channel:phone" } } });
+  const start = await town.start(ctx(1));
+  assert.equal(start.place, "Lighthouse hall");
+  const answer = await town.media(ctx(2), { pictures: "on", sound: "on", play: true });
+  const reason = "This world doesn't offer this kind of media, so it comes to you in words.";
+  assert.deepEqual(answer.cannot, [reason]);
+  const posted: string[] = [];
+  const work: Promise<unknown>[] = [];
+  await deliver({ text: reason, secret, ticket: ticketIn(answer) }, {
+    post: async (words, picture) => posted.push(picture ? "picture" : words),
+    voice: async clip => posted.push(clip.name),
+  }, promise => work.push(promise));
+  await Promise.all(work);
+  assert.deepEqual(posted, [reason]);
+  assert.deepEqual(desk.calls, []);
+});

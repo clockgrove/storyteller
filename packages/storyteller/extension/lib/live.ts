@@ -8,6 +8,9 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
 import { callFor, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
+import { newFiles } from "./files.ts";
+import { restarted, saw, visibleTurn } from "./showing.ts";
+import type { Found } from "./world-files.ts";
 import { list, lookAt, NO_RULE, text, wayTo } from "./view.ts";
 import { callGuest, isJson, type Json } from "./world.ts";
 
@@ -22,9 +25,17 @@ const unknown = (value: Json) => value.error === "invalid-token" || value.status
 const failed = (value: Json) => value.ok === false || Boolean(value.error);
 
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
-function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json): { recent: Recent; problem?: Json } {
+function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = true): { recent: Recent; problem?: Json } {
   const { known: before, game } = slot.get();
   const { scene, known } = readPlace(look, answer.may, before, game?.guestId ?? null);
+  const { files, showing } = slot.get();
+  for (const { called, item } of files?.ready ?? []) {
+    for (const label of [`leave ${called} here`, `take out ${called}`]) scene.actions[label] = { kind: "bring", args: { item } };
+  }
+  if (showing && game && !answer.unobserved) {
+    const turn = visibleTurn(look, answer, game.guestId, game.gameId);
+    slot.update(thread => ({ ...thread, showing: saw(showing, turn, outcome ? "acted" : full ? "looked" : "checked") }));
+  }
   const undo = isJson(look.undo) ? look.undo : null;
   const undoId = undo?.needsYou === true ? text(undo.undoId) : undefined;
   const visitors = list(look.people).filter(({ id }) => id !== game?.guestId).map(({ name }) => text(name));
@@ -53,6 +64,11 @@ const clean = (slot: Slot, value: Json, before: Record<string, string>): Json =>
   return game ? hide(value, game, { ...known, names: { ...before, ...known.names } }) : value;
 };
 
+function fresh(slot: Slot) {
+  const { showing, files } = slot.get();
+  return { ...newThread(), showing: restarted(showing), files: files && newFiles() };
+}
+
 /** Joins as a new guest, or as the same one again when `game` is given. A return keeps the private world id. */
 async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent; howTo: unknown }> {
   const reply = await callGuest(url, "play_join", game ? { token: game.token } : {}, signal);
@@ -62,7 +78,7 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
   if (token && (token !== game?.token || !failed(value))) {
     const guestId = typeof value.personaId === "string" ? value.personaId : (game?.guestId ?? null);
     const narrator = value.narrator ?? game?.narrator ?? null;
-    slot.update((thread) => ({ ...(game ? thread : newThread()), left: false, game: { gameId: game?.gameId ?? null, token, guestId, narrator } }));
+    slot.update((thread) => ({ ...(game ? thread : fresh(slot)), left: false, game: { gameId: game?.gameId ?? null, token, guestId, narrator } }));
   }
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(value)) {
@@ -77,7 +93,7 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
 }
 
 /** Reads the place as it is now, and what went on since the last call. */
-async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent }> {
+async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal, full = false): Promise<{ refused: Json } | { recent: Recent }> {
   if (slot.get().left) {
     return { refused: refuse("left-world", "The player left this world. Ask if they want to come back. If they do, use the return tool to bring them back as the same guest.") };
   }
@@ -93,7 +109,7 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal)
   }
   if (failed(reply.value)) return { refused: refuse("world-refused", text(reply.value.reason) || "The world would not answer just now. Tell the player.") };
   if (!isJson(reply.value.look)) return { refused: UNREACHABLE };
-  const { recent, problem } = takeIn(slot, reply.value.look, reply.value);
+  const { recent, problem } = takeIn(slot, reply.value.look, reply.value, undefined, full);
   return problem ? { refused: { ...recent, ...problem } } : { recent };
 }
 
@@ -127,7 +143,7 @@ export const news = (url: string, slot: Slot, signal?: AbortSignal) => read(url,
 async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal): Promise<Json> {
   const { game, known: { names } } = slot.get();
   if (!game) return NOT_IN;
-  const now = await arrive(url, slot, game, signal);
+  const now = await arrive(url, slot, game, signal, full);
   return clean(slot, "refused" in now ? now.refused : { ...now.recent, now: show(slot, full) }, names);
 }
 
@@ -135,11 +151,11 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
  * Tells what went on since the last call, then does the wishes in order in the place as it is now. It
  * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
-export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal): Promise<Json> {
+export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void): Promise<Json> {
   const { game, resultLost, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
-  const now = await arrive(url, slot, game, signal);
+  const now = await arrive(url, slot, game, signal, wishes.some(wish => /^look around$/i.test(wish.do.trim())));
   if ("refused" in now) return clean(slot, { ...now.refused, notDone: wishes.map((wish) => wish.do) }, names);
   const steps: Json[] = [];
   const left = [...wishes];
@@ -159,11 +175,12 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
       if (way.length === 0) steps.push({ note: `The player is already there: ${scene.place}.` });
       continue;
     }
-    const step = await one(url, slot, game, wish, call, signal);
+    const step = await one(url, slot, game, wish, call, signal, opens);
     steps.push(step.told);
     left.shift();
     lost = step.lost;
     if (step.stop) break;
+    if (step.drop) left.unshift({ do: "drop " + step.drop });
   }
   return clean(slot, {
     ...now.recent, steps, ...(left.length > 0 ? { notDone: left.map((wish) => wish.do) } : {}),
@@ -189,7 +206,7 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal): Promise<{ told: Json; stop: boolean; lost?: Json | undefined }> {
+async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
   const { scene, known: { names } } = slot.get();
   if (!call) {
     const seen = lookAt(scene!, wish.do);
@@ -221,6 +238,20 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     return { told: { tried: wish.do, refused: reason, ...(after && "recent" in after ? meanwhile(after.recent) : {}) }, stop: true, lost: after && "refused" in after ? after.refused : undefined };
   }
   const { outcome } = value;
+  const brought = call.kind === "bring" && outcome.status === "committed";
+  if (brought) slot.update(thread => ({
+    ...thread,
+    known: { ...thread.known, names: { ...thread.known.names, [text(outcome.thingId)]: wish.do.replace(/^(leave|take out) | here$/gi, "") } },
+    files: thread.files && { ...thread.files,
+      ready: thread.files.ready.filter(({ item }) => item !== call.args.item),
+      brought: [...thread.files.brought, text(call.args.item)],
+    },
+  }));
+  const media = isJson(value.media) ? value.media : null;
+  const medium = media?.kind === "picture" ? "photograph" : media?.kind === "voice" ? "recording" : null;
+  if (medium && outcome.status === "committed" && typeof outcome.eventId === "string") {
+    opens?.({ event: outcome.eventId, medium, words: text(media?.words) });
+  }
   let recent: Recent = { since: [] };
   let lost: Json | undefined;
   if (isJson(value.look)) {
@@ -238,6 +269,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const reply = isJson(outcome.reply) ? outcome.reply : null;
   const speaker = reply && isJson(reply.speaker) ? reply.speaker : {};
   const told: Json = {
+    ...(media && text(media.words) ? { shown: text(media.words) } : {}),
     [refused ? "tried" : "did"]: wish.do,
     ...(refused ? refusal(outcome) : {}),
     ...(outcome.status === "waiting" ? { waiting: true } : {}),
@@ -249,7 +281,10 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     ...meanwhile(recent),
     ...(went ? { place: arrived.place, description: arrived.description, here: arrived.here, people: arrived.people } : {}),
   };
-  return { told, lost, stop: refused || (!game.gameId && (Boolean(reply) || recent.since.some(spoken))) || !slot.get().scene };
+  const leaving = brought && /^leave /i.test(wish.do);
+  const drop = leaving ? slot.get().known.names[text(outcome.thingId)] : undefined;
+  if (leaving && !drop) told.note = "It came into the world, but could not be put down here.";
+  return { told, drop, lost, stop: Boolean(media) || refused || (!game.gameId && (Boolean(reply) || recent.since.some(spoken))) || !slot.get().scene };
 }
 
 /** What went on while the player acted, which is as fresh as the act itself. */
@@ -286,7 +321,7 @@ export async function begin(url: string, slot: Slot, turn: number, steered: bool
     return refuse(invitation ? "invitation-refused" : "world-refused", invitation ? "That invitation could not be used. Ask for a fresh invitation." : "The world would not let them in.");
   }
   const guestId = text(value.personaId) || null;
-  slot.update(() => ({ ...newThread(), called: called ?? null, game: { gameId, token, guestId, narrator: value.narrator } }));
+  slot.update(() => ({ ...fresh(slot), called: called ?? null, game: { gameId, token, guestId, narrator: value.narrator } }));
   const { recent, problem } = takeIn(slot, value.look, value);
   return clean(slot, { ...recent, howTo: value.howTo, ...(problem ?? show(slot, true)) }, {});
 }

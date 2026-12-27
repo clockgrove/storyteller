@@ -2,6 +2,7 @@
 
 import { MEDIA_DESK_RETURN_AFTER_MS } from "@clockgrove/client";
 
+import { list, text } from "./view.ts";
 import { isJson, type Json } from "./world.ts";
 
 /** One of the world's answers, as the world gave it, and the one the player was shown before it. */
@@ -55,6 +56,33 @@ export function opened(showing: Showing, sequence: number, now: number): Showing
 export const restarted = (showing: Showing | null): Showing | null =>
   showing && { ...showing, turn: newTurn(showing.turn.sequence), pass: null };
 
+/** Only facts in this guest's look and perceptions, never the envelope, other guests' answers or credentials. */
+export function visibleTurn(look: Json, answer: Json, guestId: string | null, world: string | null): Json {
+  const place = isJson(look.place) ? look.place : {};
+  const things = [...list(look.things), ...list(look.made)].map(({ id, name, description, lit }) => ({ id, name, description: text(description), lit }));
+  const inventory = Array.isArray(look.inventory) ? look.inventory.filter(item => typeof item === "string") : [];
+  const outcome = isJson(answer.outcome) ? answer.outcome : {};
+  const perceived = list(answer.items).map(({ text: words, speech }) => {
+    if (isJson(speech) && isJson(speech.speaker)) {
+      const { name, kind } = speech.speaker;
+      return { speech: { speaker: { name, kind }, kind: speech.kind, text: speech.text } };
+    }
+    return { text: text(words) };
+  });
+  return {
+    gameId: world ?? "town", guestId, turn: 0, score: 0, outcome: "playing",
+    // Guest looks omit lighting in ordinary visibility. The desk requires the light field.
+    light: look.light === "dark" || look.light === "lantern" ? look.light : "daylight",
+    look: { ok: true, spaceId: place.id, name: place.name, description: text(place.description),
+      exits: list(look.exits).map(({ id, name, to }) => ({ name: text(id) || text(name), ...(to ? { to, destination: name } : {}) })),
+      entities: things.filter(thing => !inventory.includes(text(thing.id))) },
+    people: list(look.people).filter(person => person.id !== guestId).map(({ id, name }) => ({ id, name, kind: "visitor" })),
+    inventory: inventory.map(id => things.find(thing => thing.id === id) ?? { id, name: "carried item", description: "" }),
+    heard: list(look.heard).map(({ sound, exit, text }) => ({ sound, exit, text })),
+    radio: { perceived, told: text(outcome.text) || text(outcome.reason) || undefined },
+  };
+}
+
 /** Takes in one of the world's answers: to a look, to an action, or asked for only to show it. */
 export function saw(showing: Showing | null, answer: unknown, how: "looked" | "checked" | "acted"): Showing | null {
   if (!showing || !isJson(answer)) return showing;
@@ -65,7 +93,6 @@ export function saw(showing: Showing | null, answer: unknown, how: "looked" | "c
   };
 }
 
-const list = (value: unknown) => (Array.isArray(value) ? value.filter(isJson) : []);
 
 /** All of an answer that a picture would draw, without its words. */
 function visible({ look, light, inventory, people }: Json): string {
@@ -91,6 +118,6 @@ export function due({ pictures, sound, turn: { before, answer, back, looked, act
     picture: pictures ? picture : null,
     react: acted !== null && !changed && !(pictures && picture),
     clip: asked || (back && sound !== "off"),
-    voiced: sound === "on" && (acted !== null || looked),
+    voiced: sound === "on" && answer !== null && (!asked || acted !== null || looked),
   };
 }

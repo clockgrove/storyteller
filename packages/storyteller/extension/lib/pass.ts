@@ -1,6 +1,6 @@
-/** Private games use their own media settings. Live play is words-only. */
+import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient } from "@clockgrove/client";
 
-import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, PrivateGameClient } from "@clockgrove/client";
+import { scopeOf, type GameAt } from "./world-files.ts";
 
 export const KINDS = ["picture", "ambient_sound", "voice"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -19,16 +19,20 @@ export const NONE = inWords(NO_MEDIA);
 export const UNASKED = inWords("The world couldn't be asked for pictures and sound just now, so it comes in words. They can ask again in a minute.");
 
 /** The world's answer about media, or null when it couldn't be asked. Only a 403 is its no: a full or busy world may say yes later. */
-export async function askForPass(mcp: string, gameId: string, token: string, signal: AbortSignal): Promise<Pass | null> {
-  // The client uses root paths, but a world may be served below the root. Never redirect the player's token.
-  const send: typeof fetch = (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    return fetch(new URL(path.slice(1), mcp), { ...init, signal, redirect: "error" });
-  };
-  const presentation = { presents: "both", forms: ["descriptions"] } as const;
+export async function askForPass(at: GameAt, signal: AbortSignal): Promise<Pass | null> {
   try {
-    const client = new PrivateGameClient(new URL(mcp).origin, send);
-    const { media, mediaPass } = await client.readSettings(gameId, token, presentation);
+    const scope = await scopeOf(at, signal);
+    const base = new URL(".", at.mcp);
+    const client = new WorldClient(base.origin, {
+      fetch: (input, init) => {
+        const endpoint = new URL(input instanceof Request ? input.url : input);
+        endpoint.pathname = base.pathname + endpoint.pathname.slice(1);
+        return fetch(endpoint, { ...init, redirect: "error" });
+      },
+    });
+    const { media, mediaPass } = await client.readSettings(async () => at.token, {
+      ...scope, presents: "both", forms: ["descriptions"],
+    }, signal);
     const refused: Pass["refused"] = mediaPass ? {} : { ...NONE.refused };
     for (const kind of KINDS) {
       const given = media[kind];
@@ -36,9 +40,6 @@ export async function askForPass(mcp: string, gameId: string, token: string, sig
     }
     return { pass: mediaPass ?? null, refused };
   } catch (error) {
-    if (error instanceof ApiRefusal && error.status === 403) return NONE;
-    // Only its status or name: the error itself can quote the request.
-    console.error(`The storyteller could not ask the world for its media pass (${error instanceof ApiRefusal ? error.status : error instanceof Error ? error.name : "unknown"}).`);
-    return null;
+    return error instanceof ApiRefusal && error.status === 403 ? NONE : null;
   }
 }

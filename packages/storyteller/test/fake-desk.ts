@@ -30,7 +30,7 @@ const svg = readFileSync(new URL("./desk-picture.svg", import.meta.url), "utf8")
 export async function fakeDesk(): Promise<FakeDesk> {
   const desk: Omit<FakeDesk, "url" | "close"> = { asked: [], answers: {}, painting: Promise.resolve() };
   const usual = (path: string, { answer }: Json): Json | null => {
-    const place = ((answer as Json).look as Json).name;
+    const place = ((answer as Json | undefined)?.look as Json | undefined)?.name;
     if (path === "/pictures") return { type: "image/svg+xml", svg, alt: `A drawing of the ${place}.`, view: {} };
     if (path === "/paintings") return { painted: true, madeBy: "ai", type: "image/jpeg", image: base64(PAINTING), alt: `Made by AI. A painting of the ${place}.` };
     if (path === "/sounds") return { type: "audio/mpeg", audio: base64(PLACE), transcript: [{ start: 0, end: 10, words: `Wind in the ${place}.` }] };

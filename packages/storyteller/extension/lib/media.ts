@@ -1,10 +1,11 @@
 /** Sends a turn's words with their pictures and sound. The channel does the sending, and this asks the desk. */
 
-import { MediaDeskPictures, MediaDeskRadio, MediaDeskSounds, type PrivateGameAnswer } from "@clockgrove/client";
+import { decodePrivateGameAnswer, MediaDeskPictures, MediaDeskRadio, MediaDeskSounds } from "@clockgrove/client";
 
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
 import { pngOf } from "./png.ts";
+import { isJson } from "./world.ts";
 import type { Pair } from "./showing.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
@@ -101,7 +102,10 @@ export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Ha
   if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, ticket.clip!, hands, voice)));
   if (voice && ticket.voiced) work.push(quietly("send a turn's clip", () => voiced(ticket, ticket.voiced!, hands, voice)));
   if (ticket.silent) work.push(quietly("say why no clip came", () => silence(ticket, ticket.silent!, hands)));
-  if (work.length === 0) return void newest.delete(ticket.thread);
+  if (work.length === 0) {
+    if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
+    return;
+  }
   later(Promise.all(work).then(() => {
     if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
   }));
@@ -117,8 +121,10 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
     : { recording: { bytes, type, name: nameOf("recording", type), transcript: found.words } };
 }
 
-/** The desk reads the world's answers itself, so they go to it as they came. */
-const asAnswers = ({ answer, before }: Pair) => [answer as unknown as PrivateGameAnswer, (before ?? undefined) as unknown as PrivateGameAnswer | undefined] as const;
+/** Check the projected answer against the desk contract. Only the radio needs spoken lines. */
+const asPicture = ({ radio, ...answer }: Record<string, unknown>) => decodePrivateGameAnswer(answer);
+const asAnswers = ({ answer, before }: Pair) => [asPicture(answer), before ? asPicture(before) : undefined] as const;
+const deskFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
 
 /** The world's leave was checked when the ticket was made, and the desk checks the pass again. */
 function settings({ pass }: Ticket) {
@@ -135,7 +141,7 @@ async function pictureFor(ticket: Ticket): Promise<Picture | null> {
     // The client would draw a picture in a refused painting's place, even when a later turn is why.
     fetch: async (input, init) => {
       if (superseded) return new Response(null, { status: 409 });
-      const response = await fetch(input, init);
+      const response = await deskFetch(input, init);
       superseded = response.status === 409;
       return response;
     },
@@ -149,7 +155,7 @@ async function pictureFor(ticket: Ticket): Promise<Picture | null> {
 }
 
 async function clip(ticket: Ticket, pair: Pair & { asked: boolean }, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
-  const desk = new MediaDeskSounds({ deskUrl: ticket.desk! });
+  const desk = new MediaDeskSounds({ deskUrl: ticket.desk!, fetch: deskFetch });
   desk.useSettings(settings(ticket));
   const heard = await desk.clip(...asAnswers(pair));
   if (heard) await voice({ bytes: Buffer.from(heard.audio, "base64"), type: heard.type, name: nameOf("place", heard.type), transcript: heard.transcript.map(({ words }) => words).join("\n") });
@@ -163,9 +169,14 @@ async function silence({ thread }: Ticket, why: string, hands: Hands): Promise<v
 }
 
 async function voiced(ticket: Ticket, pair: Pair, hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
-  const desk = new MediaDeskRadio({ deskUrl: ticket.desk! });
+  const desk = new MediaDeskRadio({ deskUrl: ticket.desk!, fetch: deskFetch });
   desk.useSettings(settings(ticket));
-  const play = await desk.play(...asAnswers(pair));
+  const turn = ({ look, inventory, heard, radio }: Pair["answer"]) => ({
+    look: { ...(isJson(look) ? look : {}), heard, inventory: Array.isArray(inventory) ? inventory.map(item => item.name) : [] },
+    ...(isJson(radio) ? radio : {}),
+  } as unknown as Parameters<MediaDeskRadio["worldTurn"]>[0]);
+  desk.sound(true);
+  const play = await desk.worldTurn(turn(pair.answer), pair.before ? turn(pair.before) : undefined).play;
   if (!play) return;
   if ("told" in play) return silence(ticket, play.told, hands);
   told.delete(ticket.thread);
