@@ -90,7 +90,6 @@ export function saw(showing: Showing | null, answer: unknown, how: "looked" | "c
   };
 }
 
-const list = (value: unknown) => (Array.isArray(value) ? value.filter(isJson) : []);
 
 /** All of an answer that a picture would draw, without its words. */
 function visible({ look, light, inventory, people }: Json): string {
