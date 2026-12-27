@@ -141,6 +141,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     if (name === "play_act") {
       if (receipts.has(key)) return receipts.get(key)!;
       const action = args.action as Json;
+      if (action.kind === "attempt" && action.text === "light lantern" && visitor.place !== "hut") return no(400, "unknown-id", "Not here.");
       const result = act(game, visitor, action.kind === "go" ? { kind: "move", exit: action.exit }
         : action.kind === "attempt" ? { kind: action.text === "light lantern" ? "light" : "pickup" } : { ...action, objectId: action.target ?? action.thingId });
       const opened = result.media as Json | undefined;

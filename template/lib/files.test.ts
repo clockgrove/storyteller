@@ -48,7 +48,7 @@ test("screen photos and recordings, keeping only the still of a Live Photo", asy
     const result = await files.screenWithFiles(auth, "leave this here", arrived);
     assert.equal(result.stopped, null);
     assert.doesNotMatch(JSON.stringify(result), /att-1|a\.jpg|a\.mov/);
-    assert.match(result.text, /photo|recording/i);
+    assert.match(result.text, /photo|voice memo/i);
     assert.ok("storyteller_files" in result.auth.attributes);
   }
   assert.match((await files.screenWithFiles(auth, "", [movie])).stopped!, /videos/);

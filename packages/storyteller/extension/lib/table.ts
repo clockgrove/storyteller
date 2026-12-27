@@ -296,6 +296,11 @@ export function table(config: () => TableConfig, saved: Saved) {
   async function mediaIn(slot: Slot, ctx: TurnContext, { pictures, sound, play: once }: MediaWish): Promise<Json> {
     const shows = showsIn(ctx);
     if (!shows) return refuse("words-only", "Pictures and sound don't come here. Tell them it all comes in words.");
+    if (once && !slot.get().game) return refuse("no-game", "No game has started in this conversation, so there is nothing to hear. Start one.");
+    slot.update((thread) => {
+      const was = thread.showing!;
+      return { ...thread, showing: { ...was, pictures: pictures ? pictures === "on" : was.pictures, sound: sound ?? was.sound, turn: { ...was.turn, asked: was.turn.asked || once === true } } };
+    });
     const recent = once && !slot.get().showing!.turn.answer ? await newsLive(config().url, slot, ctx.abortSignal) : {};
     if (recent.error) return recent;
     const now = slot.get().showing!;
