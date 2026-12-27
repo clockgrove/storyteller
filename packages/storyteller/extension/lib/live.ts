@@ -24,7 +24,7 @@ const failed = (value: Json) => value.ok === false || Boolean(value.error);
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
 function takeIn(slot: Slot, look: Json, answer: Json): { news: News[]; missed: string[] } {
   const { known: before, game } = slot.get();
-  const { scene, known } = readPlace(look, before, game?.guestId ?? null);
+  const { scene, known } = readPlace(look, answer.may, before, game?.guestId ?? null);
   slot.update((thread) => ({ ...thread, scene, known, resultLost: false, over: false }));
   return readNews(answer, scene, before.names);
 }

@@ -33,7 +33,7 @@ export const spoken = (item: News): boolean => !("what" in item);
 const GENERAL = new Set(["say", "emote", "attempt", "wait"]);
 
 /** Reads the world's look into a scene. Names are kept only for who and what is here, so a crowd passing through leaves nothing. */
-export function readPlace(look: Json, known: Known, self: string | null): { scene: Scene; known: Known } {
+export function readPlace(look: Json, may: unknown, known: Known, self: string | null): { scene: Scene; known: Known } {
   const place = isJson(look.place) ? look.place : {};
   const here = text(place.name);
   const residents = list(look.residents);
@@ -45,7 +45,7 @@ export function readPlace(look: Json, known: Known, self: string | null): { scen
   const all = nameAll([...things, ...people.map((person) => ({ ...person, description: looks(person.id) }))], known.names);
   const names = Object.fromEntries([...things, ...people].map(({ id }) => [text(id), all[text(id)] ?? text(id)]));
   const name = (id: unknown) => names[text(id)]!;
-  const offered = list(look.actions);
+  const offered = isJson(may) ? list(may.act) : [];
   const actions: Record<string, Json> = {};
   for (const { kind, exit } of offered) if (kind === "go") actions[`go ${text(exit)}`] = { kind: "go", args: { exit } };
   for (const { id } of visitors) {

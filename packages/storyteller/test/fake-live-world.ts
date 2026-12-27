@@ -66,15 +66,17 @@ export async function liveWorld(): Promise<LiveWorld> {
     const people = others(who).map(speaker);
     const residents = who.at === "inn" ? [KEEPER] : [];
     return {
-      place: { id: `town.${who.at}`, name: place.name, description: place.description },
-      exits: Object.entries(place.exits).map(([id, to]) => ({ id, name: PLACES[to].name, to: `town.${to}` })),
-      things: [...place.things, ...residents.map((resident) => ({ ...resident, description: "She keeps the inn." }))],
-      people, ...(residents.length > 0 ? { residents } : {}),
-      actions: [
+      look: {
+        place: { id: `town.${who.at}`, name: place.name, description: place.description },
+        exits: Object.entries(place.exits).map(([id, to]) => ({ id, name: PLACES[to].name, to: `town.${to}` })),
+        things: [...place.things, ...residents.map((resident) => ({ ...resident, description: "She keeps the inn." }))],
+        people, ...(residents.length > 0 ? { residents } : {}),
+      },
+      may: { act: [
         ...Object.keys(place.exits).map((exit) => ({ kind: "go", exit })), { kind: "say" }, { kind: "attempt" }, { kind: "emote" },
         ...people.map(({ id }) => ({ kind: "whisper", personId: id })), ...residents.map(({ id }) => ({ kind: "talk", personId: id })),
         { kind: "wait" }, { kind: "look", placeId: `town.${who.at}` }, { kind: "wait", placeId: `town.${who.at}` },
-      ],
+      ] },
     };
   };
   const unread = (who: Body): Json => {
@@ -102,14 +104,14 @@ export async function liveWorld(): Promise<LiveWorld> {
     },
   };
 
-  let pending: Json | undefined;
+  const pending = new Map<string, Json>();
   const answer = (name: string, args: Json): Json => {
     if (!world.open) return refused(403, "guests-not-shared", "This world does not let guests join its shared space.");
     if (name === "play_join" && args.token === undefined) {
       const guest = add("", "square", "persona-guest-");
       world.guests.push(guest);
       others(guest).forEach((other) => tell(other, { category: "join", text: `${guest.name} joined Market square.` }));
-      return { token: guest.token, personaId: guest.id, narrator: null, howTo: "Look around, wait, or greet everyone.", suggestions: [], look: look(guest), ...unread(guest) };
+      return { token: guest.token, personaId: guest.id, narrator: null, howTo: "Look around, wait, or greet everyone.", suggestions: [], ...look(guest), ...unread(guest) };
     }
     const me = world.guests.find(({ token }) => token === args.token);
     if (!me) return refused(401, "invalid-token");
@@ -117,18 +119,18 @@ export async function liveWorld(): Promise<LiveWorld> {
     if (name === "play_join") {
       if (!me.at && !world.readmits) return { ...refused(409, "entry-denied", "The gate is shut for the night."), token: me.token };
       if (!me.at) move(me, "square");
-      return { token: me.token, personaId: me.id, narrator: null, howTo: "Look around.", suggestions: [], look: look(me), ...unread(me) };
+      return { token: me.token, personaId: me.id, narrator: null, howTo: "Look around.", suggestions: [], ...look(me), ...unread(me) };
     }
     if (!me.at) return refused(409, "not-joined", "Join as a visitor first.");
-    if (name === "play_look") return { look: look(me), ...unread(me) };
+    if (name === "play_look") return { ...look(me), ...unread(me) };
     if (name !== "play_act") return refused(422, "unknown-tool");
-    if (args.retry === "eyJ.retry") return pending!;
+    if (args.retry === "eyJ.retry") return pending.get(me.token) ?? refused(422, "unknown-retry");
     const key = args.key;
     if (typeof key === "string" && done.has(key)) return done.get(key)!;
     const action = args.action as Json;
     const outcome = act(me, String(action.kind), action);
     if (outcome.ok === false) return outcome;
-    const result = { outcome, look: look(me), ...(outcome.status === "refused" ? {} : unread(me)) };
+    const result = { outcome, ...look(me), ...(outcome.status === "refused" ? {} : unread(me)) };
     if (typeof key === "string") done.set(key, result);
     return result;
   };
@@ -182,7 +184,7 @@ export async function liveWorld(): Promise<LiveWorld> {
     if (planned?.what === "before") planned.then?.();
     const value = answer(params.name, params.arguments ?? {});
     if (planned?.what === "lose-answer") return void request.socket.destroy();
-    if (planned?.what === "pending") pending = value;
+    if (planned?.what === "pending") pending.set(params.arguments.token, value);
     const shown = planned?.what === "pending" ? { outcome: { status: "pending", code: "http-503", reason: "Pass retry to play_act.", retry: "eyJ.retry" } } : value;
     send({ result: { content: [{ type: "text", text: JSON.stringify(shown) }], ...(shown.ok === false ? { isError: true } : { structuredContent: shown }) } });
   });
