@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { jwtVerify, SignJWT } from "jose";
 
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
-import { deliver, FILES_ATTRIBUTE, noticeIn, sealFiles, ticketIn, type Upload } from "../extension/lib/media.ts";
+import { deliver, FILES_ATTRIBUTE, noticeIn, sealFiles, takesFiles, ticketIn, type Upload } from "../extension/lib/media.ts";
 import { table } from "../extension/lib/table.ts";
 import { toModelOutput } from "../extension/lib/ticket.ts";
 import type { Json } from "../extension/lib/world.ts";
@@ -70,6 +70,7 @@ async function deskFor(t: TestContext) {
 test("local guests get only their turn and control files and sound in private worlds and towns", async t => {
   const desk = await deskFor(t);
   const { url } = await world(t, async () => new Response(), false, desk.env);
+  assert.equal(await takesFiles(url), true, "the messaging service can discover guest uploads");
   const secret = "a secret of the owner's own";
   const cards = { phone: { ...DEFAULT_CARD, media: { pictures: true, sound: true }, files: true } };
   for (const live of [false, true]) {
