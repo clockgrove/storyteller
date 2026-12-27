@@ -277,8 +277,8 @@ export function table(config: () => TableConfig, saved: Saved) {
     const pair: Pair | null = turn.answer && { answer: turn.answer, before: turn.before };
     return sealTicket({
       ...own, pass: media?.pass ?? null, react: want.react && !found && !showing.pass?.refused.picture,
-      // One message gets one picture, and the photo they found is it.
-      picture: found?.medium !== "photograph" && want.picture && pair && may("picture") ? { ...pair, ...want.picture } : null,
+      // Keep playback with its own words even when the room has changed.
+      picture: !found && want.picture && pair && may("picture") ? { ...pair, ...want.picture } : null,
       clip: want.clip && pair && may("ambient_sound") ? { ...pair, asked: turn.asked } : null,
       voiced: want.voiced && may("voice") ? turn.acted ?? pair : null,
       silent: (want.voiced && media?.pass && media.refused.voice) || null,

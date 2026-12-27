@@ -85,7 +85,7 @@ test("local guests get only their turn and control files and sound in private wo
       const work: Promise<unknown>[] = [];
       posted.length = 0;
       await deliver({ text: "Words", secret, ticket: ticketIn(answer) }, {
-        post: async (words, picture) => posted.push(picture ? Buffer.from(picture.bytes).toString() : words),
+        post: async (words, picture) => posted.push(picture ? picture.type === "image/png" ? "PNG" : Buffer.from(picture.bytes).toString() : words),
         voice: async clip => posted.push(clip.name),
         files: { open: async () => Buffer.from("private-bytes"), forget: async () => {} },
       }, promise => work.push(promise));
