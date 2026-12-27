@@ -195,8 +195,8 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
         if (locked && !fresh) return LOCKED;
         const shows = showsIn(ctx);
         const turn = ctx.session.turn.sequence;
-        const takes = mediaGame && filesFor(config(), channelOf(ctx));
-        const files = takes || mediaGame && findsFor(config(), channelOf(ctx)) !== null;
+        const takes = filesFor(config(), channelOf(ctx), Boolean(mediaGame));
+        const files = takes || findsFor(config(), channelOf(ctx), Boolean(mediaGame)) !== null;
         const begun = shows || files
           ? {
               ...thread,
@@ -227,7 +227,7 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
     });
 
   const channelOf = (ctx: TurnContext) => ctx.conversation?.channel.kind;
-  const showsIn = (ctx: TurnContext) => mediaGame ? mediaFor(config(), channelOf(ctx)) : null;
+  const showsIn = (ctx: TurnContext) => mediaFor(config(), channelOf(ctx), Boolean(mediaGame));
   const gameAt = (slot: Slot): GameAt | null => {
     const { game } = slot.get();
     return game?.gameId ? { mcp: config().url, gameId: game.gameId, token: game.token } : null;
@@ -235,7 +235,7 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
 
   /** Keeps the pass to what the player found for this turn's ticket, sealed like all else that opens something. */
   const opensIn = (slot: Slot, ctx: TurnContext) =>
-    findsFor(config(), channelOf(ctx)) === null
+    findsFor(config(), channelOf(ctx), Boolean(mediaGame)) === null
       ? undefined
       : (found: Found) => {
           const sealed = seal(JSON.stringify(found), secret());
@@ -245,7 +245,7 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
   /** What was found in this turn, where the channel can show it. Turning pictures off leaves a photo to its words. */
   function foundIn(slot: Slot, ctx: TurnContext): Found | null {
     const { files, showing } = slot.get();
-    const finds = findsFor(config(), channelOf(ctx));
+    const finds = findsFor(config(), channelOf(ctx), Boolean(mediaGame));
     const text = files?.found?.turn === ctx.session.turn.sequence ? unseal(files.found.sealed, secret()) : null;
     if (!finds || text === null) return null;
     const found = JSON.parse(text) as Found;
@@ -332,7 +332,7 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
 
   /** Takes the player's yes or no to the notice about their files, or deletes what they brought. */
   async function photosIn(slot: Slot, ctx: TurnContext, wish: FilesWish): Promise<Json> {
-    if (!mediaGame || !filesFor(config(), channelOf(ctx))) return refuse("words-only", "Photos and recordings can't be sent here. Tell them to say it in words.");
+    if (!mediaGame || !filesFor(config(), channelOf(ctx), Boolean(mediaGame))) return refuse("words-only", "Photos and recordings can't be sent here. Tell them to say it in words.");
     const at = gameAt(slot);
     if (!at) return refuse("no-game", "No game has started in this conversation. Start one.");
     // A thing is named as the player's last look had it, which a shared game forgets with each message.

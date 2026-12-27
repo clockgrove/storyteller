@@ -1,4 +1,4 @@
-/** Pictures and sound in a texting thread, with the template as it ships (eve-app.ts) and a stand-in for the world's media desk. */
+/** Words-only play in a texting thread, with the template as it ships (eve-app.ts) and a stand-in for the world's media desk. */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

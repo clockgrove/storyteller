@@ -1,4 +1,4 @@
-/** Leaving and finding a photo in a texting thread, with the template as it ships (eve-app.ts) and a world that takes files. */
+/** Screening a photo in a texting thread, with the template as it ships (eve-app.ts) and a world that takes files. */
 
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";

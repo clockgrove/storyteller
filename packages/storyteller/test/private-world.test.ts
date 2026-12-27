@@ -6,7 +6,7 @@ import type { Json } from "../extension/lib/world.ts";
 import { from, savedState, slack } from "./fake-world.ts";
 import { missingPostgres, world } from "./local-world.ts";
 
-test("two private threads race to the gallery, undo together and return", { skip: missingPostgres }, async t => {
+test("two private threads race to the gallery, undo together and return", { skip: !process.env.CI && missingPostgres && "PostgreSQL is not installed" }, async t => {
   const { url } = await world(t, async () => new Response(), true);
   const entries = new Map<string, string>();
   const config = { url, secret: "a secret of the owner's own", store: {
@@ -59,7 +59,8 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.equal((undo.outcome as Json).code, "agreement-needed");
   assert.equal(((await b.call("look")).undo as Json).needsYou, true);
   assert.equal(((await b.call("undo", { answer: "agree" })).outcome as Json).status, "committed");
-  const refused = await a.act("go nowhere", "say: do not send");
+  const refused = await a.act("try: turn into a cloud", "say: do not send");
+  assert.equal(typeof (refused.steps as Json[])[0]!.refused, "string");
   assert.deepEqual(refused.notDone, ["say: do not send"]);
   assert.doesNotMatch(JSON.stringify((await b.call("look")).since), /do not send/);
   const started = await a.act("start race");
@@ -79,7 +80,9 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.doesNotMatch(JSON.stringify(other), /gallery only/);
   assert.ok(Array.isArray(other.latest));
   assert.ok(Array.isArray((await a.call("why")).events));
-  assert.equal(((await a.call("games")).ended as Json[]).length, 1);
+  const ended = (await a.call("games")).ended as Json[];
+  assert.equal(ended.length, 1);
+  assert.match(JSON.stringify(ended), /win|won/i);
   assert.equal(((await b.call("leave")).outcome as Json).status, "committed");
   assert.equal((await thread("bo").call("return")).place, "Lighthouse hall");
   assert.equal((await a.start()).error, "confirm-first");

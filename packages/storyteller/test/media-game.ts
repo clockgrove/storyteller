@@ -60,7 +60,10 @@ export function mediaFixture(run: (operation: string, args: Json) => Json): Medi
         const wish = left.shift()!;
         const before = slot.get().scene!;
         const action = actionFor(before, wish.do);
-        if (!action) break;
+        if (!action) {
+          if (wish.do === "look around") now = look(slot, "looked");
+          break;
+        }
         const { leave, ...sent } = action;
         const reply = opens && sent.kind === "play"
           ? (await actHere({ mcp: url, gameId: game.gameId!, token: game.token }, sent, signal)).value!

@@ -284,7 +284,7 @@ export async function begin(url: string, slot: Slot, turn: number, steered: bool
     return refuse(invitation ? "invitation-refused" : "world-refused", invitation ? "That invitation could not be used. Ask for a fresh invitation." : "The world would not let them in.");
   }
   const guestId = text(value.personaId) || null;
-  slot.update(() => ({ ...newThread(), called: called ?? null, shared: Boolean(invitation), game: { gameId, token, guestId, narrator: value.narrator } }));
+  slot.update(() => ({ ...newThread(), called: called ?? null, game: { gameId, token, guestId, narrator: value.narrator } }));
   const { recent, problem } = takeIn(slot, value.look, value);
   return clean(slot, { ...recent, howTo: value.howTo, ...(problem ?? show(slot, true)) }, {});
 }

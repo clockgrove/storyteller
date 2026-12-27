@@ -16,11 +16,12 @@ export interface Game {
 /** One player's game in one thread. Every player has their own, so nobody else's message touches it. */
 export interface Thread {
   game: Game | null;
-  /** The turn in which this player was asked to confirm starting over. */
+  /** Start or the digest of the invitation they were asked to confirm. */
   replacement?: string;
+  askedInTurn: number | null;
+  /** The last question this guest was actually shown. */
   undoId?: string;
   left?: boolean;
-  askedInTurn: number | null;
   /** An action was sent and its result was lost. */
   resultLost: boolean;
   /** Nothing is left to lose: the game was won or ended, or the world no longer knows it. */
@@ -28,16 +29,8 @@ export interface Thread {
   /** Where the player is, from the world's last look, or null when that is out of date. */
   scene: Scene | null;
   known: Known;
-  /** The last score the model was told. */
-  score: string | null;
-  /** Someone else is in this game, or was invited to it. */
-  shared: boolean;
-  /** How far into the world's feed of what this player perceived the model has been told. */
-  after: number;
   /** The name the others see, when the player gave one. */
   called: string | null;
-  /** The names people go by, for those the world only numbers, such as "Visitor 1". */
-  aliases: Record<string, string>;
   /** The other visitors this player has met in the game. */
   met: string[];
   /** Whom this player made invitations for, null for a friend they didn't name. */
@@ -49,8 +42,8 @@ export interface Thread {
 }
 
 export const newThread = (): Thread => ({
-  game: null, askedInTurn: null, resultLost: false, over: false, scene: null, known: newKnown(), score: null,
-  shared: false, after: 0, called: null, aliases: {}, met: [], invited: [], showing: null, files: null,
+  game: null, askedInTurn: null, resultLost: false, over: false, scene: null, known: newKnown(),
+  called: null, met: [], invited: [], showing: null, files: null,
 });
 
 /** The part of an eve state handle this file needs. */
@@ -83,7 +76,6 @@ export async function invitation(url: string, slot: Slot, signal?: AbortSignal):
     const why = typeof reason === "string" ? reason : "This world can't take a friend into the game.";
     return { refused: hide(refuse("no-invitation", `${why} No invitation was made. Tell them why.`), game, slot.get().known) };
   }
-  slot.update((thread) => ({ ...thread, shared: true }));
   return { invitation, expiresAt: typeof expiresAt === "string" ? expiresAt : null };
 }
 

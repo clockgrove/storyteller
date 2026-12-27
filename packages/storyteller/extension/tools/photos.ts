@@ -19,4 +19,4 @@ const photos_and_recordings = defineTool({
 });
 
 /** Offered only where players can send files. */
-export default defineDynamic((ctx) => (filesFor({ ...extension.config, live: true }, ctx.conversation?.channel.kind ?? ctx.channel?.kind) ? { photos_and_recordings } : null));
+export default defineDynamic((ctx) => (filesFor(extension.config, ctx.conversation?.channel.kind ?? ctx.channel?.kind) ? { photos_and_recordings } : null));

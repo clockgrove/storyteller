@@ -1,14 +1,13 @@
 import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
-
 import extension from "../extension.ts";
 import { call } from "../lib/thread.ts";
 import { toModelOutput } from "../lib/ticket.ts";
 import { listTools } from "../lib/world.ts";
 
 const recap = defineTool({
-  description: "The whole game so far: what the player did, what people told them, what they carry and their score. Use it when you are asked about something you can no longer see here.",
+  description: "The current place, games and most recent things this guest perceived. Use it when you are asked about something you can no longer see here.",
   inputSchema: z.object({}),
   label: false,
   toModelOutput,
