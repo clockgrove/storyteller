@@ -143,7 +143,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       const action = args.action as Json;
       if (action.kind === "attempt" && action.text === "light lantern" && visitor.place !== "hut") return no(400, "unknown-id", "Not here.");
       const result = act(game, visitor, action.kind === "go" ? { kind: "move", exit: action.exit }
-        : action.kind === "attempt" ? { kind: action.text === "light lantern" ? "light" : "pickup" } : { ...action, objectId: action.target ?? action.thingId });
+        : action.kind === "attempt" ? { kind: action.text === "light lantern" ? "light" : "pickup" } : { ...action, kind: action.kind === "carry" ? action.act : action.kind, objectId: action.target ?? action.thingId });
       const opened = result.media as Json | undefined;
       if (opened) media = { kind: opened.medium === "photograph" ? "picture" : "voice", words: opened.words };
       outcome = result.refusal ? { status: "refused", ...result.refusal as Json } : { status: "committed", eventId: opened?.objectId, thingId: result.thingId };
@@ -165,8 +165,8 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     const { place, people, things, exits } = look(game, visitor);
     const response = {
       ...(entering ? { token: visitor.token, personaId: visitor.guestId, world: { worldId: game.gameId } } : {}),
-      look: { place, people, things, exits }, outcome, items, media,
-      may: { act: [...(cave.files?.actions(visitor) ?? []).map(({ kind, objectId }) => ({ kind, thingId: objectId })), { kind: "attempt" }, { kind: "say" }, ...Object.keys(WAYS[visitor.place]!).map(exit => ({ kind: "go", exit }))] },
+      look: { place, people, things, exits, inventory: (things as Json[]).filter(t => t.carried).map(t => t.id) }, outcome, items, media,
+      may: { act: [...(cave.files?.actions(visitor) ?? []).map(({ kind, objectId }) => ({ kind: kind === "drop" ? "carry" : kind, thingId: objectId })), { kind: "attempt" }, { kind: "say" }, ...Object.keys(WAYS[visitor.place]!).map(exit => ({ kind: "go", exit }))] },
     };
     if (outcome) receipts.set(key, response);
     return response;

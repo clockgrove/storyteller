@@ -40,6 +40,12 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const visitors = list(look.people).filter(({ id }) => id !== self);
   const people = [...visitors, ...residents];
   const things = [...list(look.things), ...list(look.made)].filter(({ id }) => !people.some((person) => person.id === id));
+  const carried = texts(look.inventory);
+  for (const id of carried) {
+    if (id.startsWith("brought.") && !things.some(thing => thing.id === id)) {
+      things.push({ id, name: known.names[id] ?? "item you brought" });
+    }
+  }
   // A resident's looks are among the world's things.
   const looks = (id: unknown) => text([...list(look.things), ...list(look.people)].find((entry) => entry.id === id)?.description);
   const all = nameAll([...things, ...people.map((person) => ({ ...person, description: looks(person.id) }))], known.names);
@@ -49,7 +55,7 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const actions: Record<string, Json> = {};
   for (const { id } of things) {
     if (offered.some(action => action.kind === "play")) actions[`view or play ${name(id)}`] = { kind: "play", args: { target: id } };
-    if (offered.some(action => action.kind === "drop" && action.thingId === id)) actions[`drop ${name(id)}`] = { kind: "drop", args: { thingId: id } };
+    if (offered.some(action => action.kind === "carry" && carried.includes(text(id)))) actions[`drop ${name(id)}`] = { kind: "carry", args: { act: "drop", thingId: id } };
   }
   for (const { kind, exit } of offered) if (kind === "go") actions[`go ${text(exit)}`] = { kind: "go", args: { exit } };
   for (const { kind, ...args } of offered) {
@@ -75,7 +81,7 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
     known: { ...known, names, ways: { ...known.ways, [here]: ways } },
     scene: {
       place: here, description: text(place.description), light: "", exits, actions,
-      things: things.map(({ id, description }) => ({ id: text(id), name: name(id), looks: text(description), carried: false, lit: false })),
+      things: things.map(({ id, description }) => ({ id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: false })),
       people: people.map(({ id }) => ({ id: text(id), name: name(id) })),
     },
   };
@@ -148,7 +154,7 @@ export type Sent = { kind: string; args: Json } | { notInSight: string } | { wor
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
   const label = Object.keys(scene.actions).find(key =>
-    ["play", "bring", "drop"].includes(text(scene.actions[key]?.kind)) &&
+    ["play", "bring", "carry"].includes(text(scene.actions[key]?.kind)) &&
     same(key, wanted.replace(/^(play|view(?! or play)|look at|listen to) /i, "view or play ")));
   if (label) return scene.actions[label] as { kind: string; args: Json };
   const [, how = "", to, words = ""] = /^\s*(say|whisper|talk|emote|try)\b(?:\s+to\s+([^:]+?))?\s*(?::\s*(.*))?$/is.exec(wanted) ?? [];

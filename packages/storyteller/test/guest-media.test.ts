@@ -98,7 +98,7 @@ test("local guests get only their turn and control files and sound in private wo
     await reply(await player.photos(ctx(), { agree: true }));
     assert.match(posted.join(), /passed the check/);
     const left = await player.act([{ do: "leave your photo here" }], ctx());
-    assert.deepEqual((left.steps as Json[]).map(step => step.did), ["leave your photo here", "drop photograph"]);
+    assert.deepEqual((left.steps as Json[]).map(step => step.did), ["leave your photo here", "drop your photo"]);
     await player.media(ctx(), { pictures: "on" });
     const found = await player.act([{ do: "view or play photograph" }], ctx());
     assert.match(JSON.stringify(found.steps), /Red sails/);

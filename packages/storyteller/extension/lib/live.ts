@@ -240,7 +240,9 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const { outcome } = value;
   const brought = call.kind === "bring" && outcome.status === "committed";
   if (brought) slot.update(thread => ({
-    ...thread, files: thread.files && { ...thread.files,
+    ...thread,
+    known: { ...thread.known, names: { ...thread.known.names, [text(outcome.thingId)]: wish.do.replace(/^(leave|take out) | here$/gi, "") } },
+    files: thread.files && { ...thread.files,
       ready: thread.files.ready.filter(({ item }) => item !== call.args.item),
       brought: [...thread.files.brought, text(call.args.item)],
     },

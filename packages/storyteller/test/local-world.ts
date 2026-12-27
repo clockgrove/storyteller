@@ -29,6 +29,10 @@ function pack(directory: string, race: boolean, media: boolean) {
   policy("visitors", {
     sharedGuests: true,
     ...(media && {
+      mobility: {
+        archetypes: [], acceptsGifts: [],
+        bindings: [{ policyId: "carry", policyVersion: "v1", scopeType: "world", scopeId: manifest.id, rules: { drop: "allow", moveWithinSpace: "allow" } }],
+      },
       allowedMedia: ["picture", "ambient_sound", "voice"], guestMedia: ["picture", "ambient_sound", "voice"],
       bringing: {
         level: "full",
