@@ -9,7 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
 import { callFor, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { list, lookAt, NO_RULE, text, wayTo } from "./view.ts";
-import { callTool, isJson, type Json } from "./world.ts";
+import { callGuest, isJson, type Json } from "./world.ts";
 
 const NOT_IN = refuse("not-in-yet", "The player is not in this world yet. Let them in with the start tool.");
 const GONE = refuse("guest-gone", "The world no longer knows this guest. Tell the player, and offer to let them in as a new guest.");
@@ -54,7 +54,7 @@ const clean = (slot: Slot, value: Json, before: Record<string, string>): Json =>
 
 /** Joins as a new guest, or as the same one again when `game` is given. Only the start tool does either. */
 async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent; howTo: unknown }> {
-  const reply = await callTool(url, "play_join", game ? { token: game.token } : {}, signal);
+  const reply = await callGuest(url, "play_join", game ? { token: game.token } : {}, signal);
   const value = reply.value ?? {};
   // A guest the world let in and then refused keeps its token, so that the next try is the same guest.
   const token = typeof value.token === "string" ? value.token : game?.token;
@@ -77,7 +77,7 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
 
 /** Reads the place as it is now, and what went on since the last call. */
 async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent }> {
-  const reply = await callTool(url, "play_look", { token: game.token }, signal);
+  const reply = await callGuest(url, "play_look", { token: game.token }, signal);
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(reply.value)) {
     slot.update((thread) => ({ ...thread, over: true }));
@@ -176,7 +176,7 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
   const key = randomUUID();
   let args: Json = { token, key, ...(tool === "play_act" ? { action } : action) };
   for (let tries = 0; tries < 2 && !signal?.aborted; tries++) {
-    const reply = await callTool(url, tool, args, signal);
+    const reply = await callGuest(url, tool, args, signal);
     const outcome = reply.value?.outcome;
     if (isJson(outcome) && outcome.status === "pending") {
       if (typeof outcome.retry === "string") args = { token, retry: outcome.retry };
@@ -274,8 +274,8 @@ export async function begin(url: string, slot: Slot, turn: number, steered: bool
     return refuse("confirm-first", "This replaces their place in the current world. Ask if they are sure. Repeat only if their very next message says yes.");
   }
   const reply = invitation
-    ? await callTool(url, "play_join", { invitation }, signal)
-    : await callTool(url, "play_start", { entry: "invited" }, signal);
+    ? await callGuest(url, "play_join", { invitation }, signal)
+    : await callGuest(url, "play_start", { entry: "invited" }, signal);
   if (!reply.reached) return UNREACHABLE;
   const value = reply.value;
   const gameId = isJson(value.world) ? text(value.world.worldId) : "";
@@ -317,8 +317,8 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
     const after = isJson(value.look) ? takeIn(slot, value.look, value) : null;
     return clean(slot, { ...before, outcome: value.outcome, ...(after ? { ...meanwhile(after.recent), now: after.problem ?? show(slot, true) } : {}) }, names);
   }
-  const reply = tool === "leave" ? await callTool(url, "play_leave", { token }, signal)
-    : Object.hasOwn(questions, tool) ? await callTool(url, questions[tool as keyof typeof questions], {
+  const reply = tool === "leave" ? await callGuest(url, "play_leave", { token }, signal)
+    : Object.hasOwn(questions, tool) ? await callGuest(url, questions[tool as keyof typeof questions], {
         token, ...(tool === "hint" ? { level: args.level } : {}), ...(tool === "why" && args.thing ? { thing: args.thing } : {}),
       }, signal) : null;
   if (!reply?.reached) return { ...before, ...UNREACHABLE };

@@ -5,7 +5,7 @@ import { act } from "../lib/thread.ts";
 import { toModelOutput } from "../lib/ticket.ts";
 
 export default defineTool({
-  description: `Do what the player asked for, in their order. \`steps\` says what each thing brought and \`now\` is where the player ends up, so there is no need to look afterwards. It stops early at a refusal, when someone speaks, or when something new happens on a walk to a place further off, and \`notDone\` is what is left. \`unmatched\` is a step whose words fit nothing there, so it never reached the world. If you only got a name or an exit wrong, or a \`try\` is \`impossible\` and \`canDo\` now holds what they meant, act again before you reply. If something new came up, tell the player first. \`shown\` is what a photo or recording holds, in words: tell them all of it. \`notTried\` was never sent, so it had no result: do it now, or say you didn't.`,
+  description: `Do what the player asked for, in their order. \`steps\` says what each thing brought and \`now\` is where the player ends up, so there is no need to look afterwards. It stops when a step cannot be completed or queued. In a town it also stops when someone speaks, and \`notDone\` is what is left. \`unmatched\` is a step whose words fit nothing there, so it never reached the world. If you only got a name or an exit wrong, or a \`try\` is \`impossible\` and \`canDo\` now holds what they meant, act again before you reply. If something new came up, tell the player first. \`shown\` is what a photo or recording holds, in words: tell them all of it. \`notTried\` was never sent, so it had no result: do it now, or say you didn't.`,
   inputSchema: z.object({
     steps: z.array(z.object({
       do: z.string().describe(`One of:
@@ -14,7 +14,7 @@ export default defineTool({
 - "go to" and any place the player has been, however far
 - "examine" and anything here, carried or in the description, or "look around": for looking closer, searching or reading. It costs no turn
 - "talk to" and any person or thing that seems to have something to say
-- "say:" and words to speak aloud
+- "say:" and words to speak aloud, "whisper to NAME:" and words for one guest, or "emote:" and a gesture
 - "try:" and the player's own words, only for something the list above has no words for. Never for looking, searching or asking`),
       about: z.string().optional().describe('With "talk to" only: what to ask about.'),
     })).min(1),

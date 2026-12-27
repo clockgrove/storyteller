@@ -8,7 +8,7 @@ import { readNews } from "./live-view.ts";
 import type { Player } from "./player.ts";
 import { list } from "./view.ts";
 import { seal, unseal } from "./seal.ts";
-import { callTool, once, type Json } from "./world.ts";
+import { callGuest, once, type Json } from "./world.ts";
 
 export interface Destination {
   player: Player;
@@ -76,7 +76,7 @@ export function awayNews(app: NewsApp) {
   }
 
   async function agreement(token: string, change: Json = {}): Promise<Json> {
-    const result = await callTool(app.url, "news", { token, ...change });
+    const result = await callGuest(app.url, "news", { token, ...change });
     if (!result.reached || typeof result.value.on !== "boolean") return unavailable;
     const { on, kinds, offered } = result.value;
     return { on, kinds, offered };
@@ -127,7 +127,7 @@ export function awayNews(app: NewsApp) {
         const turns = Array.isArray(allowed.kinds) && allowed.kinds.includes("turn");
         let pending = address.pending[id];
         if (!pending) {
-          const look = await callTool(app.url, "play_look", { token });
+          const look = await callGuest(app.url, "play_look", { token });
           if (!look.reached || look.value.error || look.value.ok === false) return retry();
           pending = account(look.value, turns);
           if (pending) {

@@ -81,7 +81,7 @@ test("two players in two threads part, one stops a sound, both ask what happened
   const told = joined.tellThemFirst as Json;
   assert.match(String(told.ai), /AI runs this world/);
   assert.deepEqual(told.alsoInThisGame, ["Ada"]);
-  assert.match(String(told.othersSee), /The name Bo, and, when in the same place, what they do and say there/);
+  assert.match(String(told.othersSee), /A guest name chosen by the world, and, when in the same place, what they do and say there/);
   assert.equal(cave.games.length, 1, "one game");
   assert.equal(cave.games[0]!.visitors.length, 2, "with both in it");
   assert.equal(await door(owner, { sender: bo.sender, name: BO, text: "ok what now" }), "in", "Bo stays let in");
@@ -91,7 +91,7 @@ test("two players in two threads part, one stops a sound, both ask what happened
   assert.deepEqual(down.since, [{ what: "Bo arrived." }]);
   assert.equal(Object.keys(down)[0], "since", "it comes first");
   const stuck = await ada.says("take the stone", does("take stone"));
-  assert.equal(stuck.since, [], "Ada has been told of Bo's arrival");
+  assert.deepEqual(stuck.since, [], "Ada has been told of Bo's arrival");
   assert.match(JSON.stringify(stuck.steps), /will not come loose/);
 
   // Bo stops the hum.
@@ -104,7 +104,7 @@ test("two players in two threads part, one stops a sound, both ask what happened
   assert.deepEqual(adaAsks.since, [{ what: "The hum stops." }]);
   assert.deepEqual(adaAsks.latest, ["Bo arrived.", "go mouth", "go stairs", "The hum stops."].map(text => ({ text })));
   const boAsks = await bo.says("what happened?", (players, ctx) => players.call("recap", {}, ctx));
-  assert.equal(boAsks.since, [], "Bo's own doing is no news to Bo");
+  assert.deepEqual(boAsks.since, [], "Bo's own doing is no news to Bo");
   assert.deepEqual(boAsks.latest, ["Ada left.", "light lantern", "The hum stops."].map(text => ({ text })));
 
   // Ada takes the stone, which wins it for both. Bo hears of it whatever Bo writes next.
@@ -184,7 +184,7 @@ test("without a store, the message carries the world's own invitation, and two t
   assert.match(ada.posted[0]!, /send this whole message to the storyteller I play with/);
   const joined = await bo.says(ada.posted[0]!, (players, ctx) => players.join(ctx, codeIn(ada.posted[0]!)));
   assert.deepEqual([joined.error, joined.people], [undefined, ["Ada"]]);
-  assert.match(String((joined.tellThemFirst as Json).othersSee), /^A number for a name/);
+  assert.match(String((joined.tellThemFirst as Json).othersSee), /^A guest name chosen by the world/);
   assert.equal(cave.games.length, 1);
 });
 

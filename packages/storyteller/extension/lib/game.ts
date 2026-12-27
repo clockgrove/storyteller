@@ -2,7 +2,7 @@
 import type { Files } from "./files.ts";
 import type { Showing } from "./showing.ts";
 import { newKnown, type Known, type Scene } from "./view.ts";
-import { callTool, isJson, type Json } from "./world.ts";
+import { callGuest, isJson, type Json } from "./world.ts";
 
 export interface Game {
   /** Null for a guest in a live world, where there is no game: only a place and a token. */
@@ -75,7 +75,7 @@ export interface Wish {
 export async function invitation(url: string, slot: Slot, signal?: AbortSignal): Promise<{ invitation: string; expiresAt: string | null } | { refused: Json }> {
   const { game } = slot.get();
   if (!game) return { refused: refuse("no-game", "Start a private world first.") };
-  const reply = await callTool(url, "play_invite", { token: game.token }, signal);
+  const reply = await callGuest(url, "play_invite", { token: game.token }, signal);
   if (!reply.reached) return { refused: UNREACHABLE };
   const { invitation, expiresAt, error, reason } = reply.value;
   if (typeof invitation !== "string") {

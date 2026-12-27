@@ -448,7 +448,7 @@ export function table(config: () => TableConfig, saved: Saved, mediaGame?: Media
         alsoInThisGame: others.length > 0 ? others : OTHERS_UNKNOWN,
         ...(carried?.invited.length ? { mayAlsoBeInThisGame: carried.invited } : {}),
         ...(carried && others.length > 0 ? { note: OTHERS_SINCE } : {}),
-        othersSee: `${called ? `The name ${called}` : "A number for a name, such as Visitor 2, since they gave none"}, and, when in the same place, what they do and say there and when they come and go. Not what they write here.`,
+        othersSee: `A guest name chosen by the world, and, when in the same place, what they do and say there and when they come and go. Not what they write here.`,
       },
     };
   }

@@ -25,6 +25,21 @@ test("two private threads race to the gallery, undo together and return", { skip
       guest: () => players.game(ctx()),
     };
   }
+  // Drop the first real act response after the world has committed it.
+  const fetchWorld = globalThis.fetch;
+  const keys: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchWorld(input, init);
+    const params = typeof init?.body === "string" ? JSON.parse(init.body).params : undefined;
+    if (params?.name === "play_act") {
+      keys.push(params.arguments.key);
+      if (keys.length === 1) {
+        await response.arrayBuffer();
+        throw new TypeError("lost response");
+      }
+    }
+    return response;
+  });
   const a = thread("ada"), b = thread("bo");
   assert.equal((await a.start()).place, "Lighthouse hall");
   const invitation = await a.invite();
@@ -35,13 +50,18 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.ok(owner.token !== (await b.guest())?.token);
   const steps = (value: Json) => (value.steps as Json[]).map(s => s.did);
   assert.deepEqual(steps(await a.act("say: red flag")), ["say: red flag"]);
+  assert.equal(keys.length, 2);
+  assert.ok(keys[0] && keys[0] === keys[1]);
   const reply = await b.act("say: blue flag");
   assert.equal(Object.keys(reply)[0], "since");
-  assert.match(JSON.stringify(reply.since), /red flag/);
+  assert.equal((reply.since as Json[]).filter(item => item.words === "red flag").length, 1);
   const undo = await a.call("undo");
   assert.equal((undo.outcome as Json).code, "agreement-needed");
   assert.equal(((await b.call("look")).undo as Json).needsYou, true);
   assert.equal(((await b.call("undo", { answer: "agree" })).outcome as Json).status, "committed");
+  const refused = await a.act("go nowhere", "say: do not send");
+  assert.deepEqual(refused.notDone, ["say: do not send"]);
+  assert.doesNotMatch(JSON.stringify((await b.call("look")).since), /do not send/);
   const started = await a.act("start race");
   assert.deepEqual(steps(started), ["start race"]);
   const offer = ((started.now as Json).canDo as string[]).find(label => label.startsWith("invite "))!;
