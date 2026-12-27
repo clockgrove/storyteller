@@ -59,7 +59,7 @@ export const restarted = (showing: Showing | null): Showing | null =>
 /** Only facts in this guest's look and perceptions, never the envelope, other guests' answers or credentials. */
 export function visibleTurn(look: Json, answer: Json, guestId: string | null, world: string | null): Json {
   const place = isJson(look.place) ? look.place : {};
-  const things = list(look.things).map(({ id, name, description, lit }) => ({ id, name, description: text(description), lit }));
+  const things = [...list(look.things), ...list(look.made)].map(({ id, name, description, lit }) => ({ id, name, description: text(description), lit }));
   const inventory = Array.isArray(look.inventory) ? look.inventory.filter(item => typeof item === "string") : [];
   const outcome = isJson(answer.outcome) ? answer.outcome : {};
   const perceived = list(answer.items).map(({ text: words, speech }) => {

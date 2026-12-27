@@ -74,7 +74,11 @@ test("while the world can't be asked, the photo stays out of the turn", async (t
   t.after(() => void (down = false));
   down = true;
   const screened = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]);
-  assert.deepEqual(screened, { stopped: screen("", 1) });
+  assert.deepEqual(screened, { stopped: "I couldn’t reach the world to check whether it takes files. Please send your message again in a minute." });
+  down = false;
+  const retry = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]);
+  assert.equal(retry.stopped, null);
+  assert.equal(retry.text, "leave this here\n\n[They sent a photo with this message.]");
 });
 
 test("Linq's files come off the message, and are fetched and deleted at Linq by their ids", async () => {

@@ -5,6 +5,7 @@ import { after, before, beforeEach, mock, test } from "node:test";
 
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
 import { deliver, ticketIn, type Clip, type Picture } from "../extension/lib/media.ts";
+import { due, newShowing, opened, saw, visibleTurn } from "../extension/lib/showing.ts";
 import { table, type TableConfig } from "../extension/lib/table.ts";
 import { toModelOutput } from "../extension/lib/ticket.ts";
 import type { Json } from "../extension/lib/world.ts";
@@ -333,4 +334,25 @@ test("a channel or world without media works as before", async () => {
     assert.deepEqual([ticketIn(told), first, then], [null, [{ words: "Words." }], []]);
     assert.equal((await ada.says(ada.media({ pictures: "on" }))).told.error, "words-only");
   }
+});
+
+test("a guest ignores a media pass for another world", async () => {
+  cave.media = { pass: PASS, refused: {}, worldId: "another-world" };
+  const ada = phone();
+  const { first } = await ada.says(ada.start);
+  assert.equal(first[0]!.picture, undefined);
+  assert.deepEqual(desk.asked, []);
+});
+
+test("guest-made objects appear in the room and move into the picture's inventory", () => {
+  const kite = { id: "kite", name: "A kite", description: "Red silk", lit: false };
+  const made = [{ ...kite, privateNote: "hidden" }];
+  const room = visibleTurn({ made }, {}, null, null);
+  const carried = visibleTurn({ made, inventory: ["kite"] }, {}, null, null);
+  assert.deepEqual((room.look as Json).entities, [kite]);
+  assert.deepEqual((carried.look as Json).entities, []);
+  assert.deepEqual(carried.inventory, [kite]);
+  const before = saw(opened(newShowing(), 1, 1), visibleTurn({}, {}, null, null), "looked")!;
+  const after = saw(opened(before, 2, 2), room, "acted")!;
+  assert.deepEqual(due(after).picture, {});
 });

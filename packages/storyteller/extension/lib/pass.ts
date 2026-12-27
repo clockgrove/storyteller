@@ -1,6 +1,6 @@
-import { MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
+import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient } from "@clockgrove/client";
 
-import { ask, type GameAt } from "./world-files.ts";
+import { scopeOf, type GameAt } from "./world-files.ts";
 
 export const KINDS = ["picture", "ambient_sound", "voice"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -21,18 +21,25 @@ export const UNASKED = inWords("The world couldn't be asked for pictures and sou
 /** The world's answer about media, or null when it couldn't be asked. Only a 403 is its no: a full or busy world may say yes later. */
 export async function askForPass(at: GameAt, signal: AbortSignal): Promise<Pass | null> {
   try {
-    const response = await ask(at, "settings", { version: 1, presents: "both", forms: ["descriptions"] }, signal);
-    if (response.status === 403) return NONE;
-    if (!response.ok) return null;
-    const { media, mediaPass } = await response.json();
-    const pass = typeof mediaPass === "string" ? mediaPass : null;
-    const refused: Pass["refused"] = pass ? {} : { ...NONE.refused };
+    const scope = await scopeOf(at, signal);
+    const base = new URL(".", at.mcp);
+    const client = new WorldClient(base.origin, {
+      fetch: (input, init) => {
+        const endpoint = new URL(input instanceof Request ? input.url : input);
+        endpoint.pathname = base.pathname + endpoint.pathname.slice(1);
+        return fetch(endpoint, { ...init, redirect: "error" });
+      },
+    });
+    const { media, mediaPass } = await client.readSettings(async () => at.token, {
+      ...scope, presents: "both", forms: ["descriptions"],
+    }, signal);
+    const refused: Pass["refused"] = mediaPass ? {} : { ...NONE.refused };
     for (const kind of KINDS) {
       const given = media[kind];
-      if (given.allowed !== true) refused[kind] = MEDIA_REFUSAL_SENTENCES[given.reason as keyof typeof MEDIA_REFUSAL_SENTENCES] ?? NO_MEDIA;
+      if (!given.allowed) refused[kind] = MEDIA_REFUSAL_SENTENCES[given.reason];
     }
-    return { pass, refused };
-  } catch {
-    return null;
+    return { pass: mediaPass ?? null, refused };
+  } catch (error) {
+    return error instanceof ApiRefusal && error.status === 403 ? NONE : null;
   }
 }

@@ -26,7 +26,7 @@ export interface FakeCave {
   /** The next answer to this tool is lost on its way, after the world has done its part. */
   lose: string | null;
   /** Private settings, or a refusal. This cave has no shared guests. */
-  media: { pass?: string; refused: Record<string, string> } | null;
+  media: { worldId?: string; pass?: string; refused: Record<string, string> } | null;
   settingsStatus?: number;
   mediaRequests: string[];
   /** What players bring, or null in a world with no tools for it. */
@@ -235,7 +235,11 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
         }
         const { pass, refused } = cave.media;
         const media = Object.fromEntries(MEDIA_KINDS.map((kind) => [kind, refused[kind] ? { allowed: false, reason: refused[kind] } : { allowed: true }]));
-        return send(200, { forms, media, ...(pass ? { mediaPass: pass } : {}) });
+        return send(200, {
+          version, ...scope, worldId: cave.media.worldId ?? scope.worldId, forms, media, ...(pass ? { mediaPass: pass } : {}),
+          privacyCeiling: { version: 1, allowedCategories: [] },
+          safety: { rules: [], freeText: { status: "allowed" } },
+        });
       }
       const found = !cave.files || !visitor ? { status: 404, body: { error: cave.files ? "unknown-game" : "unknown-route" } }
         : cave.files.route(route, visitor, new URL(request.url!, "http://cave").searchParams, bytes);

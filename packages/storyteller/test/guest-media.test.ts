@@ -164,3 +164,26 @@ test("local guests get only their turn and control files and sound in private wo
   const refused = await town.media(ctx(2), { pictures: "on", sound: "on" });
   assert.match(JSON.stringify(refused.cannot), /budget/);
 });
+
+test("a town without guest media explains its policy and delivers only words", async t => {
+  const desk = await deskFor(t);
+  const { url } = await world(t, async () => new Response(), false);
+  const secret = "a secret of the owner's own";
+  const cards = { phone: { ...DEFAULT_CARD, media: { pictures: true, sound: true } } };
+  const town = table(() => ({ url, live: true, desk: desk.url, secret, cards }), savedState());
+  const ctx = (n: number) => ({ ...from(texter("+15550000001"), n), conversation: { channel: { kind: "channel:phone" } } });
+  const start = await town.start(ctx(1));
+  assert.equal(start.place, "Lighthouse hall");
+  const answer = await town.media(ctx(2), { pictures: "on", sound: "on", play: true });
+  const reason = "This world doesn't offer this kind of media, so it comes to you in words.";
+  assert.deepEqual(answer.cannot, [reason]);
+  const posted: string[] = [];
+  const work: Promise<unknown>[] = [];
+  await deliver({ text: reason, secret, ticket: ticketIn(answer) }, {
+    post: async (words, picture) => posted.push(picture ? "picture" : words),
+    voice: async clip => posted.push(clip.name),
+  }, promise => work.push(promise));
+  await Promise.all(work);
+  assert.deepEqual(posted, [reason]);
+  assert.deepEqual(desk.calls, []);
+});
