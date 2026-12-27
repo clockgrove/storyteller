@@ -1,3 +1,5 @@
+<img src="assets/icon.png" width="120" height="120" alt="A fox reading a book, with a leaf for a bookmark">
+
 # Storyteller
 
 Let people play a [Clockgrove](https://github.com/clockgrove/clockgrove) world by chatting with it.
