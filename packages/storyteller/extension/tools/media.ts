@@ -20,4 +20,4 @@ const pictures_and_sound = defineTool({
 });
 
 /** Offered only where a picture or a clip can arrive. */
-export default defineDynamic((ctx) => (mediaFor(extension.config, ctx.conversation?.channel.kind ?? ctx.channel?.kind) ? { pictures_and_sound } : null));
+export default defineDynamic((ctx) => (mediaFor({ ...extension.config, live: true }, ctx.conversation?.channel.kind ?? ctx.channel?.kind) ? { pictures_and_sound } : null));

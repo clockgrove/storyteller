@@ -11,7 +11,7 @@ after(() => world.close());
 test("a confirmation counts only from the person who was asked", async () => {
   const players = table(() => ({ url: world.url }), savedState());
   const [ann, bo] = [slack("ANN"), slack("BO")];
-  const started = () => world.calls.filter((call) => call.name === "start_game").length;
+  const started = () => world.calls.filter((call) => call.name === "play_start").length;
   await players.start(from(ann, 0));
   await players.start(from(bo, 1));
   assert.equal(started(), 2);

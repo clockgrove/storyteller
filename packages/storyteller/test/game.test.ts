@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 
-import { act, ask, hide, newThread, startGame, type Slot, type Thread } from "../extension/lib/game.ts";
+import { act, ask, hide, newThread, startGame, type Slot, type Thread } from "./media-game.ts";
 import { readAnswer, type Json } from "../extension/lib/world.ts";
 
 const TOKEN = "eyJ.secret-token.sig";

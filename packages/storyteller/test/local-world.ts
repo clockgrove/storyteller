@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const engine = import.meta.resolve("clockgrove/clockgrove");
 
-function pack(directory: string) {
+function pack(directory: string, race: boolean) {
   // Reuse the released lighthouse and its seed. Only the clock and visitor rules differ.
   cpSync(new URL("../examples/fixture/", engine), directory, { recursive: true });
   const manifestPath = join(directory, "manifest.json");
@@ -31,10 +31,10 @@ function pack(directory: string) {
     games: [{
       id: "race", name: "Race", about: "Race to the gallery.", players: { min: 2, max: 2 }, start: { on: "players" },
       endings: [{
-        id: "lit", name: "Lit", how: "Bring the lamp upstairs.", says: "Lit!",
-        when: { is: "thing-in", thing: "beacon.lamp", space: "beacon.upper" }, result: "win",
+        id: "lit", name: "Lit", how: race ? "Reach the gallery." : "Bring the lamp upstairs.", says: "Lit!",
+        when: race ? { is: "player-in", space: "beacon.upper" } : { is: "thing-in", thing: "beacon.lamp", space: "beacon.upper" }, result: "win",
       }],
-      turns: {
+      turns: race ? undefined : {
         acts: ["move"], pieces: ["beacon.lamp"], leaveOnExit: false,
         phases: [{
           id: "sail", rule: "sealed", from: "everyone", conflicts: "none", missing: "hold",
@@ -55,7 +55,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -73,7 +73,7 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack")),
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race),
     "--port", "0", "--client-origin", callback], {
     env: {
       ...process.env, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",

@@ -50,19 +50,18 @@ export async function fakeWorld(): Promise<FakeWorld> {
     if (method !== "tools/call") return send({ error: { code: -32601, message: "Method not found" } });
     world.calls.push(params);
     const { name, arguments: args } = params as { name: string; arguments: Json };
-    if (name === "start_game") {
-      const game = { gameId: randomUUID(), token: `eyJ.${randomUUID()}.sig`, guestId: randomUUID().replaceAll("-", "") };
-      world.games.push(game);
-      const answer = { gameId: game.gameId, guestId: game.guestId, outcome: "playing" };
-      return send({ result: structured({ gameId: game.gameId, token: game.token, narrator: null, opening: `Game ${game.gameId} begins.`, answer }) });
+    if (name === "play_start") {
+      world.games.push({ gameId: randomUUID(), token: `eyJ.${randomUUID()}.sig`, guestId: randomUUID().replaceAll("-", "") });
     }
-    const game = world.games.find((known) => known.gameId === args.gameId);
-    if (!game || game.token !== args.token) return send({ result: structured({ ok: false, error: "invalid-token" }) });
-    const answer = { gameId: game.gameId, guestId: game.guestId, outcome: "playing", turn: world.calls.length };
-    if (name === "look") return send({ result: structured({ answer, ...place(game.guestId) }) });
-    if (name === "recap") return send({ result: structured({ gameId: game.gameId, token: game.token, place: { name: "Yard" }, score: 0, answers: [] }) });
-    const sounds = ["A bird sings.", ...(world.aside ? [world.aside] : [])];
-    return send({ result: { content: [{ type: "text", text: `${JSON.stringify({ answer: { ...answer, sounds } })} ${world.aside}` }] } });
+    const game = name === "play_start" ? world.games.at(-1) : world.games.find(g => g.token === args.token);
+    if (!game) return send({ result: structured({ ok: false, error: "invalid-token" }) });
+    const look = place(game.guestId);
+    const answer = {
+      look, may: { act: [{ kind: "attempt" }, { kind: "wait" }] },
+      ...(name === "play_start" ? { token: game.token, personaId: game.guestId, world: { worldId: game.gameId } } : {}),
+      ...(name === "play_act" ? { outcome: { status: "committed" }, items: [{ text: "A bird sings." }, { text: world.aside }] } : {}),
+    };
+    return send({ result: structured(answer) });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return Object.assign(world, {

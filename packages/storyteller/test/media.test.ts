@@ -1,3 +1,4 @@
+import * as mediaGame from "./media-game.ts";
 /** A player's thread on a channel that shows pictures and sound: the tools' answers, and all the channel sends for them. */
 
 import assert from "node:assert/strict";
@@ -33,7 +34,7 @@ type Sent = { words?: string; picture?: Picture; voice?: Clip; reaction?: true }
 /** One player's phone, and the storyteller they text. Its replies are just "Words." */
 function phone(config: Partial<TableConfig> = {}, chat = `chat-${Math.random()}`) {
   const saved = savedState();
-  const players = table(() => ({ url: cave.url, desk: desk.url, secret: SECRET, cards, ...config }), saved);
+  const players = table(() => ({ url: cave.url, desk: desk.url, secret: SECRET, cards, ...config }), saved, mediaGame);
   const sent: Sent[] = [];
   const hands = {
     post: async (words: string, picture?: Picture) => void sent.push({ words, ...(picture ? { picture } : {}) }),

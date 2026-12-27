@@ -326,8 +326,8 @@ test("each person in a conversation is a guest of their own, and a live world le
     live = false;
     privately.calls.length = 0;
     assert.equal((await players.act([{ do: "take rock" }], from(cy, 3))).error, undefined);
-    assert.equal(privately.calls[0]?.arguments.gameId, privately.games[0]!.gameId, "the private game goes on");
-    assert.deepEqual(await players.news(from(cy, 4)), {}, "and asks the world nothing for a message that needs nothing");
+    assert.equal(privately.calls[0]?.arguments.token, privately.games[0]!.token, "the private game goes on");
+    assert.deepEqual((await players.news(from(cy, 4))).since, [], "even quiet messages check the private world");
     assert.ok(privately.calls.every(({ name }) => !name.startsWith("shared_")));
   } finally {
     privately.close();
