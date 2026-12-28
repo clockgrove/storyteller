@@ -145,3 +145,45 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ inputs.version }}
         run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "${TAG#v}" --generate-notes --latest
+
+  released-template:
+    needs: github-release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - name: Build the standalone template from npm
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash scripts/template-released.sh "$VERSION"
+
+  deploy-template:
+    needs: released-template
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # fast-forward only, without running package code
+    steps:
+      - name: Advance the Deploy with Vercel button
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/git"
+          branch=$(gh api "$api/matching-refs/heads/deploy" --jq '.[] | select(.ref == "refs/heads/deploy") | .ref')
+          if [ -z "$branch" ]; then
+            gh api --method POST "$api/refs" -f ref=refs/heads/deploy -f sha="$GITHUB_SHA"
+          else
+            gh api --method PATCH "$api/refs/heads/deploy" -f sha="$GITHUB_SHA" -F force=false
+          fi
