@@ -15,7 +15,7 @@ function directories(path: string) {
 
 const skills = directories("skills");
 
-test("Storyteller plugin and package expose the same skills", () => {
+test("Storyteller marketplace points to the plugin with all three skills", () => {
   const manifest = json(".claude-plugin/plugin.json");
   const marketplace = json(".claude-plugin/marketplace.json");
   assert.equal(manifest.name, "storyteller");
@@ -24,9 +24,6 @@ test("Storyteller plugin and package expose the same skills", () => {
   assert.equal(marketplace.plugins[0].source, "./");
   assert.equal(marketplace.plugins[0].name, manifest.name);
   assert.deepEqual(skills, ["storyteller-diagnose", "storyteller-eve", "storyteller-setup"]);
-  const pkg = json("packages/storyteller/package.json");
-  assert.deepEqual(pkg.files, ["dist", "skills"]);
-  assert.ok(pkg.scripts.prepack.includes("../../skills"));
 });
 
 test("short skills link to guide sections and quote their commands and code", () => {

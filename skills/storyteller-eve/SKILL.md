@@ -30,5 +30,13 @@ export default world({ url: "https://cave.clockgrove.dev/mcp" });
   [invitation requirements](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/README.md#friends-in-one-game)
   before enabling shared private games.
 
+For every game, including solo play, follow the
+[harness instructions](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/README.md#friends-in-one-game).
+Copy the template's lib/loop.ts with its spend.ts and store.ts dependencies, preserving
+any existing store and spending rules. In `agent/agent.ts`, import the named loop export
+and mount it as `experimental: { harness: loop }`. If the agent already has a harness,
+integrate the loop's rules with it. A tool must answer before the storyteller narrates
+a move. Check the backup model and spending limits with the owner.
+
 Have the owner approve any paid deployment. Try a move in the existing channel and ask
 what happened to verify the next turn remembers it.
