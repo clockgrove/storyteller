@@ -1,5 +1,7 @@
 {
   "name": "storyteller",
+  "version": "1.0.0",
+  "author": { "name": "Clockgrove" },
   "description": "Set up Clockgrove Storyteller in chat or diagnose missing replies.",
   "license": "MIT"
 }

@@ -1,5 +1,6 @@
 {
   "name": "clockgrove",
+  "metadata": { "description": "Skills for playing Clockgrove worlds through chat agents." },
   "owner": { "name": "Clockgrove" },
   "plugins": [
     {
