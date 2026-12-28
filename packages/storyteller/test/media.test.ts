@@ -84,6 +84,16 @@ test("a private game sends a picture and a clip from the world address", async (
   assert.deepEqual(cave.mediaRequests, [cave.games.at(-1)!.gameId]);
 });
 
+test("a world with drawings alone illustrates a look without asking for a painting or sound", async () => {
+  cave.media = { forms: ["pictures"], refused: {} };
+  const ada = phone();
+  const start = await ada.says(ada.start);
+  assert.equal(start.first[0]?.picture?.alt, "A drawing of the hut.");
+  assert.deepEqual(start.then, []);
+  assert.equal((await ada.says(ada.media({ play: true }))).told.playing, undefined);
+  assert.deepEqual(cave.turns.map(turn => turn.form), ["pictures"]);
+});
+
 test("a new private game cannot use the previous game's availability", async () => {
   const ada = phone();
   await ada.says(ada.start);
@@ -350,12 +360,12 @@ test("a guest ignores a scope for another world", async () => {
 test("guest-made objects appear in the room and move into the picture's inventory", () => {
   const kite = { id: "kite", name: "A kite", description: "Red silk", lit: false };
   const made = [{ ...kite, privateNote: "hidden" }];
-  const room = visibleTurn({ made }, {}, null, null);
-  const carried = visibleTurn({ made, inventory: ["kite"] }, {}, null, null);
+  const room = visibleTurn({ made }, {}, null);
+  const carried = visibleTurn({ made, inventory: ["kite"] }, {}, null);
   assert.deepEqual((room.look as Json).entities, [kite]);
   assert.deepEqual((carried.look as Json).entities, []);
   assert.deepEqual(carried.inventory, [kite]);
-  const before = saw(opened(newShowing(), 1, 1), visibleTurn({}, {}, null, null), "looked")!;
+  const before = saw(opened(newShowing(), 1, 1), visibleTurn({}, {}, null), "looked")!;
   const after = saw(opened(before, 2, 2), room, "acted")!;
   assert.deepEqual(due(after).picture, {});
 });
@@ -366,7 +376,7 @@ test("residents count as inhabitants alongside visitors and outside the room obj
   const turn = visibleTurn({
     residents: [resident], people: [{ id: "self", name: "Ada" }, visitor],
     things: [{ ...resident, description: "She keeps the inn." }],
-  }, {}, "self", "town");
+  }, {}, "self");
   assert.deepEqual(turn.people, [{ ...visitor, kind: "visitor" }, { ...resident, kind: "inhabitant" }]);
   assert.deepEqual((turn.look as Json).entities, []);
 });

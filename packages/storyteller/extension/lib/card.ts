@@ -64,8 +64,10 @@ export function cardFor(cards: Record<string, Card> | undefined, channelKind: st
 interface Given { cards?: Record<string, Card> | undefined; secret?: string | undefined; live?: boolean | undefined }
 
 /** Only channels passing sealed tickets need a media secret. */
-export const mediaFor = ({ cards, secret }: Given, channelKind: string | undefined): Shows | null =>
-  secret && secret.length >= 16 ? cardFor(cards, channelKind).media ?? null : null;
+export function mediaFor({ cards, secret }: Given, channelKind: string | undefined): Shows | null {
+  const media = cardFor(cards, channelKind).media;
+  return secret && secret.length >= 16 && (media?.pictures || media?.sound) ? media : null;
+}
 
 export const findsFor = mediaFor;
 

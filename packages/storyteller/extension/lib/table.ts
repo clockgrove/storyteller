@@ -192,8 +192,8 @@ export function table(config: () => TableConfig, saved: Saved) {
             console.warn("Set STORYTELLER_SECRET to at least 16 characters for pictures, sound and files. Play continues in words.");
           }
         }
-        const files = takes || findsFor(config(), channelOf(ctx)) !== null;
-        const begun = shows || files
+        const files = takes || shows !== null;
+        const begun = files
           ? {
               ...thread,
               ...(shows ? { showing: opened(thread.showing ?? newShowing(), turn, Date.now()) } : {}),
@@ -211,7 +211,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           const taken = takes ? await takeIn(gameAt(slot), slot, turn, filesOf(ctx.session.auth.current, secret()), ctx.abortSignal) : {};
           const ofFiles = [played.files, taken.files].filter((said) => typeof said === "string").join(" ");
           const told: Json = { ...theirs, ...played, ...taken, ...(ofFiles ? { files: ofFiles } : {}) };
-          if (!shows && !files) return told;
+          if (!files) return told;
           const askedEarlier = begun.showing?.turn.sequence === turn && begun.showing.turn.asked;
           const ticket = await ticketFor(slot, ctx, seat, shows, askedEarlier).catch(noTicket);
           if (ticket?.asked) {

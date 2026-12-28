@@ -33,7 +33,7 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
     for (const label of [`leave ${called} here`, `take out ${called}`]) scene.actions[label] = { kind: "bring", args: { item } };
   }
   if (showing && game && !answer.unobserved) {
-    const turn = visibleTurn(look, answer, game.guestId, game.gameId, scene);
+    const turn = visibleTurn(look, answer, game.guestId, scene);
     slot.update(thread => ({ ...thread, showing: saw(showing, turn, outcome ? "acted" : full ? "looked" : "checked") }));
   }
   const undo = isJson(look.undo) ? look.undo : null;

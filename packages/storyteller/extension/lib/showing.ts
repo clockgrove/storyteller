@@ -7,12 +7,6 @@ import { readPlace } from "./live-view.ts";
 import { list, newKnown, text } from "./view.ts";
 import { isJson, type Json } from "./world.ts";
 
-/** One of the world's answers, as the world gave it, and the one the player was shown before it. */
-export interface Pair {
-  answer: Json;
-  before: Json | null;
-}
-
 /** What one message did. A message can take several tool calls, and gets one picture for them all. */
 interface Turn {
   sequence: number;
@@ -23,8 +17,7 @@ interface Turn {
   /** The message came after a long quiet. */
   back: boolean;
   looked: boolean;
-  /** The last action, with the answer before it. */
-  acted: Pair | null;
+  acted: boolean;
   /** The player asked to hear the place. */
   asked: boolean;
 }
@@ -40,7 +33,7 @@ export interface Showing {
 }
 
 const newTurn = (sequence: number, before: Json | null = null): Turn =>
-  ({ sequence, before, answer: null, back: false, looked: false, acted: null, asked: false });
+  ({ sequence, before, answer: null, back: false, looked: false, acted: false, asked: false });
 
 export const newShowing = (): Showing => ({ pictures: true, sound: "some", wrote: null, turn: newTurn(-1), availability: null });
 
@@ -57,25 +50,16 @@ export function opened(showing: Showing, sequence: number, now: number): Showing
 export const restarted = (showing: Showing | null): Showing | null =>
   showing && { ...showing, turn: newTurn(showing.turn.sequence), availability: null };
 
-/** Only facts in this guest's look and perceptions, never the envelope, other guests' answers or credentials. */
+/** Compare visible changes locally. The world composes its own pictures and sound. */
 export function visibleTurn(
-  look: Json, answer: Json, guestId: string | null, world: string | null,
+  look: Json, answer: Json, guestId: string | null,
   scene = readPlace(look, answer.may, newKnown(), guestId).scene,
 ): Json {
   const place = isJson(look.place) ? look.place : {};
   const residents = list(look.residents);
   // Inventory-only items have no looks, so use their names.
   const thing = ({ id, name, looks, lit }: typeof scene.things[number]) => ({ id, name, description: looks || name, lit });
-  const outcome = isJson(answer.outcome) ? answer.outcome : {};
-  const perceived = list(answer.items).map(({ text: words, speech }) => {
-    if (isJson(speech) && isJson(speech.speaker)) {
-      const { name, kind } = speech.speaker;
-      return { speech: { speaker: { name, kind }, kind: speech.kind, text: speech.text } };
-    }
-    return { text: text(words) };
-  });
   return {
-    gameId: world ?? "town", guestId, turn: 0, score: 0, outcome: "playing",
     // Guest looks omit lighting in ordinary visibility.
     light: look.light === "dark" || look.light === "lantern" ? look.light : "daylight",
     look: { ok: true, spaceId: place.id, name: place.name, description: text(place.description),
@@ -83,8 +67,6 @@ export function visibleTurn(
       entities: scene.things.filter(item => !item.carried).map(thing) },
     people: scene.people.map(({ id, name }) => ({ id, name, kind: residents.some(person => person.id === id) ? "inhabitant" : "visitor" })),
     inventory: scene.things.filter(item => item.carried).map(thing),
-    heard: list(look.heard).map(({ sound, exit, text }) => ({ sound, exit, text })),
-    radio: { perceived, told: text(outcome.text) || text(outcome.reason) || undefined },
   };
 }
 
@@ -94,10 +76,9 @@ export function saw(showing: Showing | null, answer: unknown, how: "looked" | "c
   const { turn } = showing;
   return {
     ...showing,
-    turn: { ...turn, answer, ...(how === "checked" ? {} : how === "looked" ? { looked: true } : { acted: { answer, before: turn.answer ?? turn.before } }) },
+    turn: { ...turn, answer, ...(how === "checked" ? {} : how === "looked" ? { looked: true } : { acted: true }) },
   };
 }
-
 
 /** All of an answer that a picture would draw, without its words. */
 function visible({ look, light, inventory, people }: Json): string {
@@ -117,12 +98,12 @@ export interface Due {
 
 /** What this message calls for. A return comes first, then what an action changed, then a look. */
 export function due({ pictures, sound, turn: { before, answer, back, looked, acted, asked } }: Showing): Due {
-  const changed = acted !== null && (before === null || answer === null || visible(before) !== visible(answer));
+  const changed = acted && (before === null || answer === null || visible(before) !== visible(answer));
   const picture = back ? { asked: "return" as const } : changed ? {} : looked ? { asked: "look" as const } : null;
   return {
     picture: pictures ? picture : null,
-    react: acted !== null && !changed && !(pictures && picture),
+    react: acted && !changed && !(pictures && picture),
     clip: asked || (back && sound !== "off"),
-    voiced: sound === "on" && answer !== null && (!asked || acted !== null || looked),
+    voiced: sound === "on" && answer !== null && (!asked || acted || looked),
   };
 }
