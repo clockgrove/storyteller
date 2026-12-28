@@ -69,8 +69,15 @@ function fresh(slot: Slot) {
   return { ...newThread(), showing: restarted(showing), files: files && newFiles() };
 }
 
+/** Admission stands even when the world cannot describe the first view. */
+function welcome(slot: Slot, look: Json, value: Json, returning = false): Json {
+  const { recent, problem } = takeIn(slot, look, value);
+  const guidance = returning && !problem ? {} : { howTo: value.howTo };
+  return { ...recent, ...guidance, ...(problem ?? show(slot, true)) };
+}
+
 /** Joins as a new guest, or as the same one again when `game` is given. A return keeps the private world id. */
-async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSignal): Promise<{ refused: Json } | { recent: Recent; howTo: unknown }> {
+async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSignal): Promise<{ refused: Json } | { admitted: Json }> {
   const reply = await callGuest(url, "play_join", game ? { token: game.token } : {}, signal);
   const value = reply.value ?? {};
   // A guest the world let in and then refused keeps its token, so that the next try is the same guest.
@@ -88,8 +95,7 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
   if (failed(value) || !token || !isJson(value.look)) {
     return { refused: refuse("not-let-in", text(value.reason) || "The world did not let the player in just now. Tell them.") };
   }
-  const { recent, problem } = takeIn(slot, value.look, value);
-  return problem ? { refused: { ...recent, ...problem } } : { recent, howTo: value.howTo };
+  return { admitted: welcome(slot, value.look, value, Boolean(game)) };
 }
 
 /** Reads the place as it is now, and what went on since the last call. */
@@ -119,19 +125,19 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
  */
 export async function enter(url: string, slot: Slot, signal?: AbortSignal): Promise<Json> {
   const { game, known: { names } } = slot.get();
-  let back = game ? await arrive(url, slot, game, signal) : null;
-  let here: Json = { alreadyHere: true };
-  if (game && back && "refused" in back && back.refused === AWAY) {
-    back = await join(url, slot, game, signal);
-    here = { letBackIn: "The world had taken them out of the place, and has let them back in just now." };
-  }
-  if (back && !("refused" in back && slot.get().over)) {
-    return clean(slot, "refused" in back ? back.refused : { ...here, ...back.recent, ...show(slot, true) }, names);
+  if (game) {
+    const here = await arrive(url, slot, game, signal);
+    if ("recent" in here) return clean(slot, { alreadyHere: true, ...here.recent, ...show(slot, true) }, names);
+    const back = here.refused === AWAY ? await join(url, slot, game, signal) : here;
+    if ("admitted" in back) {
+      return clean(slot, { letBackIn: "The world had taken them out of the place, and has let them back in just now.", ...back.admitted }, names);
+    }
+    if (!slot.get().over) return clean(slot, back.refused, names);
   }
   const joined = await join(url, slot, null, signal);
   // The world let the old guest go, which it says only when asked.
-  const anew = back ? { newGuest: "The world no longer knew them, so they came in as a new guest." } : {};
-  return clean(slot, "refused" in joined ? joined.refused : { ...anew, ...joined.recent, howTo: joined.howTo, ...show(slot, true) }, names);
+  const anew = game ? { newGuest: "The world no longer knew them, so they came in as a new guest." } : {};
+  return clean(slot, "refused" in joined ? joined.refused : { ...anew, ...joined.admitted }, names);
 }
 
 /** Everything about the place now. */
@@ -326,8 +332,7 @@ export async function begin(url: string, slot: Slot, turn: number, steered: bool
   }
   const guestId = text(value.personaId) || null;
   slot.update(() => ({ ...fresh(slot), called: called ?? null, game: { gameId, token, guestId, narrator: value.narrator } }));
-  const { recent, problem } = takeIn(slot, value.look, value);
-  return { admitted: true, reply: clean(slot, { ...recent, howTo: value.howTo, ...(problem ?? show(slot, true)) }, {}) };
+  return { admitted: true, reply: clean(slot, welcome(slot, value.look, value), {}) };
 }
 
 const questions = { recap: "play_recap", games: "play_games", hint: "play_hint", why: "play_why" } as const;
@@ -339,7 +344,7 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
   if (!game) return NOT_IN;
   if (tool === "return") {
     const back = await join(url, slot, game, signal);
-    return clean(slot, "refused" in back ? back.refused : { ...back.recent, ...show(slot, true) }, names);
+    return clean(slot, "refused" in back ? back.refused : back.admitted, names);
   }
   const before = await news(url, slot, signal);
   if (before.error) return before;

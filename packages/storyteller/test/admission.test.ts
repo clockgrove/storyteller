@@ -42,6 +42,13 @@ test("live and private admissions keep guidance when the first view fails", {
   assert.equal(joined.newGuest, undefined);
   assert.equal(live.get().scene, null);
   assert.equal((await enter(url, live)).alreadyHere, true);
+
+  // The engine no longer recognises the saved guest.
+  live.update(thread => ({ ...thread, game: { ...thread.game!, token: "replaced" } }));
+  const replacement = await enter(url, live);
+  assert.equal(replacement.error, "unobserved");
+  assert.equal(replacement.newGuest, "The world no longer knew them, so they came in as a new guest.");
+  assert.deepEqual(replacement.howTo, guidance.get("play_join"));
 });
 
 test("a replacement guest keeps the new guest notice without a first view", async t => {
