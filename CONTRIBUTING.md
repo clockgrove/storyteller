@@ -23,18 +23,11 @@ Report a suspected vulnerability privately, as [SECURITY.md](SECURITY.md) descri
 ## Release storyteller
 
 The Deploy with Vercel button copies only `template/` from the `deploy` branch.
-Before merging the button change, a maintainer seeds this branch once from
-the published tag. In a checkout of this PR with the tag available and
-`origin` pointing to clockgrove/storyteller, run
-
-```sh
-commit=$(bash scripts/deploy-commit.sh v0.1.0) && git push origin "$commit:refs/heads/deploy"
-```
-
-Rerun `ci` after seeding. It fails while the public branch is missing.
-Apply the Release workflow change before publishing 0.2.0. Leave the branch
-to Release from then on. Its separate history contains only `template/`,
-so promotion needs no permission to modify GitHub workflows.
+Release manages this branch automatically. Its history starts with the
+template from v0.1.0 and contains only `template/`, so promotion needs no
+permission to modify GitHub workflows. CI checks that the public branch
+exists. If it is missing, ask a maintainer to restore the last verified
+`deploy` commit before rerunning CI.
 
 1. Set the version in `packages/storyteller/package.json` and the exact
    `@clockgrove/storyteller` dependency in `template/package.json` to the same
