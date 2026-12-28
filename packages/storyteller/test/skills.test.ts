@@ -55,7 +55,7 @@ test("short skills link to guide sections and quote their commands and code", ()
       const guide = guides.get(page);
       assert.ok(guide, url);
       const headings = [...guide.matchAll(/^#+ (.+)$/gm)];
-      assert.ok(headings.some(([, title]) => title.toLowerCase().replaceAll(" ", "-") === section), url);
+      assert.ok(headings.some(([, title]) => title.toLowerCase().replaceAll(",", "").replaceAll(" ", "-") === section), url);
       return guide;
     });
     for (const [, block, inline] of body.matchAll(/```\w+\n([\s\S]*?)\n```|`([^`\n]+)`/g)) {
