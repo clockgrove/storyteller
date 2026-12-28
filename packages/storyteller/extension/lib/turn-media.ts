@@ -7,6 +7,7 @@ export type Kind = (typeof KINDS)[number];
 export interface Availability {
   forms: readonly TurnMediaForm[];
   refused: Partial<Record<Kind, string>>;
+  voiceNotice?: string | undefined;
 }
 
 const NO_MEDIA = "This world sends no pictures or sound here, so it comes in words.";
@@ -41,15 +42,19 @@ export async function available(at: GameAt, signal: AbortSignal): Promise<Availa
     if (forms.includes("pictures") || forms.includes("painting")) delete refused.picture;
     if (forms.includes("sound")) delete refused.ambient_sound;
     if (forms.includes("radio")) delete refused.voice;
+    let voiceNotice: string | undefined;
     // Settings can explain a missing kind, but never enable it.
     if (Object.keys(refused).length) {
       const settings = await guest.settings().catch(() => null);
       for (const kind of KINDS) {
         const given = settings?.media[kind];
-        if (refused[kind] && given && !given.allowed) refused[kind] = MEDIA_REFUSAL_SENTENCES[given.reason];
+        if (refused[kind] && given && !given.allowed) {
+          refused[kind] = MEDIA_REFUSAL_SENTENCES[given.reason];
+          if (kind === "voice") voiceNotice = refused[kind];
+        }
       }
     }
-    return { forms, refused };
+    return { forms, refused, voiceNotice };
   } catch (error) {
     return error instanceof ApiRefusal && [403, 404].includes(error.status) ? NONE : null;
   }

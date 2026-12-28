@@ -295,7 +295,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       : null;
     const clip = want.clip && forms.includes("sound") ? { asked: turn.asked } : null;
     const voiced = want.voiced && forms.includes("radio");
-    const silent = want.voiced && !voiced ? media?.refused.voice : undefined;
+    const silent = want.voiced && !voiced ? media?.voiceNotice : undefined;
     const react = want.react && !found && !showing.availability?.refused.picture;
     return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, react, clip, voiced, silent });
   }

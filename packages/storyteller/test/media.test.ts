@@ -261,6 +261,28 @@ test("a radio refusal during cached availability explains the world policy once"
   assert.deepEqual((await ada.says(ada.act("go hut"))).then, []);
 });
 
+test("missing radio without a reason stays quiet and leaves the next refusal audible", async t => {
+  t.after(() => mock.timers.reset());
+  for (const status of [429, 403, 200]) {
+    cave.settingsStatus = status === 200 ? undefined : status;
+    cave.media = { forms: [], refused: {} };
+    const ada = phone();
+    await ada.says(ada.start);
+    await ada.says(ada.media({ sound: "on" }));
+    const move = await ada.says(ada.act("go mouth"));
+    assert.deepEqual([...move.first, ...move.then], [{ words: "Words." }], `availability ${status}`);
+
+    cave.settingsStatus = undefined;
+    cave.media.refused.voice = "budget_spent";
+    wait(8 * 60_000);
+    const refusal = await ada.says(ada.act("go hut"));
+    assert.deepEqual([...refusal.first, ...refusal.then], [
+      { words: "Words." },
+      { words: "This world has used up its media budget for now, so it comes to you in words. Try again later." },
+    ]);
+  }
+});
+
 test("a refresh that drops radio explains the refusal once without asking for a clip", async t => {
   t.after(() => mock.timers.reset());
   const ada = phone();
