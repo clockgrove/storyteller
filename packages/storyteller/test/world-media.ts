@@ -16,7 +16,7 @@ export function prepared(form: string, answer: Json) {
     case "pictures": return [text(`A drawing of the ${place}.`), part("image/png", "picture")];
     case "painting": return [text(`Made by AI. A painting of the ${place}.`), part("image/jpeg", PAINTING)];
     case "sound": return [text(`Wind in the ${place}.`), part("audio/mpeg", PLACE)];
-    case "radio": return [text("Made by AI. Ann: Mind the step."), part("audio/mpeg", TURN)];
+    case "radio": return [text(`Made by AI. Ann: Mind the step in the ${place}.`), part("audio/mpeg", TURN)];
     default: return [];
   }
 }

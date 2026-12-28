@@ -98,6 +98,8 @@ export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Ha
     work.push(passOn(ticket.game, ticket.sending, hands.files, (words) => hands.post(words)));
   }
   if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, "sound", hands, voice)));
+  const reason = ticket.silent;
+  if (voice && reason) work.push(quietly("explain missing sound", () => explainSilence(ticket.thread, reason, hands)));
   if (voice && ticket.voiced) work.push(quietly("send a turn's clip", () => clip(ticket, "radio", hands, voice)));
   if (work.length === 0) {
     if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
@@ -126,12 +128,18 @@ async function pictureFor({ game, picture }: Ticket): Promise<Picture | null> {
   return { bytes: Buffer.from(image.data, "base64"), type: image.mimeType, alt: words, name };
 }
 
+async function explainSilence(thread: string, sentence: string, hands: Hands): Promise<void> {
+  if (told.has(thread)) return;
+  told.add(thread);
+  await hands.post(sentence);
+}
+
 async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
   if (!ticket.game) return;
   const result = await readMedia(ticket.game, form).catch(async error => {
-    if (form === "radio" && error instanceof ApiRefusal && error.status === 402 && !told.has(ticket.thread)) {
-      told.add(ticket.thread);
-      await hands.post(MEDIA_REFUSAL_SENTENCES.budget_spent);
+    if (form === "radio" && error instanceof ApiRefusal && error.reason && Object.hasOwn(MEDIA_REFUSAL_SENTENCES, error.reason)) {
+      const sentence = MEDIA_REFUSAL_SENTENCES[error.reason as keyof typeof MEDIA_REFUSAL_SENTENCES];
+      await explainSilence(ticket.thread, sentence, hands);
     }
     return null;
   });

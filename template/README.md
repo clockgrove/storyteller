@@ -173,7 +173,7 @@ To remove a guest, set `WHO_CAN_PLAY` to `listed`.
 
 Some worlds have pictures and sound. Others tell the story in words. In private games and towns alike, everything comes from the world at `WORLD_URL`. For words only, leave `media` and `files` off the channel card. Playing in the browser needs no secret.
 
-For pictures, sound or files by text, set `STORYTELLER_SECRET` to a stable random value of at least 16 characters. It protects the game token as the storyteller hands the reply to the channel. If it is missing or too short, play continues in words. If you use your own store, it still needs the secret to protect saved games.
+For pictures, sound or files by text, set `STORYTELLER_SECRET` to a stable random value of at least 16 characters. It protects the game token as the storyteller hands the reply to the channel. If it is missing or too short, play continues in words. If you set up a store without a usable secret, the storyteller warns you and keeps games and spending in the chat. Only listed players can get in under `invited` until you set the secret.
 
 The Linq card below enables pictures, voice messages and incoming files. Omit `files` to decline incoming files with a notice before contacting the world. Pass the same card to `screenWithFiles` in either case. The browser stays in words. Pictures start on. A place clip comes on return or by request. “Turn sound on” adds a radio play. The choices last between messages. The words still tell the story if delivery fails.
 

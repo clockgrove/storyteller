@@ -181,8 +181,7 @@ test("the place's clip comes as a voice message on a return or when asked, and e
   cave.turns = [];
   const turn = await ada.says(ada.act("go mouth", "go stairs"));
   assert.deepEqual(turn.then.map(heard), [TURN]);
-  const radio = cave.turns.find(({ form }) => form === "radio")!;
-  assert.equal((radio.answer.look as Json).name, "stairs", "the clip is of the last step");
+  assert.equal(turn.then[0]!.voice!.transcript, "Made by AI. Ann: Mind the step in the stairs.", "the clip is of the last step");
   await ada.says(ada.media({ sound: "off" }));
   assert.deepEqual((await ada.says(ada.act("go mouth"))).then, []);
   wait(LATER);
@@ -243,12 +242,37 @@ test("the player hears in the world's words why a kind of media can't come", asy
   assert.deepEqual(then, []);
 
   cave.media = { refused: {} };
+  cave.media.refused.voice = "budget_spent";
   cave.failures.radio = 402;
   const bo = phone();
   await bo.says(bo.start);
   await bo.says(bo.media({ sound: "on" }));
   assert.match((await bo.says(bo.act("go mouth"))).then[0]!.words!, /used up its media budget/);
   assert.deepEqual((await bo.says(bo.act("go hut"))).then, [], "and is told once");
+});
+
+test("a radio refusal during cached availability explains the world policy once", async () => {
+  const ada = phone();
+  await ada.says(ada.start);
+  await ada.says(ada.media({ sound: "on" }));
+  cave.media!.refused.voice = "world_disallows";
+  cave.failures.radio = 403;
+  assert.match((await ada.says(ada.act("go mouth"))).then[0]!.words!, /doesn't offer this kind/);
+  assert.deepEqual((await ada.says(ada.act("go hut"))).then, []);
+});
+
+test("a refresh that drops radio explains the refusal once without asking for a clip", async t => {
+  t.after(() => mock.timers.reset());
+  const ada = phone();
+  await ada.says(ada.start);
+  await ada.says(ada.media({ sound: "on" }));
+  assert.deepEqual((await ada.says(ada.act("go mouth"))).then.map(heard), [TURN]);
+  cave.turns = [];
+  cave.media = { forms: ["pictures"], refused: { voice: "budget_spent" } };
+  wait(8 * 60_000);
+  assert.match((await ada.says(ada.act("go hut"))).then[0]!.words!, /used up its media budget/);
+  assert.deepEqual((await ada.says(ada.act("go mouth"))).then, []);
+  assert.ok(!cave.turns.some(turn => turn.form === "radio"));
 });
 
 test("the words still come when the world gives nothing", async () => {

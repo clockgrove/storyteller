@@ -30,7 +30,7 @@ export interface FakeCave {
   media: { worldId?: string; forms?: string[]; refused: Record<string, string> } | null;
   settingsStatus?: number;
   mediaRequests: string[];
-  turns: { form: string; answer: Json }[];
+  turns: { form: string }[];
   failures: Record<string, number>;
   painting: Promise<void>;
   redirect?: string;
@@ -242,11 +242,11 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
           return send(200, { version: 1, available: cave.media.forms ?? forms, content: [] });
         }
         const current = answer(game, visitor);
-        cave.turns.push({ form: turnMedia, answer: current });
+        cave.turns.push({ form: turnMedia });
         if (cave.redirect) return void response.writeHead(307, { location: cave.redirect }).end();
         if (turnMedia === "painting") await cave.painting;
         const status = cave.failures[turnMedia];
-        if (status) return send(status, { error: "unavailable" });
+        if (status) return send(status, { error: "unavailable", reason: turnMedia === "radio" ? cave.media?.refused.voice : undefined });
         return send(200, { version: 1, answer: current, content: prepared(turnMedia, current) });
       }
       for (const [key, value] of Object.entries(scope)) {

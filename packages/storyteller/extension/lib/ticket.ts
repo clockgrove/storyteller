@@ -16,6 +16,7 @@ export interface Ticket {
   react: boolean;
   clip: { asked: boolean } | null;
   voiced: boolean;
+  silent?: string | undefined;
   game: GameAt | null;
   /** The player's own files, to pass on after the reply. */
   sending: Upload[];

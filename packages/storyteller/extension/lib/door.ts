@@ -35,7 +35,7 @@ export async function door(config: DoorConfig, message: { sender: Sender; name: 
   if (who === "anyone") return "in";
   const name = plain(message.name);
   if (name && listed.some((other) => plain(other) === name)) return "in";
-  if (who !== "invited" || !store || !secret || !message.sender.principalId) return "out";
+  if (who !== "invited" || !store || !secret || secret.length < 16 || !message.sender.principalId) return "out";
   const seat = seatOf(playerOf(message.sender), secret);
   const book = records(store, secret);
   try {

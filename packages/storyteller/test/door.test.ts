@@ -37,6 +37,9 @@ test("invited lets in the list and whoever holds a good invitation, one each, an
   await book.setInvitation(code, { invitation: "the world its first", expiresAt: later(), by: "ada", gameId: "g" });
   await book.setInvitation(old, { invitation: "the world its second", expiresAt: new Date(Date.now() - 1).toISOString(), by: "ada", gameId: "g" });
   assert.equal(await door(owner, says(ADA)), "in");
+  const weak = mapStore();
+  await records(weak.store, "short").setInvitation(code, { invitation: "w", expiresAt: later(), by: "ada", gameId: "g" });
+  assert.equal(await door({ ...owner, store: weak.store, secret: "short" }, says(BO, code)), "out");
   assert.equal(await door(owner, says(BO, "let me in, BCDF-GHJK")), "out");
   assert.equal(await door(owner, says(BO, `Invitation: ${old}`)), "spent");
   assert.equal(await door(owner, says(BO, `Invitation: ${old} ${code}`)), "in");

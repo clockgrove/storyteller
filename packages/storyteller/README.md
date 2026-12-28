@@ -76,7 +76,7 @@ export default world({
 });
 ```
 
-A store without a secret is refused. Solo play in the browser needs neither.
+If the secret is missing or shorter than 16 characters, the storyteller warns you and keeps games with the chat. Play continues in words. Solo play in the browser needs neither.
 
 ### Friends in one game
 

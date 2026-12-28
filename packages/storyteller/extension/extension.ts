@@ -35,5 +35,9 @@ export default defineExtension({
       /** Who the owner lets in, as the channels' door has it, so a player hears it when they invite a friend. */
       door: z.enum(WHO_GETS_IN).optional(),
     })
-    .refine((config) => !config.store || (config.secret?.length ?? 0) >= 16, { message: "Set STORYTELLER_SECRET to at least 16 characters to seal game tokens in the store.", path: ["secret"] }),
+    .transform(config => {
+      if (!config.store || (config.secret?.length ?? 0) >= 16) return config;
+      console.warn("Set STORYTELLER_SECRET to at least 16 characters to use your store. Games stay in the chat and play continues in words.");
+      return { ...config, store: undefined, secret: undefined };
+    }),
 });

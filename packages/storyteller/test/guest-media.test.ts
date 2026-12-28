@@ -71,7 +71,11 @@ async function mediaWorld(t: TestContext) {
       const value = req.headers[key];
       if (typeof value === "string") headers.set(key, value);
     }
-    const reply = await fetch(new URL(req.url!, engine.url), { method: req.method!, headers, ...(body.length && { body }) });
+    const target = new URL(engine.url);
+    const request = new URL(req.url!, target);
+    target.pathname = request.pathname;
+    target.search = request.search;
+    const reply = await fetch(target, { method: req.method!, headers, redirect: "error", ...(body.length && { body }) });
     const send = (bytes: Uint8Array) => res.writeHead(reply.status, { "content-type": reply.headers.get("content-type")! }).end(bytes);
     if (reply.ok && req.url === "/v1/runtime/settings" && backend.budget.spent) {
       const settings = await reply.json();

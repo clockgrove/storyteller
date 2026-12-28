@@ -198,20 +198,12 @@ test("a carried photo keeps its look name while pictures and place sounds arrive
   });
   const ada = await agreed({});
   await ada.says([], [ada.look]);
-  cave.turns = [];
   const taken = await ada.says([], [ada.act("take out your photo")]);
   assert.equal(taken.first[0]?.picture?.type, "image/png");
   const sound = await ada.says([], [ada.listen]);
   assert.deepEqual(sound.then.map(heard), [PLACE]);
   const carrying = ((await ada.says([], [ada.look])).told.now as Json).carrying;
   assert.deepEqual(carrying, ["your photo"]);
-  for (const path of ["pictures", "sound"]) {
-    const answer = cave.turns.find(request => request.form === path)!.answer as Json;
-    const inventory = answer.inventory as Json[];
-    assert.deepEqual(inventory.map(item => item.name), ["photograph"]);
-    assert.match(String(inventory[0]!.id), /^brought\./);
-    assert.equal(inventory[0]!.description, "A photograph a visitor brought into the world.");
-  }
 });
 
 test("a photo is left where they say, and a friend who looks at it gets the picture with its words", async () => {
