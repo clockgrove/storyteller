@@ -182,6 +182,11 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
+      - name: Check that a new player can join the template's world
+        env:
+          TAG: v${{ inputs.version }}
+        run: bash scripts/default-world.sh "$TAG"
+
       - name: Advance the Deploy with Vercel button
         env:
           TAG: v${{ inputs.version }}
