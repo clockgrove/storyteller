@@ -25,7 +25,7 @@ function pack(directory: string, race: boolean, media: boolean) {
     if (race && name === "visitors") {
       const hall = policy.spaces.find((space: { id: string }) => space.id === "beacon.hall");
       hall.description += " A locked door bears three coloured dials. Which one opens it?";
-      hall.exits.find((exit: { name: string }) => exit.name === "east").name = "turn the amber dial";
+      hall.exits.push({ name: "turn the amber dial", to: "beacon.tower" });
     }
     if (media && name === "visitors") {
       policy.entities.find((entry: { id: string }) => entry.id === "beacon.larder").media = {

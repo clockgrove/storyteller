@@ -68,7 +68,7 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
       } else actions[label] = action;
     }
     if (kind === "go" && args.exit) add(`go ${text(args.exit)}`);
-    if (kind === "wait") add("wait");
+    if (kind === "wait" && (!args.placeId || !ready.some(action => action.kind === "wait" && !action.placeId))) add("wait");
     if (kind === "game-start" && args.game) add(`start ${text(args.game)}`);
     if (kind === "game-join" && args.gameId) add("join game");
     if (kind === "game-agree" && args.gameId) add("agree to end game");
