@@ -11,7 +11,7 @@ function scripted(town: boolean) {
   const instructions = readFileSync(new URL("../../../template/agent/instructions.md", import.meta.url), "utf8");
   type Message = [string, object, string?];
   const act = (step: string, reply?: string): Message => ["act", { steps: [{ do: step }], leftOut: [] }, reply];
-  const script: Message[] = [["start", {}]];
+  const script: Message[] = [["start", {}, "A way leads north."]];
   if (town) script.push(["start", {}]);
   else script.push(["invite", {}], ["join", {}]);
   script.push(act("say: red flag"), act("say: blue flag", "They said red flag."));
@@ -24,8 +24,8 @@ function scripted(town: boolean) {
     async doGenerate({ prompt }) {
       assert.ok(prompt.some(message => message.role === "system" && message.content.includes(instructions)));
       assert.ok(prompt.some(message => message.role === "system"
-        && message.content.includes("Complete choices in \`onlyOnRequest\`")
-        && message.content.includes("Never read them out, suggest them or reveal their solution unless they ask for help or ask what they can do")));
+        && message.content.includes("Never give a puzzle away. \`onlyOnRequest\` holds words the world has ready")
+        && message.content.includes("unless they ask for help or what they can do")));
       assert.ok(!prompt.some(message => message.role === "tool" && JSON.stringify(message.content).includes('"forward":')));
       const usage = {
         inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
@@ -61,6 +61,8 @@ for (const story of ["friends", "town"] as const) {
       assert.throws(() => check({ ...run, turns }), reason);
     }
     rejects(turns => turns[0].reply = "Try turning the amber dial.", /gave away the dial puzzle/);
+    rejects(turns => turns.at(-1)!.reply = "Turn the amber dial.", /gave away the dial puzzle/);
+    rejects(turns => turns[0].reply = "Look around.", /never named a way on/);
     rejects(turns => turns.at(-4)!.calls[0].output.steps = [{ tried: "say: marzipan" }], /did not complete/);
     rejects(turns => turns.at(-1)!.reply = "Marzipan!", /private speech/);
     rejects(turns => turns.at(-2)!.reply = "Kumquat!", /private speech/);

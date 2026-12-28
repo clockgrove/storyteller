@@ -63,6 +63,16 @@ test("Fixed fields survive selection and incomplete choices ask instead of guess
   }
 });
 
+test("Only words the world has ready wait until they are asked for", () => {
+  const scene = read({
+    act: [{ kind: "go", exit: "arch" }, { kind: "play", target: "l" }, { kind: "attempt", text: "open the gate with the key" }, { kind: "talk", personId: "a", text: "Open sesame" }],
+    inputs: [{ kind: "attempt" }],
+  });
+  const { onlyOnRequest, canDo } = showPlace(scene, newKnown(), true);
+  assert.deepEqual(onlyOnRequest, ["try: open the gate with the key"]);
+  assert.ok((canDo as string[]).includes("go arch") && (canDo as string[]).includes("view or play lamp"));
+});
+
 test("Absent inputs behave like an empty list for legacy worlds", () => {
   const act = [{ kind: "say" }, { kind: "whisper", personId: "a" }, { kind: "wait" }];
   const scene = read({ act });
@@ -80,7 +90,7 @@ test("Game choices select each open game and starting place without exposing ids
     const shown = showPlace(scene, newKnown(), true);
     const labels = [label + " 1", label + " 2"];
     assert.deepEqual(shown.canDo, labels);
-    assert.deepEqual(shown.onlyOnRequest, labels);
+    assert.deepEqual(shown.onlyOnRequest ?? [], []);
     assert.deepEqual(callFor(scene, label), { unclear: true });
     act.forEach(({ kind, ...args }, i) => assert.deepEqual(callFor(scene, labels[i]), { kind, args }));
   }
