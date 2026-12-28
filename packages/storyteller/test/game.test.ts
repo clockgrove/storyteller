@@ -37,7 +37,7 @@ function envelope(look: Json = place, more: Json = {}): Json {
   });
 }
 const world = (name: string) => envelope(place, name === "play_act" ? { outcome: { status: "committed" } } : {});
-const startGame = (url: string, thread: Slot, turn: number) => begin(url, thread, turn, false);
+const startGame = async (url: string, thread: Slot, turn: number) => (await begin(url, thread, turn, false)).reply;
 
 function slot(): Slot & { thread: Thread } {
   return {
