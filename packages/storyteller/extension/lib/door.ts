@@ -16,6 +16,8 @@ export interface DoorConfig {
   /** The same store and secret the extension has. Without them, nobody can be let in by invitation. */
   readonly store?: Store | undefined;
   readonly secret?: string | undefined;
+  /** The world is a live place, as in the extension's own `live`. It has no invitations, so no code lets anyone in. */
+  readonly live?: boolean | undefined;
 }
 
 /** `spent` is for someone whose invitation was real but is used or out of date. They are not in. */
@@ -29,7 +31,7 @@ export const whoGetsIn = (written: string | undefined): WhoGetsIn =>
 const plain = (name: string) => name.trim().toLowerCase().replace(/[\s().-]/g, "");
 
 export async function door(config: DoorConfig, message: { sender: Sender; name: string; text: string }): Promise<Answer> {
-  const { who, listed, store, secret } = config;
+  const { who, listed, store, secret, live } = config;
   if (who === "anyone") return "in";
   const name = plain(message.name);
   if (name && listed.some((other) => plain(other) === name)) return "in";
@@ -39,7 +41,7 @@ export async function door(config: DoorConfig, message: { sender: Sender; name: 
   try {
     if (await book.isGuest(seat)) return "in";
     let answer: Answer = "out";
-    for (const code of codesIn(message.text)) {
+    for (const code of live ? [] : codesIn(message.text)) {
       const found = await book.invitation(code);
       if (!found) continue;
       const late = found.expiresAt !== null && Date.parse(found.expiresAt) <= Date.now();

@@ -47,6 +47,17 @@ test("invited lets in the list and whoever holds a good invitation, one each, an
   assert.equal(await door({ ...owner, who: "listed" }, says(BO)), "out", "the owner can shut the door again");
 });
 
+test("a live place lets in the list and earlier friends, and no code", async () => {
+  const { store } = mapStore();
+  const code = newCode();
+  await records(store, secret).setInvitation(code, { invitation: "w", expiresAt: null, by: "ada", gameId: "g" });
+  const owner = { who: "invited", listed: [ADA], store, secret } as const;
+  assert.equal(await door({ ...owner, live: true }, says(BO, code)), "out");
+  assert.equal(await door(owner, says(BO, code)), "in", "the code itself is good");
+  assert.equal(await door({ ...owner, live: true }, says(BO)), "in", "a friend from before stays in");
+  assert.equal(await door({ ...owner, live: true }, says(ADA)), "in");
+});
+
 test("a store that is missing or fails lets in only the list", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   const down: Store = { get: async () => { throw new Error("redis://user:pw@db"); }, set: async () => {} };

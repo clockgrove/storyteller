@@ -97,6 +97,7 @@ if (answer !== "in") return null;
 ```
 
 - `who`: `"listed"` for only the people in `listed`, `"invited"` for those and anyone holding a good invitation, or `"anyone"`. `"invited"` needs the same `store` and `secret` as the extension.
+- `live`: the same as the extension's `live`. A [live world](#live-worlds) has no invitations, so no code lets anyone in.
 - The answer is `"in"`, `"out"`, or `"spent"` for an invitation that is used or out of date.
 
 Pass the same setting to the extension as `door`, and set `door: true` in the `invites` of each card whose channel asks it. A player who invites someone there hears when the owner must list them first.

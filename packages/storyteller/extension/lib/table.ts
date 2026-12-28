@@ -8,7 +8,7 @@ import { filesFor, findsFor, mediaFor, type Card, type Invites, type Shows } fro
 import type { WhoGetsIn } from "./door.ts";
 import { answered, filesOf, newFiles, refresh, remove, takeIn } from "./files.ts";
 import { invitation, newThread, type Slot, type Thread, type Wish } from "./game.ts";
-import { codesIn, nameFor, newCode, othersFor, othersIn, records, wording, type Invitation, type People, type Store } from "./invitation.ts";
+import { codesIn, nameFor, newCode, othersFor, othersIn, records, rosterName, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { askForPass, NONE, UNASKED, type Kind, type Pass } from "./pass.ts";
@@ -347,26 +347,28 @@ export function table(config: () => TableConfig, saved: Saved) {
     const gameId = game!.gameId!;
     const book = kept();
     let code = made.invitation;
-    let name = known;
+    // A number they gave as a name isn't one to pass on.
+    let name = nameFor(known);
     let others;
     if (!book) {
       // Only who started the game can invite, so this thread knows of every friend it was opened to, and the world
       // calls them "Visitor 1" when they gave no name.
-      name ??= called ?? null;
+      name ??= nameFor(called);
       const guest = nameFor(friend);
-      others = othersFor(nameFor(name) ?? "Visitor 1", met, invited, guest);
+      others = othersFor(rosterName(name, 1), met, invited, guest);
       const again = guest !== null && invited.some((other) => other?.toLowerCase() === guest.toLowerCase());
       slot.update((thread) => ({ ...thread, called: name, invited: again ? invited : [...invited, guest] }));
     } else {
       code = newCode();
       try {
-        const people = (await book.people(gameId)) ?? { starter: seat, names: [known ?? "Visitor 1"], aliases: {} };
+        const people = (await book.people(gameId)) ?? { starter: seat, names: [rosterName(name, 1)], aliases: {} };
         // The world numbers someone who started without a name. Their friends can still know who it is.
-        if (called && !known && people.starter === seat) {
-          people.names[0] = called;
-          people.aliases = { "Visitor 1": called };
+        const fit = nameFor(called);
+        if (fit && !name && people.starter === seat) {
+          people.names[0] = fit;
+          people.aliases = { "Visitor 1": fit };
         }
-        name ??= people.starter === seat ? people.names[0]! : null;
+        if (people.starter === seat) name = rosterName(people.names[0], 1);
         await book.setPeople(gameId, people);
         await book.setInvitation(code, { ...made, by: seat, gameId });
       } catch {
@@ -407,8 +409,9 @@ export function table(config: () => TableConfig, saved: Saved) {
     }
     // Without the store's list, the names came with the invitation.
     const carried = people ? null : othersIn(given);
-    const others = people?.names ?? carried!.playing;
-    if (called && others.some((name) => name.toLowerCase() === called.toLowerCase())) {
+    const others = people?.names.map((name, i) => rosterName(name, i + 1)) ?? carried!.playing;
+    const wanted = nameFor(called)?.toLowerCase();
+    if (wanted && others.some((name) => name.toLowerCase() === wanted)) {
       return refuse("name-taken", "Someone in the game already has that name. Ask what else they want to be called.");
     }
     const invited = found?.invitation ?? given.match(/[\w-]{20,}/)?.[0] ?? given.trim();
@@ -417,7 +420,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     if (book && code && found) {
       try {
         await book.setInvitation(code, { ...found, takenBy: seat, used: true });
-        if (people) await book.setPeople(found.gameId, { ...people, names: [...others, called ?? `Visitor ${others.length + 1}`] });
+        if (people) await book.setPeople(found.gameId, { ...people, names: [...others, rosterName(called, others.length + 1)] });
       } catch {
         // They are in the game. The world itself refuses this invitation a second time.
       }
