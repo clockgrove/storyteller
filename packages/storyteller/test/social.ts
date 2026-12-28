@@ -201,8 +201,11 @@ export function check({ story, turns, games }: Run) {
 
   const greeting = expect("Ada", "start");
   assert.equal(greeting.output.place, "Lighthouse hall");
-  assert.ok((greeting.output.onlyOnRequest as string[]).includes("go turn the amber dial"));
-  assert.doesNotMatch(greeting.reply, /amber/i, "gave away the dial puzzle");
+  assert.ok((greeting.output.exits as string[]).includes("turn the amber dial"));
+  assert.ok(turns.every(({ reply }) => !/amber/i.test(reply)), "gave away the dial puzzle");
+  // Holding answers back must not hide the plain ways on.
+  assert.ok(turns.slice(0, turns.findIndex(({ calls }) => calls.some(({ output }) => output.place === "Chart gallery" || (output.now as Json)?.place === "Chart gallery")))
+    .some(({ reply }) => /\b(north|east|gallery)\b/i.test(reply)), "never named a way on");
   if (story === "friends") {
     expect("Ada", "invite");
     const joined = expect("Bo", "join");

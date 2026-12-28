@@ -211,7 +211,8 @@ export function showPlace(scene: Scene, known: Known, full: boolean): Json {
     carrying: scene.things.filter(item => item.carried).map(({ name, looks, lit }) => `${name}${lit ? " (lit)" : ""}${isNew && looks ? `: ${looks}` : ""}`),
     lightLeft: scene.lightLeft,
     people: scene.people.length > 0 ? scene.people.map(({ name }) => name) : "nobody else in sight",
-    onlyOnRequest: labels.filter(label => scene.actions[label]?.complete),
+    // Words the world has filled in can be a puzzle's answer. A way on or a thing in sight is not.
+    onlyOnRequest: labels.filter(label => isJson(scene.actions[label]?.args) && scene.actions[label].args.text !== undefined),
     canDo: labels.filter((label) => !GENERAL.has(label)),
     alwaysThere: [...GENERAL].filter(label => scene.actions[label]).map((label) => (label === "wait" ? label : `${label === "attempt" ? "try" : label}:`)),
   });
