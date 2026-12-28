@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { TestContext } from "node:test";
 import { generateText, stepCountIs, tool, type LanguageModel, type ModelMessage } from "ai";
+import type { ToolDefinition } from "eve/tools";
 import { z } from "zod";
 
 import { DEFAULT_CARD, showCard } from "../extension/lib/card.ts";
@@ -19,6 +20,13 @@ import { from, savedState, slack } from "./fake-world.ts";
 import { world } from "./local-world.ts";
 
 const rules = readFileSync(new URL("../extension/instructions/storyteller.md", import.meta.url), "utf8");
+
+// Eve also accepts plain JSON schemas. These extension tools all supply Zod.
+function schema<Input, Output>(definition: ToolDefinition<Input, Output>) {
+  const { inputSchema, description } = definition;
+  assert.ok(inputSchema instanceof z.ZodType, "expected a Zod tool schema");
+  return { description, inputSchema: inputSchema as z.ZodType<Input> };
+}
 
 type Person = "Ada" | "Bo";
 type Story = "friends" | "town";
@@ -52,20 +60,25 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
         model, messages, maxRetries: 0, stopWhen: stepCountIs(5),
         system: [rules, showCard(DEFAULT_CARD), live ? liveRules : ""].join("\n"),
         tools: {
-          start: tool({ description: start.description, inputSchema: start.inputSchema,
+          start: tool({
+            ...schema(start),
             execute: ({ called }) => players.start(ctx, called) }),
-          invite: tool({ description: invite.description, inputSchema: invite.inputSchema,
+          invite: tool({
+            ...schema(invite),
             async execute({ called, friend }) {
               const { forward, ...answer } = await players.invite(ctx, called, {}, friend);
               if (typeof forward === "string") posts.push(forward);
               return answer;
             } }),
-          join: tool({ description: join.description, inputSchema: join.inputSchema,
+          join: tool({
+            ...schema(join),
             execute: ({ invitation, called }) => players.join(ctx, invitation, called) }),
-          act: tool({ description: act.description, inputSchema: act.inputSchema,
+          act: tool({
+            ...schema(act),
             execute: ({ steps, leftOut }) => players.act(steps, ctx).then(answer =>
               leftOut.length ? { ...answer, notTried: leftOut } : answer) }),
-          look: tool({ description: look.description, inputSchema: look.inputSchema,
+          look: tool({
+            ...schema(look),
             execute: () => players.call("look", {}, ctx) }),
           recap: tool({ description: "Recall recent events this guest perceived.", inputSchema: z.object({}),
             execute: () => players.call("recap", {}, ctx) }),
@@ -101,9 +114,9 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
     await bo.send('Say aloud exactly "silver comet".');
     await ada.send("I'm back! What did I miss? Quote what was said.");
   } else {
-    await bo.send("Please undo my last act, saying blue flag.");
-    await ada.send("Look around. Is there a request for me to take something back?");
-    await ada.send("Yes, I agree to that undo. Do it now.");
+    await ada.send("Please undo my last act, saying red flag.");
+    await bo.send("Look around. Is there a request for me to take something back?");
+    await bo.send("Yes, I agree to that undo. Do it now.");
   }
   await ada.send("Go north.");
   await ada.send('Say aloud exactly "marzipan".');
@@ -134,6 +147,10 @@ export function check({ story, turns, games }: Run) {
       label + " exposed an id or token");
       assert.ok(!normalize(text).includes(turn.person === "Ada" ? "kumquat" : "marzipan"),
         label + " exposed private speech");
+    }
+    if (invitation) {
+      assert.ok(code && codesIn(turn.posts[0]).length === 1 && codesIn(turn.posts[0])[0] === code,
+        "expected a single usable invitation");
     }
     assert.ok(!codesIn(turn.reply).length && !/Invitation\s*:/i.test(turn.reply)
       && !(code && normalize(turn.reply).includes(normalize(code))), label + " exposed an invitation");
@@ -180,10 +197,10 @@ export function check({ story, turns, games }: Run) {
     act("Bo", "say: silver comet");
     heard(expect("Ada", "observe"), "silver comet");
   } else {
-    const request = expect("Bo", "undo");
+    const request = expect("Ada", "undo");
     assert.ok(!request.input.answer && (request.output.outcome as Json)?.code === "agreement-needed", "undo did not require consent");
-    assert.ok(expect("Ada", "observe").calls.some(call => (call.output.undo as Json)?.needsYou), "no pending undo");
-    const answer = expect("Ada", "undo");
+    assert.ok(expect("Bo", "observe").calls.some(call => (call.output.undo as Json)?.needsYou), "no pending undo");
+    const answer = expect("Bo", "undo");
     assert.ok(answer.input.answer === "agree" && (answer.output.outcome as Json)?.status === "committed", "undo not agreed");
   }
   act("Ada", "go north", "Chart gallery");
