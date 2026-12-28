@@ -55,7 +55,13 @@ export async function available(at: GameAt, signal: AbortSignal): Promise<Availa
   }
 }
 
-export async function readMedia(at: GameAt, form: TurnMediaForm) {
+interface MediaParts {
+  image?: { mimeType: string; data: string };
+  audio?: { mimeType: string; data: string };
+  words: string;
+}
+
+export async function readMedia(at: GameAt, form: TurnMediaForm): Promise<MediaParts> {
   const guest = await visitor(at, AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : 180_000));
   const result = await guest.read({ turnMedia: form });
   const { content } = result.clip ? await guest.read({ turnMedia: "radio", clip: result.clip }) : result;
