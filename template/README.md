@@ -175,7 +175,7 @@ Use this setup for both private worlds and towns. Set `STORYTELLER_SECRET` to a 
 
 On the world, configure [the media desk](https://github.com/clockgrove/clockgrove/blob/main/docs/protocols/media-desk.md) with `MEDIA_DESK` and `MEDIA_DESK_SIGNING_JWK`. In the visitor policy include `picture`, `ambient_sound` and `voice` in both `allowedMedia` and `guestMedia` for the kinds you want. To keep photos and voice memos, configure `bringing` at level `full` with `photograph` and `recording` rules and limits. Allow `drop` and `moveWithinSpace` in the world mobility rules so guests can put them down.
 
-The Linq card below enables pictures, voice messages and incoming files. Omit `files` to decline incoming files and turn off the corresponding screening path. The browser stays in words. Pictures start on. A place clip comes on return or by request. “Turn sound on” adds a radio play. The choices last between messages. The words still tell the story if delivery fails.
+The Linq card below enables pictures, voice messages and incoming files. Omit `files` to decline incoming files with a notice before contacting the world. Pass the same card to `screenWithFiles` in either case. The browser stays in words. Pictures start on. A place clip comes on return or by request. “Turn sound on” adds a radio play. The choices last between messages. The words still tell the story if delivery fails.
 
 Before the first upload, read who can see it and which services check it. Reply yes in the next message. Once it passes, ask to leave it here. Another guest can ask to see or hear it. Ask to delete it to erase the file. Videos are declined, Live Photos keep the still, and films in the world come in words.
 
@@ -234,7 +234,7 @@ export default linqChannel({
     if (answer === "spent") await ctx.thread.post(SPENT);
     if (answer !== "in") return null;
     // Card numbers stop here too, and so do files the world doesn't take.
-    const screened = await screenWithFiles(auth, message.text, files);
+    const screened = await screenWithFiles(auth, message.text, files, card);
     if (screened.stopped !== null) {
       await ctx.thread.post(screened.stopped);
       return null;
