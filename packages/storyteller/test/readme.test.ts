@@ -35,8 +35,7 @@ test("documentation links reach files and headings, including absolute links on 
       if (url.hash) {
         const slugger = new GithubSlugger();
         const headings = marked.lexer(readFileSync(url, "utf8"))
-          .filter(token => token.type === "heading")
-          .map(token => slugger.slug(token.text));
+          .flatMap(token => token.type === "heading" ? [slugger.slug(token.text)] : []);
         assert.ok(headings.includes(decodeURIComponent(url.hash.slice(1))), message);
       }
     };
