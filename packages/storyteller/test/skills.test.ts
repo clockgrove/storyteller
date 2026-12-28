@@ -27,9 +27,9 @@ test("Storyteller marketplace points to the plugin with all three skills", () =>
 });
 
 test("short skills link to guide sections and quote their commands and code", () => {
-  const guides = new Map(["template", "packages/storyteller"].map(dir => [
-    "https://github.com/clockgrove/storyteller/blob/main/" + dir + "/README.md",
-    read(dir + "/README.md"),
+  const guides = new Map(["template/README.md", "template/GUIDE.md", "packages/storyteller/README.md", "packages/storyteller/GUIDE.md"].map(path => [
+    "https://github.com/clockgrove/storyteller/blob/main/" + path,
+    read(path),
   ]));
   for (const skill of skills) {
     const text = read(`skills/${skill}/SKILL.md`);

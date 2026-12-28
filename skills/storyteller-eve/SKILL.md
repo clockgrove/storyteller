@@ -20,18 +20,18 @@ export default world({ url: "https://cave.clockgrove.dev/mcp" });
 ```
 
 - Replace the sample URL with the owner's /mcp endpoint on Clockgrove 0.325.0 or later.
-  Check that it allows private guest play. For a [live town](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/README.md#live-worlds)
+  Check that it allows private guest play. For a [live town](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/GUIDE.md#live-worlds)
   require sharedGuests and add `live: true` to the options.
 - Match the agent's channels. Export each card from its channel file and pass it in cards
   under the file's base name. Follow the starter's full example for formatting and pace.
 - Solo games can stay in conversation state. For durable storage pass store and secret as in
   the starter's Redis example. Have the owner set STORYTELLER_SECRET (16+ characters)
   in their secret manager. Never ask for secrets in chat. Check the
-  [invitation requirements](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/README.md#friends-in-one-game)
+  [invitation requirements](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/GUIDE.md#friends-in-one-game)
   before enabling shared private games.
 
 For every game, including solo play, follow the
-[harness instructions](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/README.md#friends-in-one-game).
+[harness instructions](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/GUIDE.md#turns-and-replies).
 Copy the template's lib/loop.ts with its spend.ts and store.ts dependencies, preserving
 any existing store and spending rules. In `agent/agent.ts`, import the named loop export
 and mount it as `experimental: { harness: loop }`. If the agent already has a harness,
