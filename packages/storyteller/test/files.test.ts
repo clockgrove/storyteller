@@ -10,7 +10,7 @@ import { table, type TableConfig } from "../extension/lib/table.ts";
 import { toModelOutput } from "../extension/lib/ticket.ts";
 import type { Json } from "../extension/lib/world.ts";
 import { fakeCave, type FakeCave } from "./fake-cave.ts";
-import { fakeDesk, PASS, PLACE } from "./fake-desk.ts";
+import { PLACE } from "./world-media.ts";
 import { BANK_CARD, CHECKED_BY, fakeFiles, SEEN_BY, UNREACHABLE, type FakeFiles } from "./fake-files.ts";
 import { from, savedState, texter } from "./fake-world.ts";
 
@@ -47,7 +47,7 @@ function service() {
         return new TextEncoder().encode(held.get(ref));
       },
       async forget(ref: string) {
-        log.push(`delete ${ref} with ${files.desk.length} at the desk`);
+        log.push(`delete ${ref} with ${files.received.length} at the world`);
         held.delete(ref);
       },
     },
@@ -100,8 +100,8 @@ async function agreed(options: Parameters<typeof phone>[0] = {}) {
   await ada.says([], [ada.start]);
   await ada.says([ada.linq.file("photo", "a first photo")], [ada.chatting]);
   await ada.says([], [ada.photos({ agree: true })]);
-  assert.equal(files.desk.length, 1);
-  files.desk = [];
+  assert.equal(files.received.length, 1);
+  files.received = [];
   ada.linq.log.length = 0;
   return ada;
 }
@@ -118,13 +118,13 @@ test("before the first file the player is told who will see it, and only their y
   assert.ok(notice!.includes(SEEN_BY) && notice!.includes(`${CHECKED_BY.service} ${CHECKED_BY.does}`) && notice!.includes("Erase anything"), notice);
   assert.equal(reply, "Words.");
   assert.match(String(ask.told.files), /gone nowhere yet/);
-  assert.deepEqual([ask.then, files.desk, ada.linq.log], [[], [], []], "nothing is fetched or sent before the yes");
+  assert.deepEqual([ask.then, files.received, ada.linq.log], [[], [], []], "nothing is fetched or sent before the yes");
 
   const yes = await ada.says([], [ada.photos({ agree: true })]);
   assert.match(String(yes.told.files), /being passed on and checked now/);
   assert.deepEqual([words(yes.first), words(yes.then)], [["Words."], [PASSED]]);
-  assert.deepEqual(files.desk, [{ kind: "photo", bytes: "a cat" }]);
-  assert.deepEqual(ada.linq.log, [`open ${cat.ref}`, `delete ${cat.ref} with 1 at the desk`], "the copy goes once the desk has it");
+  assert.deepEqual(files.received, [{ kind: "photo", bytes: "a cat" }]);
+  assert.deepEqual(ada.linq.log, [`open ${cat.ref}`, `delete ${cat.ref} with 1 at the world`], "the copy goes once the world has it");
 
   const next = await ada.says([ada.linq.file("sound", "hello")], [ada.chatting]);
   assert.equal(noticeIn(next.told), null, "one yes is enough");
@@ -132,7 +132,7 @@ test("before the first file the player is told who will see it, and only their y
   assert.equal(ada.linq.held.size, 0);
 });
 
-test("a refused file gets the world's plain reason, and one the desk never had keeps its copy", async () => {
+test("a refused file gets the world's plain reason, and one the world never had keeps its copy", async () => {
   const ada = await agreed();
   files.verdicts = [{ state: "refused", reason: BANK_CARD }];
   assert.deepEqual(words((await ada.says([ada.linq.file("photo", "a bank card")], [ada.chatting])).then), [`About your photo: ${BANK_CARD}`]);
@@ -154,7 +154,7 @@ test("an answer that is lost is looked up and never sent twice, and a slow check
   const ada = await agreed();
   files.verdicts = [{ lost: true }];
   assert.deepEqual(words((await ada.says([ada.linq.file("photo", "a boat")], [ada.chatting])).then), [PASSED]);
-  assert.deepEqual([files.desk.length, ada.linq.held.size], [1, 0]);
+  assert.deepEqual([files.received.length, ada.linq.held.size], [1, 0]);
 
   const { gameId, token } = Object.values(ada.saved.kept.seats)[0]!.thread.game!;
   const said: string[] = [];
@@ -175,38 +175,36 @@ test("a yes counts only from the player's own next message, and to the notice as
   assert.ok(noticeIn((await ada.says([], [ada.photos({ agree: true })])).told), "not a message late");
   files.version = "b".repeat(64);
   assert.ok(noticeIn((await ada.says([], [ada.photos({ agree: true })])).told), "not to a notice that has changed");
-  assert.deepEqual(files.desk, []);
+  assert.deepEqual(files.received, []);
   await ada.says([], [ada.photos({ agree: true })]);
-  assert.equal(files.desk.length, 1);
+  assert.equal(files.received.length, 1);
 
   const bo = phone({ number: "+15559876543" });
   await bo.says([], [bo.start]);
   await bo.says([bo.linq.file("photo", "a face")], [bo.chatting]);
   assert.match(String((await bo.says([], [bo.photos({ agree: false })])).told.files), /left out/);
   assert.match(String((await bo.says([], [bo.photos({ agree: true })])).told.files), /No photo or recording of theirs waits/);
-  assert.deepEqual([files.desk.length, bo.linq.log], [1, []]);
+  assert.deepEqual([files.received.length, bo.linq.log], [1, []]);
 });
 
 test("a carried photo keeps its look name in both picture and place sound requests", async (t) => {
-  const desk = await fakeDesk();
   cave.inventoryOnly = true;
-  cave.media = { pass: PASS, refused: {} };
+  cave.media = { refused: {} };
   t.after(() => {
-    desk.close();
     delete cave.inventoryOnly;
     cave.media = null;
   });
-  const ada = await agreed({ config: { desk: desk.url } });
+  const ada = await agreed({});
   await ada.says([], [ada.look]);
-  desk.asked = [];
+  cave.turns = [];
   const taken = await ada.says([], [ada.act("take out your photo")]);
   assert.equal(taken.first[0]?.picture?.type, "image/png");
   const sound = await ada.says([], [ada.listen]);
   assert.deepEqual(sound.then.map(heard), [PLACE]);
   const carrying = ((await ada.says([], [ada.look])).told.now as Json).carrying;
   assert.deepEqual(carrying, ["your photo"]);
-  for (const path of ["/pictures", "/sounds"]) {
-    const answer = desk.asked.find(request => request.path === path)!.body.answer as Json;
+  for (const path of ["pictures", "sound"]) {
+    const answer = cave.turns.find(request => request.form === path)!.answer as Json;
     const inventory = answer.inventory as Json[];
     assert.deepEqual(inventory.map(item => item.name), carrying);
     assert.match(String(inventory[0]!.id), /^brought\./);
@@ -217,8 +215,7 @@ test("a carried photo keeps its look name in both picture and place sound reques
 test("a photo is left where they say, and a friend who looks at it gets the picture with its words", async () => {
   const ada = await agreed();
   const { forward } = (await ada.says([], [ada.invite])).told;
-  // Turning pictures off needs a desk, since without one there are none but these.
-  const bo = phone({ number: "+15559876543", config: { desk: "http://127.0.0.1:9" } });
+  const bo = phone({ number: "+15559876543" });
   await bo.says([], [bo.join(String(forward))]);
 
   const left = await ada.says([], [ada.act("leave your photo here")]);
@@ -257,7 +254,7 @@ test("words and a file in one message are one turn: one reply for both, whatever
   const both = await ada.says([ada.linq.file("photo", "a map")], [ada.act("go mouth"), ada.look]);
   assert.match(JSON.stringify(both.told), /mouth/);
   assert.deepEqual([both.first.length, words(both.first), words(both.then)], [1, ["Words."], [PASSED]]);
-  assert.deepEqual(files.desk.map(({ bytes }) => bytes), ["a map"], "two tool calls pass it on once");
+  assert.deepEqual(files.received.map(({ bytes }) => bytes), ["a map"], "two tool calls pass it on once");
 
   // The message that begins the game can carry one too.
   const bo = phone({ number: "+15559876543" });
@@ -305,5 +302,5 @@ test("a photo sent to a game the world no longer has isn't told that the world t
   const { told, then } = await ada.says([ada.linq.file("photo", "a cat")], [ada.look]);
   assert.equal(told.error, "guest-gone");
   assert.match(String(told.files), /game is over.*send it again once they have started a new one/);
-  assert.deepEqual([then, files.desk, ada.linq.log], [[], [], []]);
+  assert.deepEqual([then, files.received, ada.linq.log], [[], [], []]);
 });

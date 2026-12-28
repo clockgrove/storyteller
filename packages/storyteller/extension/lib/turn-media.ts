@@ -1,0 +1,67 @@
+import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
+
+import { scopeOf, type GameAt } from "./world-files.ts";
+
+const KINDS = ["picture", "ambient_sound", "voice"] as const;
+export type Kind = (typeof KINDS)[number];
+export interface Availability {
+  forms: readonly TurnMediaForm[];
+  refused: Partial<Record<Kind, string>>;
+}
+
+const NO_MEDIA = "This world sends no pictures or sound here, so it comes in words.";
+const inWords = (why: string): Availability => ({ forms: [], refused: Object.fromEntries(KINDS.map(kind => [kind, why])) });
+export const NONE = inWords(NO_MEDIA);
+export const UNASKED = inWords("The world couldn't be asked for pictures and sound just now, so it comes in words. They can ask again in a minute.");
+
+async function visitor(at: GameAt, signal: AbortSignal) {
+  const scope = await scopeOf(at, signal);
+  const base = new URL(".", at.mcp);
+  const client = new WorldClient(base.origin, {
+    fetch: (input, init) => {
+      const endpoint = new URL(input instanceof Request ? input.url : input);
+      if (endpoint.origin !== base.origin) throw new Error("Unexpected world address");
+      endpoint.pathname = base.pathname + endpoint.pathname.slice(1);
+      return fetch(endpoint, { ...init, redirect: "error" });
+    },
+  });
+  const credential = async () => at.token;
+  return {
+    read: (request: TurnMediaRequest) => client.readTurnMedia(credential, scope, request, signal),
+    settings: () => client.readSettings(credential, { ...scope, presents: "both", forms: ["descriptions"] }, signal),
+  };
+}
+
+/** A refusal lasts like a successful lookup. A busy world can be asked again sooner. */
+export async function available(at: GameAt, signal: AbortSignal): Promise<Availability | null> {
+  try {
+    const guest = await visitor(at, signal);
+    const { available: forms = [] } = await guest.read({ turnMedia: "available" });
+    const refused = { ...NONE.refused };
+    if (forms.includes("pictures") || forms.includes("painting")) delete refused.picture;
+    if (forms.includes("sound")) delete refused.ambient_sound;
+    if (forms.includes("radio")) delete refused.voice;
+    // Settings can explain a missing kind, but never enable it.
+    if (Object.keys(refused).length) {
+      const settings = await guest.settings().catch(() => null);
+      for (const kind of KINDS) {
+        const given = settings?.media[kind];
+        if (refused[kind] && given && !given.allowed) refused[kind] = MEDIA_REFUSAL_SENTENCES[given.reason];
+      }
+    }
+    return { forms, refused };
+  } catch (error) {
+    return error instanceof ApiRefusal && [403, 404].includes(error.status) ? NONE : null;
+  }
+}
+
+export async function readMedia(at: GameAt, form: TurnMediaForm) {
+  const guest = await visitor(at, AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : 180_000));
+  const result = await guest.read({ turnMedia: form });
+  const { content } = result.clip ? await guest.read({ turnMedia: "radio", clip: result.clip }) : result;
+  return {
+    image: content.find(part => part.type === "image"),
+    audio: content.find(part => part.type === "audio"),
+    words: content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
+  };
+}

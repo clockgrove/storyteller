@@ -78,7 +78,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, desk?: { MEDIA_DESK: string; MEDIA_DESK_SIGNING_JWK: string }) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, fileBackend?: { MEDIA_DESK: string; MEDIA_DESK_SIGNING_JWK: string }) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -96,10 +96,10 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(desk)),
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(fileBackend)),
     "--port", "0", "--client-origin", callback], {
     env: {
-      ...process.env, ...desk, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
+      ...process.env, ...fileBackend, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
       NODE_EXTRA_CA_CERTS: cert, SSL_CERT_FILE: cert,
     },
     stdio: ["ignore", "pipe", "pipe"],

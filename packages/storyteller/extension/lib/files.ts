@@ -71,7 +71,7 @@ export function filesOf(sender: Sender | null, secret: string): Upload[] {
   return text === null ? [] : (JSON.parse(text) as Upload[]);
 }
 
-/** Whether the desk checks this type of file, and as what. */
+/** Whether the world checks this type of file, and as what. */
 export const kindOf = (type: string): FileKind | null => (/^image\//i.test(type) ? "photo" : /^audio\//i.test(type) ? "sound" : null);
 
 /**
@@ -102,7 +102,7 @@ function wording({ seenBy, checkedBy, deleting }: Notice, uploads: readonly Uplo
     seenBy,
     `It is checked first:\n${checkedBy.map(({ service, does }) => `- ${service} ${does}.`).join("\n")}`,
     deleting,
-    "I never look at it myself. Once the media desk has it, I delete the copy at the messaging service.",
+    "I never look at it myself. Once the world has it, I delete the copy at the messaging service.",
     `Say yes to send your ${what}, or no to leave it out.`,
   ].join("\n\n");
 }

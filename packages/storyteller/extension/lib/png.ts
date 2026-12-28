@@ -1,11 +1,11 @@
-/** Turns the media desk's SVG into a PNG, since phones don't show SVG in a thread. */
+/** Turns the world's SVG into a PNG, since phones don't show SVG in a thread. */
 
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 
-/** Twice the desk's size is sharp on a phone. Larger drawings stop here. */
+/** Twice the world's size is sharp on a phone. Larger drawings stop here. */
 const SCALE = 2;
 const LONGEST = 2048;
 

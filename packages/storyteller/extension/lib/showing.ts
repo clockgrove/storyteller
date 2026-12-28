@@ -1,7 +1,8 @@
 /** What a player has been shown, and what their message calls for: a painting, a picture, a clip or only a reaction. */
 
-import { MEDIA_DESK_RETURN_AFTER_MS } from "@clockgrove/client";
+import { RETURN_AFTER_MS } from "@clockgrove/client";
 
+import type { Availability } from "./turn-media.ts";
 import { readPlace } from "./live-view.ts";
 import { list, newKnown, text } from "./view.ts";
 import { isJson, type Json } from "./world.ts";
@@ -35,27 +36,26 @@ export interface Showing {
   /** When the player last wrote. */
   wrote: number | null;
   turn: Turn;
-  /** The world's pass for its media desk, sealed, or that there was none. Asked for again after `until`. */
-  pass: { until: number; sealed: string | null; refused: Record<string, string> } | null;
+  availability: (Availability & { until: number }) | null;
 }
 
 const newTurn = (sequence: number, before: Json | null = null): Turn =>
   ({ sequence, before, answer: null, back: false, looked: false, acted: null, asked: false });
 
-export const newShowing = (): Showing => ({ pictures: true, sound: "some", wrote: null, turn: newTurn(-1), pass: null });
+export const newShowing = (): Showing => ({ pictures: true, sound: "some", wrote: null, turn: newTurn(-1), availability: null });
 
 /** Begins a message, unless an earlier tool call in it already did. */
 export function opened(showing: Showing, sequence: number, now: number): Showing {
   const { turn, wrote } = showing;
   if (turn.sequence === sequence) return showing;
   const before = turn.answer ?? turn.before;
-  const back = before !== null && wrote !== null && now - wrote >= MEDIA_DESK_RETURN_AFTER_MS;
+  const back = before !== null && wrote !== null && now - wrote >= RETURN_AFTER_MS;
   return { ...showing, wrote: now, turn: { ...newTurn(sequence, before), back } };
 }
 
-/** The player's choices go with them to a new game. What the old one showed, and its pass, do not. */
+/** The player's choices go with them to a new game. What the old one showed, and its media choices, do not. */
 export const restarted = (showing: Showing | null): Showing | null =>
-  showing && { ...showing, turn: newTurn(showing.turn.sequence), pass: null };
+  showing && { ...showing, turn: newTurn(showing.turn.sequence), availability: null };
 
 /** Only facts in this guest's look and perceptions, never the envelope, other guests' answers or credentials. */
 export function visibleTurn(
@@ -64,7 +64,7 @@ export function visibleTurn(
 ): Json {
   const place = isJson(look.place) ? look.place : {};
   const residents = list(look.residents);
-  // Inventory-only items have no looks, but the desk requires a nonempty description.
+  // Inventory-only items have no looks, so use their names.
   const thing = ({ id, name, looks, lit }: typeof scene.things[number]) => ({ id, name, description: looks || name, lit });
   const outcome = isJson(answer.outcome) ? answer.outcome : {};
   const perceived = list(answer.items).map(({ text: words, speech }) => {
@@ -76,7 +76,7 @@ export function visibleTurn(
   });
   return {
     gameId: world ?? "town", guestId, turn: 0, score: 0, outcome: "playing",
-    // Guest looks omit lighting in ordinary visibility. The desk requires the light field.
+    // Guest looks omit lighting in ordinary visibility.
     light: look.light === "dark" || look.light === "lantern" ? look.light : "daylight",
     look: { ok: true, spaceId: place.id, name: place.name, description: text(place.description),
       exits: list(look.exits).map(({ id, name, to }) => ({ name: text(id) || text(name), ...(to ? { to, destination: name } : {}) })),

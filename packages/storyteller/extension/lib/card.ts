@@ -61,19 +61,16 @@ export function cardFor(cards: Record<string, Card> | undefined, channelKind: st
   return (name !== undefined && cards?.[name]) || DEFAULT_CARD;
 }
 
-/** What the channel serving the session can show from the world's media desk, or null where the words are all there is. */
-export const mediaFor = (config: { cards?: Record<string, Card> | undefined; desk?: string | undefined; live?: boolean | undefined }, channelKind: string | undefined): Shows | null =>
-  (config.desk && cardFor(config.cards, channelKind).media) || null;
-
 interface Given { cards?: Record<string, Card> | undefined; secret?: string | undefined; live?: boolean | undefined }
 
-/** Whether players can leave photos and voice memos from this channel. */
-export const filesFor = ({ cards, secret }: Given, channelKind: string | undefined): boolean =>
-  Boolean(secret && cardFor(cards, channelKind).files);
+/** Only channels passing sealed tickets need a media secret. */
+export const mediaFor = ({ cards, secret }: Given, channelKind: string | undefined): Shows | null =>
+  secret && secret.length >= 16 ? cardFor(cards, channelKind).media ?? null : null;
 
-/** What the channel can show of the photos and recordings a player finds. The world opens those itself, so no desk is needed. */
-export const findsFor = ({ cards, secret }: Given, channelKind: string | undefined): Shows | null =>
-  (secret && cardFor(cards, channelKind).media) || null;
+export const findsFor = mediaFor;
+
+export const filesFor = ({ cards, secret }: Given, channelKind: string | undefined): boolean =>
+  Boolean(secret && secret.length >= 16 && cardFor(cards, channelKind).files);
 
 /** The card in words for the model. */
 export function showCard(card: Card): string {

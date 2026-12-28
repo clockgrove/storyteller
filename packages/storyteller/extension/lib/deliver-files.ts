@@ -11,7 +11,7 @@ export interface FileHands {
   forget(ref: string): Promise<unknown>;
 }
 
-/** The desk's own limits. */
+/** The world's own limits. */
 const MOST_BYTES: Record<FileKind, number> = { photo: 25 * 1024 * 1024, sound: 10 * 1024 * 1024 };
 /** The channel keeps the process going for three minutes. */
 const WHOLE_MS = 170_000;
@@ -20,7 +20,7 @@ const SEND_MS = 100_000;
 const AGAIN_MS = 5_000;
 
 const LATER = "It couldn't be checked just now, so it went nowhere. Carry on playing, and send it again later.";
-/** The desk never had the file, so the only copy stays where it is. */
+/** The world never had the file, so the only copy stays where it is. */
 const NEVER_THERE = new Set(["unreachable", "busy", "photos-off"]);
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));

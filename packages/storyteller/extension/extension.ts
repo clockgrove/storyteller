@@ -31,12 +31,9 @@ export default defineExtension({
       live: z.boolean().optional(),
       away: z.custom<ReturnType<typeof awayNews>>((value) => typeof (value as { choose?: unknown })?.choose === "function").optional(),
       /** Seals game tokens in the store and hides who the players are. Needed with a store: 16 characters or more. */
-      secret: z.string().min(16).optional(),
-      /** The address of the world's media desk, for pictures and sound on each channel whose card has `media`. Needs the secret. */
-      desk: z.url().optional(),
+      secret: z.string().optional(),
       /** Who the owner lets in, as the channels' door has it, so a player hears it when they invite a friend. */
       door: z.enum(WHO_GETS_IN).optional(),
     })
-    .refine((config) => !config.desk || config.secret, { message: "A media desk needs a secret, so the world's pass for it is never kept in the clear.", path: ["secret"] })
-    .refine((config) => !config.store || config.secret, { message: "A store needs a secret, so tokens are never kept in the clear.", path: ["secret"] }),
+    .refine((config) => !config.store || (config.secret?.length ?? 0) >= 16, { message: "Set STORYTELLER_SECRET to at least 16 characters to seal game tokens in the store.", path: ["secret"] }),
 });

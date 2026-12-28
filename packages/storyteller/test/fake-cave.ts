@@ -11,6 +11,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { prepared, forms } from "./world-media.ts";
 import { MEDIA_KINDS } from "@clockgrove/client";
 
 import type { Json } from "../extension/lib/world.ts";
@@ -26,9 +27,13 @@ export interface FakeCave {
   /** The next answer to this tool is lost on its way, after the world has done its part. */
   lose: string | null;
   /** Private settings, or a refusal. This cave has no shared guests. */
-  media: { worldId?: string; pass?: string; refused: Record<string, string> } | null;
+  media: { worldId?: string; forms?: string[]; refused: Record<string, string> } | null;
   settingsStatus?: number;
   mediaRequests: string[];
+  turns: { form: string; answer: Json }[];
+  failures: Record<string, number>;
+  painting: Promise<void>;
+  redirect?: string;
   /** What players bring, or null in a world with no tools for it. */
   files: FakeFiles | null;
   inventoryOnly?: boolean;
@@ -41,7 +46,7 @@ const WAYS: Record<string, Record<string, string>> = {
 const LOOKS: Record<string, string> = { hut: "A hut with a cold hearth.", mouth: "Wind at the cave mouth.", stairs: "Wet steps going down." };
 
 export async function fakeCave(maximum = 2): Promise<FakeCave> {
-  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, mediaRequests: [], files: null };
+  const cave: Omit<FakeCave, "url" | "close"> = { calls: [], games: [], lose: null, media: null, mediaRequests: [], turns: [], failures: {}, painting: Promise.resolve(), files: null };
   const person = ({ ordinal, name }: Visitor) => ({ id: `visitor-person-${ordinal}`, name, kind: "visitor" });
   const write = (visitor: Visitor, entry: Json, cause?: number) => {
     const position = visitor.journal.length + 1;
@@ -219,26 +224,42 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       const send = (status: number, value: Json) => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
       if (!game || !visitor) return send(401, { error: "invalid-token" });
       const scope = { tenantId: "tenant", worldId: game.gameId, timelineId: "timeline", spaceId: "space" };
-      if (request.url === "/v1/private-games/guest") return send(200, { scope });
+      if (request.url === "/v1/private-games/guest") return send(200, { scope: { ...scope, worldId: cave.media?.worldId ?? scope.worldId } });
       const route = request.url!.split("?")[0]!.slice("/v1/runtime/".length);
       const query = new URL(request.url!, "http://cave").searchParams;
       const data = route === "media/send" ? Object.fromEntries(query) : JSON.parse(body);
+      if (route === "visitors/turn") {
+        const { scope: given, presents, turnMedia, ...extra } = data;
+        if (request.method !== "POST" || presents !== "both" || given?.version !== 1 || Object.keys(extra).length ||
+          Object.entries(scope).some(([key, value]) => given[key] !== value)) return send(400, { error: "invalid" });
+        if (turnMedia === "available") {
+          cave.mediaRequests.push(game.gameId);
+          if (cave.settingsStatus) return send(cave.settingsStatus, { error: "not-now" });
+          if (!cave.media) return send(403, { error: "media-refused" });
+          return send(200, { version: 1, available: cave.media.forms ?? forms, content: [] });
+        }
+        const current = answer(game, visitor);
+        cave.turns.push({ form: turnMedia, answer: current });
+        if (cave.redirect) return void response.writeHead(307, { location: cave.redirect }).end();
+        if (turnMedia === "painting") await cave.painting;
+        const status = cave.failures[turnMedia];
+        if (status) return send(status, { error: "unavailable" });
+        return send(200, { version: 1, answer: current, content: prepared(turnMedia, current) });
+      }
       for (const [key, value] of Object.entries(scope)) {
         if (data[key] !== value) return send(403, { error: "wrong-scope" });
         delete data[key];
       }
       if (route === "settings") {
-        cave.mediaRequests.push(game.gameId);
-        if (cave.settingsStatus) return send(cave.settingsStatus, { error: "not-now" });
         if (!cave.media) return send(403, { error: "media-refused" });
         const { version, presents, forms, ...extra } = data;
         if (request.method !== "POST" || version !== 1 || presents !== "both" || JSON.stringify(forms) !== '["descriptions"]' || Object.keys(extra).length) {
           return send(400, { error: "invalid" });
         }
-        const { pass, refused } = cave.media;
+        const { refused } = cave.media;
         const media = Object.fromEntries(MEDIA_KINDS.map((kind) => [kind, refused[kind] ? { allowed: false, reason: refused[kind] } : { allowed: true }]));
         return send(200, {
-          version, ...scope, worldId: cave.media.worldId ?? scope.worldId, forms, media, ...(pass ? { mediaPass: pass } : {}),
+          version, ...scope, worldId: cave.media.worldId ?? scope.worldId, forms, media,
           privacyCeiling: { version: 1, allowedCategories: [] },
           safety: { rules: [], freeText: { status: "allowed" } },
         });
