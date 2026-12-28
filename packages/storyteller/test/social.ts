@@ -6,21 +6,21 @@ import { generateText, stepCountIs, tool, type LanguageModel, type ModelMessage 
 import type { ToolContext, ToolDefinition } from "eve/tools";
 import { z } from "zod";
 
+import extension from "../extension/extension.ts";
+import { narrator } from "../extension/instructions/narrator.ts";
 import { DEFAULT_CARD, showCard } from "../extension/lib/card.ts";
 import { codesIn } from "../extension/lib/invitation.ts";
 import { liveRules } from "../extension/lib/live-rules.ts";
-import extension from "../extension/extension.ts";
-import { narrator } from "../extension/instructions/narrator.ts";
+import { newKept } from "../extension/lib/table.ts";
 import { game, state } from "../extension/lib/thread.ts";
-import { rulesInstructions, worldRules } from "../extension/lib/world.ts";
-import { recap, undo } from "../extension/tools/more.ts";
-import type { Json } from "../extension/lib/world.ts";
+import { rulesInstructions, worldRules, type Json } from "../extension/lib/world.ts";
 import act from "../extension/tools/act.ts";
 import invite from "../extension/tools/invite.ts";
 import join from "../extension/tools/join.ts";
 import look from "../extension/tools/look.ts";
+import { recap, undo } from "../extension/tools/more.ts";
 import start from "../extension/tools/start.ts";
-import { from, savedState, slack } from "./fake-world.ts";
+import { from, slack } from "./fake-world.ts";
 import { world } from "./local-world.ts";
 
 const template = readFileSync(new URL("../../../template/agent/instructions.md", import.meta.url), "utf8");
@@ -62,18 +62,19 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
     get: async (key: string) => entries.get(key),
     set: async (key: string, value: string) => entries.set(key, value),
   } });
-  // The store holds the games. Outside Eve, supply the saved state for the active thread.
-  let saved: ReturnType<typeof savedState>;
-  t.mock.method(state, "get", () => saved.get());
+  // Games live in the store. Neither short conversation undergoes history compaction.
+  t.mock.method(state, "get", newKept);
   const instructions = [template, rules, showCard(card), live && liveRules, rulesInstructions(await worldRules(url))];
   const turns: Turn[] = [];
   function thread(person: Person) {
-    const local = savedState();
     const messages: ModelMessage[] = [];
     let sequence = 0;
     function context() {
-      saved = local;
-      return { ...from(slack(person), sequence, person), conversation: { channel: { kind: "channel:phone" } } } as ToolContext;
+      // Only the session and channel are read by these tools outside Eve.
+      return {
+        ...from(slack(person), sequence, person),
+        conversation: { channel: { kind: "channel:phone" } },
+      } as unknown as ToolContext;
     }
     async function send(text: string) {
       sequence++;

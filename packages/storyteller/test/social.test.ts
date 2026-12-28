@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MockLanguageModelV4 } from "ai/test";
 
@@ -7,6 +8,7 @@ import { check, play } from "./social.ts";
 
 // Only the model is scripted. Use the same SDK loop, tool schemas and local world as a paid run.
 function scripted(town: boolean) {
+  const instructions = readFileSync(new URL("../../../template/agent/instructions.md", import.meta.url), "utf8");
   type Message = [string, object, string?];
   const act = (step: string, reply?: string): Message => ["act", { steps: [{ do: step }], leftOut: [] }, reply];
   const script: Message[] = [["start", {}]];
@@ -20,6 +22,8 @@ function scripted(town: boolean) {
   let reply: string | undefined;
   return new MockLanguageModelV4({
     async doGenerate({ prompt }) {
+      assert.ok(prompt.some(message => message.role === "system" && message.content.includes(instructions)));
+      assert.ok(!prompt.some(message => message.role === "tool" && JSON.stringify(message.content).includes('"forward":')));
       const usage = {
         inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
         outputTokens: { total: 0, text: 0, reasoning: 0 },
