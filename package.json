@@ -6,7 +6,9 @@
     "build": "pnpm --filter @clockgrove/storyteller build && pnpm --filter storyteller-template build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "eval": "pnpm --filter storyteller-template eval"
+    "eval": "pnpm --filter storyteller-template eval",
+    "eval:friends": "node --env-file-if-exists=template/.env.local packages/storyteller/test/social-model.ts friends",
+    "eval:town": "node --env-file-if-exists=template/.env.local packages/storyteller/test/social-model.ts town"
   },
   "engines": { "node": "26.x" },
   "packageManager": "pnpm@12.18.0"

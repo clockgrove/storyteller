@@ -187,6 +187,9 @@ importers:
       '@types/node':
         specifier: 26.x
         version: 26.6.12
+      ai:
+        specifier: ^7.1.20
+        version: 7.1.21(zod@4.6.7)
       clockgrove:
         specifier: 0.325.0
         version: 0.325.0(wrangler@4.176.0(@types/node@26.6.12))
