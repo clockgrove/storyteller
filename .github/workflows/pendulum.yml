@@ -30,7 +30,7 @@ env:
   PENDULUM_REVIEWER_HARNESS: "" # the reviewer's harness; empty: PENDULUM_HARNESS with a reviewer model or effort set, else codex on a ChatGPT login (local mode; never an API key), else PENDULUM_HARNESS
   PENDULUM_CREDENTIAL: plan # api; plan only for your own repository
   PENDULUM_MAX_CONCURRENT: 2
-  PENDULUM_DAILY_USD: 25
+  PENDULUM_DAILY_USD: 500
   PENDULUM_MAX_USD: 25
   PENDULUM_MAX_OBJECTIVE_USD: "" # one Objective's dollars across all its stages and parts; empty: no cap
   PENDULUM_TIMEOUT_MINUTES: 240 # under 360 on hosted runners; mirrored in timeout-minutes below
