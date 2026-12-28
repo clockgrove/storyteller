@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: town-map
+execution:
+  prompt: >-
+    Design a map of a multiplayer town with a harbor and a market for my tabletop game.
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0
+    arm: both

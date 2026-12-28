@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: budget
+execution:
+  prompt: >-
+    One player of my Storyteller template is told to come back tomorrow. Others still get answers. Explain which limit fired and when play can resume.
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"storyteller:storyteller-diagnose"'
+    min: 1
+  - name: answer
+    type: regex
+    target: last_message
+    flags: i
+    pattern: '(?=[\s\S]*(per.person|per.player|player.s daily|daily player))[\s\S]*(tomorrow|next day|day resets)'

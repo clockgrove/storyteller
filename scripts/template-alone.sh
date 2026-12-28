@@ -11,6 +11,16 @@ fi
 mkdir -p "$to"
 git archive HEAD template | tar -x -C "$to" --strip-components=1
 (cd packages/storyteller && npx --yes pnpm@12.18.0 pack --out "$to/storyteller.tgz" > /dev/null)
+(
+  unpacked=$(mktemp -d)
+  trap 'rm -rf "$unpacked"' EXIT
+  tar -xzf "$to/storyteller.tgz" -C "$unpacked"
+  diff -r skills "$unpacked/package/skills"
+  if [[ -n $(find "$unpacked/package" -name evals -print -quit) ]]; then
+    echo "The Storyteller package must exclude evals" >&2
+    exit 1
+  fi
+)
 cd "$to"
 npm pkg set 'dependencies.@clockgrove/storyteller=file:storyteller.tgz'
 npm install --no-audit --no-fund

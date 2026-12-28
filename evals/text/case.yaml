@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: text
+execution:
+  prompt: >-
+    We want iMessage on our Clockgrove template but only for two testers. Give me the eve channel command and the restrictive env settings with placeholders.
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"storyteller:storyteller-setup"'
+    min: 1
+  - name: answer
+    type: regex
+    target: last_message
+    flags: i
+    pattern: '(?=[\s\S]*WHO_CAN_PLAY=listed\b)(?=[\s\S]*PLAYERS=)[\s\S]*npx eve add channel/linq'

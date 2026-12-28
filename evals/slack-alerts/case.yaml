@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: slack-alerts
+execution:
+  prompt: >-
+    How can my GitHub Actions job post build failures to Slack through a webhook?
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0
+    arm: both

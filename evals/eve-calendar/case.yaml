@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: eve-calendar
+execution:
+  prompt: >-
+    My existing eve assistant needs a new calendar tool. Sketch the input schema for booking a room.
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0
+    arm: both

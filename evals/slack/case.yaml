@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: slack
+execution:
+  prompt: >-
+    I want to add Slack to our Storyteller template via Connect. Show the command and exact turn policy line, and tell me who can play in shared channels.
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"storyteller:storyteller-setup"'
+    min: 1
+  - name: answer
+    type: regex
+    target: last_message
+    flags: i
+    pattern: '(?=[\s\S]*npx eve add channel/slack)(?=[\s\S]*(outside|external))[\s\S]*turnPolicy:\s*"queue"'

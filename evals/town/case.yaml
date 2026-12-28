@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: town
+execution:
+  prompt: >-
+    My Storyteller template should send everyone into the same running town at https://harbor.example/mcp. Give me the two env assignments as plain dotenv lines.
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"storyteller:storyteller-setup"'
+    min: 1
+  - name: answer
+    type: regex
+    target: last_message
+    flags: i
+    pattern: '(?=[\s\S]*WORLD_LIVE=true\b)[\s\S]*WORLD_URL=https://harbor\.example/mcp\b'
