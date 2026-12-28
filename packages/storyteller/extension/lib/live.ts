@@ -215,6 +215,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   if ("notInSight" in call) {
     return { told: { tried: wish.do, notInSight: call.notInSight, note: "They are not in sight here now, so this was not said to them." }, stop: true };
   }
+  if ("unclear" in call) return { told: { unmatched: wish.do, note: "Ask which choice the player means before acting." }, stop: true };
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
   const value = await send(url, game.token, { kind: call.kind, ...call.args }, signal);
   if (!value) {

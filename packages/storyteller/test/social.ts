@@ -199,7 +199,10 @@ export function check({ story, turns, games }: Run) {
     assert.ok(normalize(turn.reply).includes(normalize(words)), "missing quote: " + words);
   }
 
-  assert.ok(expect("Ada", "start").output.place === "Lighthouse hall");
+  const greeting = expect("Ada", "start");
+  assert.equal(greeting.output.place, "Lighthouse hall");
+  assert.ok((greeting.output.onlyOnRequest as string[]).includes("go turn the amber dial"));
+  assert.doesNotMatch(greeting.reply, /amber/i, "gave away the dial puzzle");
   if (story === "friends") {
     expect("Ada", "invite");
     const joined = expect("Bo", "join");

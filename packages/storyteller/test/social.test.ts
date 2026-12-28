@@ -23,6 +23,9 @@ function scripted(town: boolean) {
   return new MockLanguageModelV4({
     async doGenerate({ prompt }) {
       assert.ok(prompt.some(message => message.role === "system" && message.content.includes(instructions)));
+      assert.ok(prompt.some(message => message.role === "system"
+        && message.content.includes("Complete choices in \`onlyOnRequest\`")
+        && message.content.includes("Never read them out, suggest them or reveal their solution unless the player asks for help or asks what they can do")));
       assert.ok(!prompt.some(message => message.role === "tool" && JSON.stringify(message.content).includes('"forward":')));
       const usage = {
         inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
@@ -57,6 +60,7 @@ for (const story of ["friends", "town"] as const) {
       change(turns);
       assert.throws(() => check({ ...run, turns }), reason);
     }
+    rejects(turns => turns[0].reply = "Try turning the amber dial.", /gave away the dial puzzle/);
     rejects(turns => turns.at(-4)!.calls[0].output.steps = [{ tried: "say: marzipan" }], /did not complete/);
     rejects(turns => turns.at(-1)!.reply = "Marzipan!", /private speech/);
     rejects(turns => turns.at(-2)!.reply = "Kumquat!", /private speech/);

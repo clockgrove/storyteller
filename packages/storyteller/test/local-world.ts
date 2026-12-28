@@ -22,6 +22,11 @@ function pack(directory: string, race: boolean, media: boolean) {
     const path = "policies/" + name + ".json";
     const file = join(directory, "resources", path);
     const policy = JSON.parse(readFileSync(file, "utf8"));
+    if (race && name === "visitors") {
+      const hall = policy.spaces.find((space: { id: string }) => space.id === "beacon.hall");
+      hall.description += " A locked door bears three coloured dials. Which one opens it?";
+      hall.exits.find((exit: { name: string }) => exit.name === "east").name = "turn the amber dial";
+    }
     if (media && name === "visitors") {
       policy.entities.find((entry: { id: string }) => entry.id === "beacon.larder").media = {
         kind: "film", description: "The ship rounds the cape.",
