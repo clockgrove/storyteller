@@ -90,6 +90,8 @@ test("a world that takes no files still turns them away as before, words and all
   tools = ["look", "act"];
   assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card), { stopped: today });
   tools = ["look", "act", "play_media"];
+  process.env.STORYTELLER_SECRET = "short";
+  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card), { stopped: today });
   process.env.STORYTELLER_SECRET = "";
   assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card), { stopped: today }, "nor without a secret to seal them with");
 });

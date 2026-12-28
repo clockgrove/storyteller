@@ -73,6 +73,11 @@ async function mediaWorld(t: TestContext) {
     }
     const reply = await fetch(new URL(req.url!, engine.url), { method: req.method!, headers, ...(body.length && { body }) });
     const send = (bytes: Uint8Array) => res.writeHead(reply.status, { "content-type": reply.headers.get("content-type")! }).end(bytes);
+    if (reply.ok && req.url === "/v1/runtime/settings" && backend.budget.spent) {
+      const settings = await reply.json();
+      for (const kind of Object.keys(settings.media)) settings.media[kind] = { allowed: false, reason: "budget_spent" };
+      return send(Buffer.from(JSON.stringify(settings)));
+    }
     if (!reply.ok || req.url !== "/v1/runtime/visitors/turn") return send(new Uint8Array(await reply.arrayBuffer()));
     const result = await reply.json();
     const { turnMedia } = JSON.parse(body.toString());

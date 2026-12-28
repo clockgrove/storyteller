@@ -1,5 +1,7 @@
 /** Players' photos and voice memos in a texting thread: the tools' answers, what the phone shows, and what the world gets. */
 
+import { once } from "node:events";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 
@@ -187,7 +189,7 @@ test("a yes counts only from the player's own next message, and to the notice as
   assert.deepEqual([files.received.length, bo.linq.log], [1, []]);
 });
 
-test("a carried photo keeps its look name in both picture and place sound requests", async (t) => {
+test("a carried photo keeps its look name while pictures and place sounds arrive", async (t) => {
   cave.inventoryOnly = true;
   cave.media = { refused: {} };
   t.after(() => {
@@ -206,9 +208,9 @@ test("a carried photo keeps its look name in both picture and place sound reques
   for (const path of ["pictures", "sound"]) {
     const answer = cave.turns.find(request => request.form === path)!.answer as Json;
     const inventory = answer.inventory as Json[];
-    assert.deepEqual(inventory.map(item => item.name), carrying);
+    assert.deepEqual(inventory.map(item => item.name), ["photograph"]);
     assert.match(String(inventory[0]!.id), /^brought\./);
-    assert.equal(inventory[0]!.description, "your photo");
+    assert.equal(inventory[0]!.description, "A photograph a visitor brought into the world.");
   }
 });
 
@@ -233,6 +235,23 @@ test("a photo is left where they say, and a friend who looks at it gets the pict
   assert.match(String((await bo.says([], [bo.photos({ remove: "photograph" })])).told.files), /couldn't be deleted/);
   assert.match(String((await ada.says([], [ada.photos({ remove: "photograph" })])).told.files), /deleted for good/);
   assert.doesNotMatch(JSON.stringify((await bo.says([], [bo.look])).told), /photograph/);
+});
+
+test("a redirect cannot take a found file to another address", async t => {
+  let hits = 0;
+  const other = createServer((_req, res) => { hits++; res.end(); });
+  other.listen(0, "127.0.0.1");
+  await once(other, "listening");
+  t.after(() => { delete cave.redirect; other.close(); });
+  const address = other.address();
+  assert.ok(address && typeof address !== "string");
+  const ada = await agreed({});
+  await ada.says([], [ada.act("leave your photo here")]);
+  cave.redirect = `http://127.0.0.1:${address.port}/file`;
+  const found = await ada.says([], [ada.act("view or play photograph")]);
+  assert.match(JSON.stringify(found.told.steps), /A picture of a first photo/);
+  assert.deepEqual(found.first, [{ words: "Words." }]);
+  assert.equal(hits, 0);
 });
 
 test("a recording someone finds comes as a voice message where the app has one, and in words elsewhere", async () => {

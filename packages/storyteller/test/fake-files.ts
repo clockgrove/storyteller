@@ -5,7 +5,7 @@ import type { Checked, FileKind } from "../extension/lib/world-files.ts";
 import type { Json } from "../extension/lib/world.ts";
 import type { Visitor } from "./fake-cave.ts";
 
-export const SEEN_BY = "You, and the world's owner, who runs the world. Whoever finds it can open it.";
+export const SEEN_BY = "You, and the world's owner. Whoever finds it can open it.";
 export const CHECKED_BY = { service: "Amazon Rekognition (AWS)", does: "looks for bank cards" };
 export const BANK_CARD = "This photo shows a bank card, so it was deleted and nothing was kept.";
 export const UNREACHABLE = "It couldn't be checked just now, so nothing was kept. Carry on playing, and try again later.";

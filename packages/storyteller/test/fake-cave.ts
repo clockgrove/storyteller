@@ -37,6 +37,7 @@ export interface FakeCave {
   /** What players bring, or null in a world with no tools for it. */
   files: FakeFiles | null;
   inventoryOnly?: boolean;
+  resident?: Json;
   close(): void;
 }
 
@@ -171,7 +172,8 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     const { place, people, things, exits } = look(game, visitor);
     const response = {
       ...(entering ? { token: visitor.token, personaId: visitor.guestId, world: { worldId: game.gameId } } : {}),
-      look: { place, people, things: cave.inventoryOnly ? (things as Json[]).filter(t => !t.carried) : things, exits,
+      look: { place, people, ...(cave.resident && { residents: [cave.resident] }),
+        things: cave.inventoryOnly ? (things as Json[]).filter(t => !t.carried) : cave.resident ? [...things as Json[], cave.resident] : things, exits,
         inventory: (things as Json[]).filter(t => t.carried).map(t => t.id) }, outcome, items, media,
       may: { act: [...(cave.files?.actions(visitor) ?? []).map(({ kind, objectId }) => ({ kind: kind === "drop" ? "carry" : kind, thingId: objectId })), { kind: "attempt" }, { kind: "say" }, ...Object.keys(WAYS[visitor.place]!).map(exit => ({ kind: "go", exit }))] },
     };
@@ -226,6 +228,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       const scope = { tenantId: "tenant", worldId: game.gameId, timelineId: "timeline", spaceId: "space" };
       if (request.url === "/v1/private-games/guest") return send(200, { scope: { ...scope, worldId: cave.media?.worldId ?? scope.worldId } });
       const route = request.url!.split("?")[0]!.slice("/v1/runtime/".length);
+      if (route === "media/file" && cave.redirect) return void response.writeHead(307, { location: cave.redirect }).end();
       const query = new URL(request.url!, "http://cave").searchParams;
       const data = route === "media/send" ? Object.fromEntries(query) : JSON.parse(body);
       if (route === "visitors/turn") {

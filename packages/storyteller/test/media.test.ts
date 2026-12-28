@@ -360,7 +360,7 @@ test("guest-made objects appear in the room and move into the picture's inventor
   assert.deepEqual(due(after).picture, {});
 });
 
-test("residents reach the world as inhabitants alongside visitors and outside the room objects", () => {
+test("residents count as inhabitants alongside visitors and outside the room objects", () => {
   const resident = { id: "inn.keeper", name: "Marta" };
   const visitor = { id: "guest.ann", name: "Ann" };
   const turn = visibleTurn({
@@ -369,6 +369,16 @@ test("residents reach the world as inhabitants alongside visitors and outside th
   }, {}, "self", "town");
   assert.deepEqual(turn.people, [{ ...visitor, kind: "visitor" }, { ...resident, kind: "inhabitant" }]);
   assert.deepEqual((turn.look as Json).entities, []);
+});
+
+test("residents appear as people in the tool reply on a picture channel", async t => {
+  cave.resident = { id: "inn.keeper", name: "Marta", description: "She keeps the inn." };
+  t.after(() => { delete cave.resident; });
+  const ada = phone();
+  const { told, then } = await ada.says(ada.start);
+  assert.deepEqual(told.people, ["Marta"]);
+  assert.doesNotMatch(JSON.stringify(told.here), /Marta/);
+  assert.equal(then[0]?.picture?.type, "image/jpeg");
 });
 
 test("a redirect never takes pictures or sound to another address", async t => {
