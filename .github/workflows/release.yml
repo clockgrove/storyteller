@@ -24,7 +24,7 @@ jobs:
   pack:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       id-token: write # the attestation's signing identity
@@ -181,6 +181,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - name: Check that a new player can join the template's world
+        env:
+          TAG: v${{ inputs.version }}
+        run: bash scripts/default-world.sh "$TAG"
 
       - name: Advance the Deploy with Vercel button
         env:

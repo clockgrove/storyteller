@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
 function read(path) {
   return readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -59,4 +62,31 @@ test("CI requires deploy and releases advance only the tagged template", (t) => 
     parent = commit;
   }
   assert.throws(() => deploy("v0.2.0"));
+});
+
+test("the button moves only when the template's world lets a new player join", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "world-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  git("init", "-b", "main");
+  mkdirSync(join(cwd, "template/lib"), { recursive: true });
+  writeFileSync(join(cwd, "template/lib/world.ts"), read("template/lib/world.ts"));
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-m", "x");
+  git("tag", "v1.0.0");
+  // The world's address is https, so curl is pointed at a local stand-in.
+  let tools = [];
+  const server = createServer((req, res) => res.end(JSON.stringify({ result: { tools } })));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const { stdout: curl } = await promisify(execFile)("which", ["curl"]);
+  writeFileSync(join(cwd, "curl"), `#!/usr/bin/env bash\n[[ "\${!#}" == https://*/mcp ]] || exit 9\nexec ${curl.trim()} "\${@:1:$#-1}" http://127.0.0.1:${server.address().port}\n`);
+  chmodSync(join(cwd, "curl"), 0o755);
+  const check = () => promisify(execFile)("bash", [join(import.meta.dirname, "default-world.sh"), "v1.0.0"],
+    { cwd, env: { ...process.env, PATH: cwd + ":" + process.env.PATH } });
+  tools = [{ name: "start_game" }];
+  await assert.rejects(check, /has no guest play yet/);
+  tools = [{ name: "play_join" }];
+  await check();
 });

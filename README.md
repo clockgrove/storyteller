@@ -22,7 +22,7 @@ From a [recorded lighthouse game](https://github.com/clockgrove/storyteller/blob
 Sign in to Vercel. Choose an access code of at least 8 characters and click **Deploy**.
 Open the site, enter the code and press **Start playing**. Try “grab the lantern and go outside”.
 
-The app points to the cave. If it lacks guest play, [choose another world](template/GUIDE.md#point-it-at-your-own-world).
+The app opens the cave, a short mystery. You can [choose another world](template/GUIDE.md#point-it-at-your-own-world).
 Vercel supplies the storage and bills you for [model use and hosting](template/GUIDE.md#what-it-costs-and-who-pays).
 
 ### Already have an eve agent?
