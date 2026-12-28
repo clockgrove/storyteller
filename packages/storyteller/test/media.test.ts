@@ -270,8 +270,12 @@ test("a refresh that drops radio explains the refusal once without asking for a 
   cave.turns = [];
   cave.media = { forms: ["pictures"], refused: { voice: "budget_spent" } };
   wait(8 * 60_000);
-  assert.match((await ada.says(ada.act("go hut"))).then[0]!.words!, /used up its media budget/);
-  assert.deepEqual((await ada.says(ada.act("go mouth"))).then, []);
+  const refusal = await ada.says(ada.act("go hut"));
+  assert.deepEqual([...refusal.first, ...refusal.then].map(message => message.words), [
+    "Words.", "This world has used up its media budget for now, so it comes to you in words. Try again later.",
+  ]);
+  const next = await ada.says(ada.act("go mouth"));
+  assert.deepEqual([...next.first, ...next.then].map(message => message.words), ["Words."]);
   assert.ok(!cave.turns.some(turn => turn.form === "radio"));
 });
 
