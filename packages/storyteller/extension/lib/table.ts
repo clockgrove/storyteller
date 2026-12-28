@@ -197,7 +197,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           ? {
               ...thread,
               ...(shows ? { showing: opened(thread.showing ?? newShowing(), turn, Date.now()) } : {}),
-              ...(files ? { files: thread.files ?? newFiles() } : {}),
+              files: thread.files ?? newFiles(),
             }
           : thread;
         let now = begun;

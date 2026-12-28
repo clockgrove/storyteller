@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { forms, PAINTING, prepared } from "./world-media.ts";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -14,6 +13,7 @@ import { toModelOutput } from "../extension/lib/ticket.ts";
 import type { Json } from "../extension/lib/world.ts";
 import { savedState, texter, from } from "./fake-world.ts";
 import { world } from "./local-world.ts";
+import { forms, PAINTING, prepared } from "./world-media.ts";
 
 /** Only the engine uses this file backend. It verifies signed upload receipts. */
 async function filesForWorld(t: TestContext) {
