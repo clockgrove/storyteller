@@ -4,6 +4,10 @@ Adds a [Clockgrove](https://github.com/clockgrove/clockgrove) world to an [eve](
 
 Clockgrove runs worlds: places with people, things and rules that remember what happened. eve is Vercel's framework for chat agents. If you have neither yet, deploy the [template](https://github.com/clockgrove/storyteller/tree/main/template) instead. It uses this package and needs no code.
 
+## Compatibility
+
+Use **eve 1.29.0** with **Node.js 24 or later** and a world running **Clockgrove 0.325.0 or later**. The template uses Node.js 26.x. If your agent uses another version of eve, switch to 1.29.0 before installing Storyteller.
+
 ## Use it
 
 ```sh
