@@ -23,6 +23,17 @@ test("npm shares the opening and the quick start deploys the standalone template
   assert.ok(button && read("README.md").includes(button));
 });
 
+test("both READMEs quote the recorded player message and final reply", () => {
+  const recording = "docs/lighthouse.json";
+  const { player, reply } = JSON.parse(read(recording)).turns[1];
+  const exchange = `> **Player** — ${player}\n>\n> **Storyteller** — ${reply}\n`;
+  for (const page of ["README.md", npm]) {
+    const opening = read(page).split("\n## Quick start")[0];
+    assert.ok(opening.includes(exchange), page);
+    assert.ok(opening.includes(`](${blob}${recording})`), page);
+  }
+});
+
 test("documentation links reach files and headings, including absolute links on npm", () => {
   const pages = [...readmes, "docs/development.md", "docs/skills.md", "template/GUIDE.md", "packages/storyteller/GUIDE.md"];
   for (const page of pages) {

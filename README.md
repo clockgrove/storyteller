@@ -9,11 +9,11 @@
 
 **Storyteller turns your chat messages into moves in a Clockgrove world and tells you what happens.**
 
-> **Player** — go north
+> **Player** — Go north.
 >
-> **Storyteller** — A brass rail holds old charts flat against the sea breeze.
+> **Storyteller** — You’re alone in the chart gallery. A brass rail keeps the sea breeze from lifting the old charts. You can go up or head south to the hall.
 
-From a recorded [lighthouse game](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/test/private-world.test.ts). The reply is the extension’s description of the chart gallery.
+From a [recorded lighthouse game](https://github.com/clockgrove/storyteller/blob/main/docs/lighthouse.json).
 
 ## Quick start
 
