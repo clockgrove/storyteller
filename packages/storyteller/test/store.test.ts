@@ -86,11 +86,23 @@ test("solo play in the browser needs no store and no secret", async () => {
   assert.equal((await players.act([{ do: "take rock" }], from(player, 1))).error, undefined);
 });
 
-test("the extension takes a store only with a secret, and needs neither", () => {
-  const { store } = mapStore();
+test("a store without a usable secret leaves the game in the chat", async t => {
+  const { store, entries } = mapStore();
+  const warnings = t.mock.method(console, "warn", () => {});
   const mount = extension as unknown as (config: object) => unknown;
-  assert.throws(() => mount({ url: "https://world.example/mcp", store }), /secret/);
-  assert.throws(() => mount({ url: "https://world.example/mcp", store, secret: "short" }), /secret/);
-  assert.doesNotThrow(() => mount({ url: "https://world.example/mcp", store, secret: SECRET }));
-  assert.doesNotThrow(() => mount({ url: "https://world.example/mcp" }));
+  const player = slack("ANN");
+  for (const secret of [undefined, "short"]) {
+    mount({ url: world.url, store, secret });
+    const saved = savedState();
+    const players = table(() => extension.config, saved);
+    assert.equal((await players.start(from(player, 0))).error, undefined);
+    assert.equal(Object.keys(saved.kept.seats).length, 1);
+    assert.equal((await players.act([{ do: "take rock" }], from(player, 1))).error, undefined);
+    assert.equal(entries.size, 0);
+  }
+  mount({ url: world.url, store, secret: SECRET });
+  assert.equal(extension.config.store, store);
+  mount({ url: world.url });
+  assert.equal(warnings.mock.callCount(), 2);
+  for (const call of warnings.mock.calls) assert.match(String(call.arguments[0]), /STORYTELLER_SECRET.*16 characters.*store/);
 });

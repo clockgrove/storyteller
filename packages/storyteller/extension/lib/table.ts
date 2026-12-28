@@ -4,16 +4,16 @@
  */
 
 import type { awayNews, Choice } from "./away.ts";
-import { filesFor, findsFor, mediaFor, type Card, type Invites, type Shows } from "./card.ts";
+import { cardFor, filesFor, findsFor, mediaFor, type Card, type Invites, type Shows } from "./card.ts";
 import type { WhoGetsIn } from "./door.ts";
 import { answered, filesOf, newFiles, refresh, remove, takeIn } from "./files.ts";
 import { invitation, newThread, type Slot, type Thread, type Wish } from "./game.ts";
 import { codesIn, nameFor, newCode, othersFor, othersIn, records, rosterName, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
-import { askForPass, NONE, UNASKED, type Kind, type Pass } from "./pass.ts";
+import { available, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
 import { seal, unseal } from "./seal.ts";
-import { due, newShowing, opened, type Pair } from "./showing.ts";
+import { due, newShowing, opened } from "./showing.ts";
 import { sealTicket, withTicket, type Ticket } from "./ticket.ts";
 import type { Found, GameAt } from "./world-files.ts";
 import type { Json } from "./world.ts";
@@ -28,8 +28,6 @@ export interface TableConfig {
   /** Players enter the world's shared, live place instead of games of their own. */
   readonly live?: boolean | undefined;
   readonly away?: ReturnType<typeof awayNews> | undefined;
-  /** The world's media desk. Without one, everything comes in words. */
-  readonly desk?: string | undefined;
   readonly cards?: Record<string, Card> | undefined;
 }
 
@@ -100,10 +98,10 @@ const LOCKED = refuse(
 );
 
 /** The world is asked about media while the player waits for their words. */
-const PASS_WAIT_MS = 4_000;
-/** A pass lives ten minutes and has to outlast a clip's three minutes. */
-const PASS_KEPT_MS = 7 * 60_000;
-const PASS_RETRY_MS = 60_000;
+const MEDIA_WAIT_MS = 4_000;
+/** Recheck policy occasionally, including in worlds without media. */
+const MEDIA_KEPT_MS = 7 * 60_000;
+const MEDIA_RETRY_MS = 60_000;
 
 /** For an invitation that came without its names. */
 const OTHERS_UNKNOWN = "Whoever sent them the invitation, and maybe other friends that person let in. Say that there may be others.";
@@ -126,6 +124,7 @@ const NONE_TO_JOIN = refuse(
 class StoreError extends Error {}
 
 export function table(config: () => TableConfig, saved: Saved) {
+  let warned = false;
   const secret = () => config().secret ?? NO_SECRET;
   /** A guest in the live world is another seat, so turning `live` on or off leaves private games as they were. */
   const seatIn = (ctx: SeatContext) => `${config().live ? "live-" : ""}${seatOf(playerOf(ctx.session.auth.current), secret())}`;
@@ -186,12 +185,19 @@ export function table(config: () => TableConfig, saved: Saved) {
         const shows = showsIn(ctx);
         const turn = ctx.session.turn.sequence;
         const takes = filesFor(config(), channelOf(ctx));
-        const files = takes || findsFor(config(), channelOf(ctx)) !== null;
-        const begun = shows || files
+        if (!warned && !shows && !takes) {
+          const card = cardFor(config().cards, channelOf(ctx));
+          if (card.media?.pictures || card.media?.sound || card.files) {
+            warned = true;
+            console.warn("Set STORYTELLER_SECRET to at least 16 characters for pictures, sound and files. Play continues in words.");
+          }
+        }
+        const files = takes || shows !== null;
+        const begun = files
           ? {
               ...thread,
               ...(shows ? { showing: opened(thread.showing ?? newShowing(), turn, Date.now()) } : {}),
-              ...(files ? { files: thread.files ?? newFiles() } : {}),
+              files: thread.files ?? newFiles(),
             }
           : thread;
         let now = begun;
@@ -205,7 +211,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           const taken = takes ? await takeIn(gameAt(slot), slot, turn, filesOf(ctx.session.auth.current, secret()), ctx.abortSignal) : {};
           const ofFiles = [played.files, taken.files].filter((said) => typeof said === "string").join(" ");
           const told: Json = { ...theirs, ...played, ...taken, ...(ofFiles ? { files: ofFiles } : {}) };
-          if (!shows && !files) return told;
+          if (!files) return told;
           const askedEarlier = begun.showing?.turn.sequence === turn && begun.showing.turn.asked;
           const ticket = await ticketFor(slot, ctx, seat, shows, askedEarlier).catch(noTicket);
           if (ticket?.asked) {
@@ -253,17 +259,15 @@ export function table(config: () => TableConfig, saved: Saved) {
     return shown ? found : null;
   }
 
-  /** The world's pass, from this thread while it is good. Null when the world gives none or can't be asked. */
-  async function passIn(slot: Slot): Promise<Pass> {
+  async function availableIn(slot: Slot): Promise<Availability> {
     const { game, showing } = slot.get();
     if (!game || !showing) return NONE;
-    const kept = showing.pass;
-    if (kept && kept.until > Date.now()) return { pass: kept.sealed && unseal(kept.sealed, secret()), refused: kept.refused };
-    const asked = await askForPass(gameAt(slot)!, AbortSignal.timeout(PASS_WAIT_MS));
-    const found = asked ?? UNASKED;
-    const pass = { until: Date.now() + (asked ? PASS_KEPT_MS : PASS_RETRY_MS), sealed: found.pass && seal(found.pass, secret()), refused: found.refused };
-    slot.update((thread) => ({ ...thread, showing: thread.showing && { ...thread.showing, pass } }));
-    return found;
+    const kept = showing.availability;
+    if (kept && kept.until > Date.now()) return kept;
+    const asked = await available(gameAt(slot)!, AbortSignal.timeout(MEDIA_WAIT_MS));
+    const availability = { ...(asked ?? UNASKED), until: Date.now() + (asked ? MEDIA_KEPT_MS : MEDIA_RETRY_MS) };
+    slot.update(thread => ({ ...thread, showing: thread.showing && { ...thread.showing, availability } }));
+    return availability;
   }
 
   /**
@@ -276,25 +280,24 @@ export function table(config: () => TableConfig, saved: Saved) {
     if (!game && !askedEarlier) return null;
     const found = foundIn(slot, ctx);
     const sending = files?.sending.turn === ctx.session.turn.sequence ? files.sending.uploads : [];
-    const own = { thread: keyOf(seat, ctx), desk: config().desk ?? null, game: found || sending.length > 0 ? gameAt(slot) : null, sending, found };
+    const own = { thread: keyOf(seat, ctx), game: found || sending.length > 0 ? gameAt(slot) : null, sending, found };
     if (!game || !showing || !shows || over || left || resultLost) {
       // Channels keep the last ticket received. Replace an earlier request even without files.
-      return (own.game || askedEarlier) ? pack({ ...own, pass: null, react: false, picture: null, clip: null, voiced: null, silent: null }) : null;
+      return (own.game || askedEarlier) ? pack({ ...own, react: false, picture: null, clip: null, voiced: false }) : null;
     }
     const { turn } = showing;
     const all = due({ ...showing, pictures: showing.pictures && shows.pictures });
     const want = shows.sound ? all : { ...all, clip: false, voiced: false };
-    const media = turn.answer && (want.picture || want.clip || want.voiced) ? await passIn(slot) : null;
-    const may = (kind: Kind) => media?.pass && !media.refused[kind];
-    const pair: Pair | null = turn.answer && { answer: turn.answer, before: turn.before };
-    return pack({
-      ...own, pass: media?.pass ?? null, react: want.react && !found && !showing.pass?.refused.picture,
-      // Keep playback with its own words even when the room has changed.
-      picture: !found && want.picture && pair && may("picture") ? { ...pair, ...want.picture } : null,
-      clip: want.clip && pair && may("ambient_sound") ? { ...pair, asked: turn.asked } : null,
-      voiced: want.voiced && may("voice") ? turn.acted ?? pair : null,
-      silent: (want.voiced && media?.pass && media.refused.voice) || null,
-    });
+    const media = turn.answer && (want.picture || want.clip || want.voiced) ? await availableIn(slot) : null;
+    const forms = media?.forms ?? [];
+    const picture = !found && want.picture
+      ? want.picture.asked && forms.includes("painting") ? "painting" : forms.includes("pictures") ? "pictures" : null
+      : null;
+    const clip = want.clip && forms.includes("sound") ? { asked: turn.asked } : null;
+    const voiced = want.voiced && forms.includes("radio");
+    const silent = want.voiced && !voiced ? media?.voiceNotice : undefined;
+    const react = want.react && !found && !showing.availability?.refused.picture;
+    return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, react, clip, voiced, silent });
   }
 
   /** Turns the player's pictures or sound off or on, or plays the place once, and says what they will get. */
@@ -313,7 +316,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       [pictures === "on", shows.pictures, "picture"], [sound === "on", shows.sound, "voice"], [once === true, shows.sound, "ambient_sound"],
     ];
     const asking = slot.get().game !== null && wanted.some(([wants, can]) => wants && can);
-    const { refused } = asking ? await passIn(slot) : { refused: {} as Pass["refused"] };
+    const { refused } = asking ? await availableIn(slot) : { refused: {} as Availability["refused"] };
     const cannot = wanted.flatMap(([wants, can, kind]) => (!wants ? [] : !can ? ["This app can't show it, so it comes in words."] : refused[kind] ?? []));
     return {
       ...recent,

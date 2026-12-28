@@ -4,13 +4,13 @@ import { test } from "node:test";
 
 import { pngOf } from "../extension/lib/png.ts";
 
-const svg = readFileSync(new URL("./desk-picture.svg", import.meta.url), "utf8");
+const svg = readFileSync(new URL("./place.svg", import.meta.url), "utf8");
 const sizeOf = (png: Uint8Array) => [Buffer.from(png).readUInt32BE(16), Buffer.from(png).readUInt32BE(20)];
 
-test("the picture the media desk draws as SVG becomes a sharp PNG with its words in it", async () => {
+test("the picture the world draws as SVG becomes a sharp PNG with its words in it", async () => {
   const png = await pngOf(svg);
   assert.deepEqual([...png.slice(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  assert.deepEqual(sizeOf(png), [1280, 864], "twice the size the desk drew");
+  assert.deepEqual(sizeOf(png), [1280, 864], "twice the size the world drew");
   const wordless = await pngOf(svg.replace(/<text[^]*?<\/text>/g, ""));
   assert.ok(png.length > wordless.length * 1.5, "a server with no fonts still draws the words");
 });

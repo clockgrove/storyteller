@@ -71,7 +71,7 @@ export function spending(options: { ledger: Ledger; store?: () => Store | undefi
 
 export const spend = spending({
   ledger: defineState("spend", newSpent),
-  store: ownersStore,
+  store: () => (process.env.STORYTELLER_SECRET?.length ?? 0) >= 16 ? ownersStore() : undefined,
   secret: () => process.env.STORYTELLER_SECRET || undefined,
 });
 

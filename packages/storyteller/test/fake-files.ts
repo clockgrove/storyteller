@@ -1,11 +1,11 @@
-/** Guest runtime media routes with scripted desk verdicts. */
+/** Guest runtime media routes with scripted file verdicts. */
 import { createHash, randomUUID } from "node:crypto";
 
 import type { Checked, FileKind } from "../extension/lib/world-files.ts";
 import type { Json } from "../extension/lib/world.ts";
 import type { Visitor } from "./fake-cave.ts";
 
-export const SEEN_BY = "You, and the world's owner, who runs the media desk. Whoever finds it can open it.";
+export const SEEN_BY = "You, and the world's owner. Whoever finds it can open it.";
 export const CHECKED_BY = { service: "Amazon Rekognition (AWS)", does: "looks for bank cards" };
 export const BANK_CARD = "This photo shows a bank card, so it was deleted and nothing was kept.";
 export const UNREACHABLE = "It couldn't be checked just now, so nothing was kept. Carry on playing, and try again later.";
@@ -13,7 +13,7 @@ export const UNREACHABLE = "It couldn't be checked just now, so nothing was kept
 type Verdict = Partial<Checked> & {
   /** The world takes the file, and its answer is lost on the way. */
   lost?: true;
-  /** What the desk says when it is asked again. */
+  /** What the world says when it is asked again. */
   then?: Partial<Checked>;
 };
 interface Thing { id: string; item: string; kind: FileKind; holder: string | null; place: string }
@@ -23,10 +23,10 @@ export interface FakeFiles {
   /** The kinds the world takes. With none, it has the tools and takes nothing. */
   kinds: FileKind[];
   version: string;
-  /** What the desk finds, for each file in turn. One with none passes. */
+  /** What the world finds, for each file in turn. One with none passes. */
   verdicts: Verdict[];
-  /** Each file as the desk got it. */
-  desk: { kind: FileKind; bytes: string }[];
+  /** Each file as the world got it. */
+  received: { kind: FileKind; bytes: string }[];
   /** Each media route asked for, in order. */
   asked: string[];
   things(visitor: Visitor): Json[] | null;
@@ -57,7 +57,7 @@ export function fakeFiles(): FakeFiles {
   const no = (status: number, error: string, reason?: string): Answer => ({ status, body: { error, ...(reason ? { reason } : {}) } });
 
   const files: FakeFiles = {
-    kinds: ["photo", "sound"], version: "a".repeat(64), verdicts: [], desk: [], asked: [],
+    kinds: ["photo", "sound"], version: "a".repeat(64), verdicts: [], received: [], asked: [],
     things: (visitor) => (near(visitor).length > 0 ? near(visitor).map((thing) => ({ ...shown(thing), carried: thing.holder !== null })) : null),
     lying: (visitor) => near(visitor).filter(({ holder }) => holder === null).map(shown),
     carried: (visitor) => {
@@ -70,7 +70,7 @@ export function fakeFiles(): FakeFiles {
       const thing = near(visitor).find(({ id }) => id === action.objectId);
       if (action.kind === "bring") {
         const upload = uploads.find(({ item, by }) => item === action.item && by === visitor.token);
-        if (!upload || !kept.has(upload.item!)) return { refusal: "You have no photo or recording that passed the desk with that id." };
+        if (!upload || !kept.has(upload.item!)) return { refusal: "You have no photo or recording that passed the world with that id." };
         const id = `brought.${createHash("sha256").update(upload.item!).digest("hex").slice(0, 32)}`;
         if (things.some((other) => other.id === id)) return { refusal: "That is already in the world." };
         things.push({ id, item: upload.item!, kind: upload.kind, holder: visitor.token, place: visitor.place });
@@ -94,7 +94,7 @@ export function fakeFiles(): FakeFiles {
         const { lost, then, ...verdict } = files.verdicts.shift() ?? {};
         const upload: (typeof uploads)[number] = { uploadId: randomUUID(), kind, state: "checking", by: visitor.token, ...(then ? { then } : {}) };
         uploads.unshift(upload);
-        if (verdict.outcome !== "unreachable") files.desk.push({ kind, bytes: body.toString() });
+        if (verdict.outcome !== "unreachable") files.received.push({ kind, bytes: body.toString() });
         settle(upload, body, verdict);
         return lost ? null : { status: 200, body: { upload: bare(upload) } };
       }
@@ -109,7 +109,7 @@ export function fakeFiles(): FakeFiles {
       if (route === "media/collect") {
         const upload = mine.find(({ uploadId }) => uploadId === given.uploadId);
         if (!upload) return no(404, "media_upload_not_found");
-        if (upload.then) settle(upload, Buffer.from(files.desk.at(-1)!.bytes), upload.then);
+        if (upload.then) settle(upload, Buffer.from(files.received.at(-1)!.bytes), upload.then);
         return { status: 200, body: { upload: bare(upload) } };
       }
       if (route === "media/erase") {

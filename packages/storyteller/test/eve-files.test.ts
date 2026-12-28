@@ -29,10 +29,10 @@ test("private play waits for consent and keeps attachments out of the model", { 
   ]);
   assert.match(reply!.text, /who will see it/, said());
   assert.equal(turns(), 2);
-  assert.deepEqual([files.desk, lines("deleted.jsonl")], [[], []]);
+  assert.deepEqual([files.received, lines("deleted.jsonl")], [[], []]);
   const checked = await gets(ADA, "yes", 2);
   assert.match(checked[1]!.text, /passed the check/);
-  assert.deepEqual(files.desk, [{ kind: "photo", bytes: "SECRET-CAT" }]);
+  assert.deepEqual(files.received, [{ kind: "photo", bytes: "SECRET-CAT" }]);
   assert.deepEqual(lines("deleted.jsonl"), ["attachment-1"]);
   assert.doesNotMatch(JSON.stringify(lines("model.jsonl")), /SECRET-CAT|attachment-|storyteller_files/);
 });
