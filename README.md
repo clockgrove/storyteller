@@ -7,13 +7,13 @@
 [![Node.js](https://img.shields.io/node/v/@clockgrove/storyteller)](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/package.json)
 [![License](https://img.shields.io/github/license/clockgrove/storyteller)](https://github.com/clockgrove/storyteller/blob/main/LICENSE)
 
-**Play a Clockgrove world by telling Storyteller what you want to do in chat.**
+**Storyteller turns your chat messages into moves in a Clockgrove world and tells you what happens.**
 
 > **Player** — go north
 >
 > **Storyteller** — A brass rail holds old charts flat against the sea breeze.
 
-Recorded in the [lighthouse game](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/test/private-world.test.ts). These are the words the extension returned on entering the chart gallery.
+From a recorded [lighthouse game](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/test/private-world.test.ts). The reply is the extension’s description of the chart gallery.
 
 ## Quick start
 

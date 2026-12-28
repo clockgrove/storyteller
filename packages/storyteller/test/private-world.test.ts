@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { table } from "../extension/lib/table.ts";
@@ -76,6 +77,10 @@ test("two private threads race to the gallery, undo together and return", { skip
   const moved = await a.act("say: onward", "go north", "say: gallery only");
   assert.deepEqual(steps(moved), ["say: onward", "go north", "say: gallery only"]);
   assert.equal((moved.now as Json).place, "Chart gallery");
+  const north = (moved.steps as Json[])[1]!;
+  assert.equal(typeof north.description, "string");
+  const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8");
+  assert.ok(readme.includes(`> **Player** — ${north.did}\n>\n> **Storyteller** — ${north.description}\n`));
   const other = await b.call("recap");
   assert.match(JSON.stringify(other.since), /onward/);
   assert.doesNotMatch(JSON.stringify(other), /gallery only/);
