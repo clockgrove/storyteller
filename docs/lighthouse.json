@@ -1,0 +1,36 @@
+{
+  "world": "Local Clockgrove lighthouse",
+  "player": "Ada (scripted)",
+  "narrator": "Codex via interactive AI SDK adapter",
+  "turns": [
+    {
+      "player": "Hi, I'm Ada. Can I play?",
+      "tools": [
+        {
+          "name": "start",
+          "input": {
+            "called": "Ada"
+          }
+        }
+      ],
+      "reply": "Welcome, Ada! I’m your AI narrator. Explore this little world by telling me what you want to do in your own words. Look around to see who and what’s here and where you can go. You can take an exit, greet everyone, whisper to someone or wait to hear what happens next.\n\nWet coats hang beside the iron stairs in the lighthouse hall. A blue door opens onto the gallery.\n\nWhat would you like to do? You could head north or say hello to the Keeper."
+    },
+    {
+      "player": "Go north.",
+      "tools": [
+        {
+          "name": "act",
+          "input": {
+            "steps": [
+              {
+                "do": "go north"
+              }
+            ],
+            "leftOut": []
+          }
+        }
+      ],
+      "reply": "You’re alone in the chart gallery. A brass rail keeps the sea breeze from lifting the old charts. You can go up or head south to the hall."
+    }
+  ]
+}

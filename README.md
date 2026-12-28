@@ -1,66 +1,69 @@
-<img src="assets/icon.png" width="120" height="120" alt="A fox reading a book, with a leaf for a bookmark">
+<img src="https://media.githubusercontent.com/media/clockgrove/storyteller/main/assets/icon.png" width="120" height="120" alt="A fox reading a book, with a leaf for a bookmark">
 
 # Storyteller
 
-Let people play a [Clockgrove](https://github.com/clockgrove/clockgrove) world by chatting with it.
+[![npm](https://img.shields.io/npm/v/@clockgrove/storyteller)](https://www.npmjs.com/package/@clockgrove/storyteller)
+[![CI](https://github.com/clockgrove/storyteller/actions/workflows/ci.yml/badge.svg)](https://github.com/clockgrove/storyteller/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/node/v/@clockgrove/storyteller)](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/package.json)
+[![License](https://img.shields.io/github/license/clockgrove/storyteller)](https://github.com/clockgrove/storyteller/blob/main/LICENSE)
 
-Clockgrove runs worlds: places with people, things and rules that remember what happened. A player writes plain words, such as "grab the lantern and go outside". The storyteller passes the action to the world, and tells the player what the world answered.
+**Storyteller turns your chat messages into moves in a Clockgrove world and tells you what happens.**
 
-There are two pieces here:
+> **Player** — Go north.
+>
+> **Storyteller** — You’re alone in the chart gallery. A brass rail keeps the sea breeze from lifting the old charts. You can go up or head south to the hall.
 
-- [`template`](template): an app you can deploy to Vercel and play in a browser. **Start here.**
-- [`packages/storyteller`](packages/storyteller): the part that plays the world, for people who already have an [eve](https://eve.dev/docs) agent. eve is Vercel's framework for chat agents.
+From a [recorded lighthouse game](https://github.com/clockgrove/storyteller/blob/main/docs/lighthouse.json).
 
-Use a world running **Clockgrove 0.325.0 or later** with guest play enabled. The first message starts a private living world. Ask to bring a friend and forward the invitation yourself. Your friend sends it to the same storyteller in their own chat. Each reply begins with what you personally saw and heard since your last message.
+## Quick start
 
-Try “go north and wait”, “take that back”, “what did I miss?”, “why did that happen?”, “give me a hint” or “how does the game stand?”. If someone asks to undo something that affects you, answer yes or no. Say “leave” and later “come back” to return as yourself. To start over, ask and then confirm in your next message.
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fstoryteller%2Ftree%2Fdeploy%2Ftemplate&project-name=storyteller&repository-name=storyteller&env=ACCESS_CODE&envDescription=Make%20up%20a%20code%20of%208%20or%20more%20characters.%20You%20type%20it%20to%20open%20the%20chat%2C%20and%20give%20it%20to%20the%20people%20you%20want%20to%20play.)
 
-Towns use the same guest play tools. Everyone joins the town directly. Private worlds and towns share the same optional media setup. Worlds offering only the older tools are unsupported.
+Sign in to Vercel. Choose an access code of at least 8 characters and click **Deploy**.
+Open the site, enter the code and press **Start playing**. Try “grab the lantern and go outside”.
 
-## Pictures, sound and players’ files by text
+The app points to the cave. If it lacks guest play, [choose another world](template/GUIDE.md#point-it-at-your-own-world).
+Vercel supplies the storage and bills you for [model use and hosting](template/GUIDE.md#what-it-costs-and-who-pays).
 
-Set `WORLD_URL` to the world’s MCP endpoint. Only towns need `WORLD_LIVE=true`. Some worlds offer pictures and sound and some tell the whole story in words. Follow the [Linq channel setup](template/README.md#pictures-sound-and-files) to receive media by text. For words only, leave `media` and `files` off the channel card. Browser play needs no media setup.
+### Already have an eve agent?
 
-Players can say “no more pictures”, “turn sound on” or “let me hear this place”. Text a photo or voice memo, read the notice and reply yes. After it passes, try “leave my photo here”, “show me the photograph” or “delete my photo”. Films come in words.
+With [`@clockgrove/storyteller`](packages/storyteller/README.md#use-it) installed, add `agent/extensions/world.ts`.
 
-## Set up with a coding agent
+```ts
+import world from "@clockgrove/storyteller";
 
-Run `npx skills add clockgrove/storyteller` and select the Storyteller skills.
-In Claude Code you can install them together as a plugin instead.
-
-```text
-/plugin marketplace add clockgrove/storyteller
-/plugin install storyteller@clockgrove
+export default world({ url: "https://cave.clockgrove.dev/mcp" });
 ```
 
-The [same skills](skills) ship in the `skills/` directory of the npm package.
-Try “Put my Clockgrove town in Slack”, “Add Storyteller to my existing eve agent”
-or “Why does my Storyteller answer on the web but ignore texts?”
-Keep credentials in your deployment settings and out of chat.
+[Connect the turn loop](packages/storyteller/GUIDE.md#turns-and-replies) so the world answers before Storyteller speaks.
 
-## Work on this repository
+## What you can do
 
-You need Node.js 26 and pnpm 12.
+- Try several moves at once. Storyteller stops at the first one the world refuses.
+- Invite a friend into your private game. Each of you hears what your character saw and heard.
+- Join a live town. Ask “what did I miss?” when you come back.
+- Play in a browser, in Slack or by text. In worlds with sound, text “let me hear this place”.
 
-```sh
-pnpm install
-pnpm typecheck
-pnpm test
-pnpm build
-```
+## Requirements
 
-`pnpm test` calls no model and costs nothing.
+- **Browser game** — A Vercel account with AI Gateway credit. The template uses Node.js 26.x.
+- **Existing agent** — [eve](https://eve.dev/docs) 1.29.0 and Node.js 24 or later.
+- **World** — [Clockgrove](https://github.com/clockgrove/clockgrove) 0.325.0 or later with guest play enabled.
 
-`pnpm eval` plays the whole cave with a real model and costs about five cents. It needs an AI Gateway credential in `template/.env.local`, which `npx eve link` puts there. Set `WORLD_URL` to play a world on your machine.
+## Documentation
 
-### Play with friends or visit a town
+- [Manage access](template/GUIDE.md#who-can-play), [play with friends](template/GUIDE.md#play-with-friends) or [join a town](template/GUIDE.md#enter-a-live-world)
+- [Set up iMessage](template/GUIDE.md#add-imessage), [pictures and sound](template/GUIDE.md#pictures-sound-and-files) or [Slack](template/GUIDE.md#add-slack)
+- [Configure the eve extension](packages/storyteller/GUIDE.md)
+- [Run the app locally](template/GUIDE.md#run-it-on-your-computer) or [develop and test Storyteller](docs/development.md)
 
-From the repository root, use Node.js 26, pnpm 12, OpenSSL and local PostgreSQL (tested with 18) with pgvector 0.8.6+ in the 0.8 series or 1.0.x. Put PostgreSQL’s bin directory on PATH or make `pg_config` available. Run as a non-root user. After `pnpm install`, put `AI_GATEWAY_API_KEY` or a current `VERCEL_OIDC_TOKEN` in `template/.env.local`.
+## Agent skills
 
-- `pnpm eval:friends` plays 13 messages across two threads, forwards an invitation and takes back an act by agreement.
-- `pnpm eval:town` plays 12 messages between two guests, including a catch-up after one goes quiet.
+[Install the three skills](docs/skills.md) to deploy the app, extend an eve agent or find out why a reply never arrived.
 
-Each command starts and removes its own local lighthouse world, ignoring `WORLD_URL`. Both check what happened and what each guest heard after they went to different rooms. The AI SDK sends the conversations to the template’s Gateway model. Allow roughly ten cents per run as a planning estimate based on the cave. Actual charges depend on token usage and tool calls. A failed run can still incur charges.
+## Status
+
+Storyteller is pre-1.0. [Issues are welcome](CONTRIBUTING.md). Worlds with only the older tools are unsupported.
 
 ## License
 
