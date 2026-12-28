@@ -11,7 +11,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { prepared, forms } from "./world-media.ts";
+import { prepared, forms, UNPAINTED } from "./world-media.ts";
 import { MEDIA_KINDS } from "@clockgrove/client";
 
 import type { Json } from "../extension/lib/world.ts";
@@ -33,6 +33,8 @@ export interface FakeCave {
   turns: { form: string }[];
   failures: Record<string, number>;
   painting: Promise<void>;
+  /** Paintings fail their check. */
+  unpainted?: boolean;
   redirect?: string;
   /** What players bring, or null in a world with no tools for it. */
   files: FakeFiles | null;
@@ -247,7 +249,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
         if (turnMedia === "painting") await cave.painting;
         const status = cave.failures[turnMedia];
         if (status) return send(status, { error: "unavailable", reason: turnMedia === "radio" ? cave.media?.refused.voice : undefined });
-        return send(200, { version: 1, answer: current, content: prepared(turnMedia, current) });
+        return send(200, { version: 1, answer: current, content: turnMedia === "painting" && cave.unpainted ? UNPAINTED : prepared(turnMedia, current) });
       }
       for (const [key, value] of Object.entries(scope)) {
         if (data[key] !== value) return send(403, { error: "wrong-scope" });

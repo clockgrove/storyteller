@@ -6,6 +6,9 @@ export const PLACE = "ten seconds of the place";
 export const TURN = "a turn with voices";
 export const forms = ["pictures", "painting", "sound", "radio"];
 
+/** What the world answers when a painting failed its check. */
+export const UNPAINTED = [{ type: "text", text: "Painting unavailable. The world couldn't verify the result." }];
+
 export function prepared(form: string, answer: Json) {
   const place = (answer.look as Json).name;
   const text = (text: string) => ({ type: "text", text });
