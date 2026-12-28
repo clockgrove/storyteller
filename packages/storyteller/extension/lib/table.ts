@@ -14,7 +14,7 @@ import { playerOf, seatOf, type Sender } from "./player.ts";
 import { askForPass, NONE, UNASKED, type Kind, type Pass } from "./pass.ts";
 import { seal, unseal } from "./seal.ts";
 import { due, newShowing, opened, type Pair } from "./showing.ts";
-import { sealTicket, withTicket } from "./ticket.ts";
+import { sealTicket, withTicket, type Ticket } from "./ticket.ts";
 import type { Found, GameAt } from "./world-files.ts";
 import type { Json } from "./world.ts";
 
@@ -177,12 +177,12 @@ export function table(config: () => TableConfig, saved: Saved) {
    * won't open is refused rather than played as none, unless the call starts a new game (`fresh`).
    * In a shared game, every answer begins with what the others did that this player perceived.
    */
-  const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, fresh = false): Promise<Json> =>
+  const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, mode?: "fresh" | "listen"): Promise<Json> =>
     inOrder(ctx.session.id, async () => {
       let ran = false;
       try {
         const { seat, thread, locked } = await load(ctx);
-        if (locked && !fresh) return LOCKED;
+        if (locked && mode !== "fresh") return LOCKED;
         const shows = showsIn(ctx);
         const turn = ctx.session.turn.sequence;
         const takes = filesFor(config(), channelOf(ctx));
@@ -204,8 +204,18 @@ export function table(config: () => TableConfig, saved: Saved) {
           // After the call, which may have begun the game that the file is for.
           const taken = takes ? await takeIn(gameAt(slot), slot, turn, filesOf(ctx.session.auth.current, secret()), ctx.abortSignal) : {};
           const ofFiles = [played.files, taken.files].filter((said) => typeof said === "string").join(" ");
-          const told = { ...theirs, ...played, ...taken, ...(ofFiles ? { files: ofFiles } : {}) };
-          return shows || files ? withTicket(told, await ticketFor(slot, ctx, seat, shows).catch(noTicket)) : told;
+          const told: Json = { ...theirs, ...played, ...taken, ...(ofFiles ? { files: ofFiles } : {}) };
+          if (!shows && !files) return told;
+          const askedEarlier = begun.showing?.turn.sequence === turn && begun.showing.turn.asked;
+          const ticket = await ticketFor(slot, ctx, seat, shows, askedEarlier).catch(noTicket);
+          if (ticket?.asked) {
+            if (mode === "listen") told.playing = "A clip of the place comes as a message of its own after your reply.";
+          } else if (askedEarlier) {
+            const { left, resultLost } = slot.get();
+            const reason = left ? "You left the place" : resultLost ? "The world's answer was lost" : "The place's sound is unavailable";
+            told.cannot = [...(Array.isArray(told.cannot) ? told.cannot : []), `${reason}, so the requested clip won't come.`];
+          }
+          return withTicket(told, ticket?.sealed ?? null);
         } finally {
           // A call that changed nothing leaves the record alone, even one that won't open.
           if (now !== begun || (begun !== thread && !locked)) await save(ctx, seat, now);
@@ -260,14 +270,16 @@ export function table(config: () => TableConfig, saved: Saved) {
    * What the channel is to send for the message so far. Each tool call in a message gives a new one, which stands
    * for all before it. One with nothing in it still tells the channel that an older painting is out of date.
    */
-  async function ticketFor(slot: Slot, ctx: TurnContext, seat: string, shows: Shows | null): Promise<string | null> {
+  async function ticketFor(slot: Slot, ctx: TurnContext, seat: string, shows: Shows | null, askedEarlier: boolean) {
+    const pack = (ticket: Ticket) => ({ sealed: sealTicket(ticket, secret()), asked: ticket.clip?.asked });
     const { showing, game, files, over, left, resultLost } = slot.get();
-    if (!game) return null;
+    if (!game && !askedEarlier) return null;
     const found = foundIn(slot, ctx);
     const sending = files?.sending.turn === ctx.session.turn.sequence ? files.sending.uploads : [];
     const own = { thread: keyOf(seat, ctx), desk: config().desk ?? null, game: found || sending.length > 0 ? gameAt(slot) : null, sending, found };
-    if (!showing || !shows || over || left || resultLost) {
-      return own.game && sealTicket({ ...own, pass: null, react: false, picture: null, clip: null, voiced: null, silent: null }, secret());
+    if (!game || !showing || !shows || over || left || resultLost) {
+      // Channels keep the last ticket received. Replace an earlier request even without files.
+      return (own.game || askedEarlier) ? pack({ ...own, pass: null, react: false, picture: null, clip: null, voiced: null, silent: null }) : null;
     }
     const { turn } = showing;
     const all = due({ ...showing, pictures: showing.pictures && shows.pictures });
@@ -275,14 +287,14 @@ export function table(config: () => TableConfig, saved: Saved) {
     const media = turn.answer && (want.picture || want.clip || want.voiced) ? await passIn(slot) : null;
     const may = (kind: Kind) => media?.pass && !media.refused[kind];
     const pair: Pair | null = turn.answer && { answer: turn.answer, before: turn.before };
-    return sealTicket({
+    return pack({
       ...own, pass: media?.pass ?? null, react: want.react && !found && !showing.pass?.refused.picture,
       // Keep playback with its own words even when the room has changed.
       picture: !found && want.picture && pair && may("picture") ? { ...pair, ...want.picture } : null,
       clip: want.clip && pair && may("ambient_sound") ? { ...pair, asked: turn.asked } : null,
       voiced: want.voiced && may("voice") ? turn.acted ?? pair : null,
       silent: (want.voiced && media?.pass && media.refused.voice) || null,
-    }, secret());
+    });
   }
 
   /** Turns the player's pictures or sound off or on, or plays the place once, and says what they will get. */
@@ -309,7 +321,6 @@ export function table(config: () => TableConfig, saved: Saved) {
       sound: { off: "off, except when they ask to hear the place", some: "a clip of the place when they come back after a while, or when they ask", on: "on: a clip with each message too" }[now.sound],
       ...(cannot.length > 0 ? { cannot: [...new Set(cannot)] } : {}),
       ...(sound === "on" && shows.sound && !refused.voice ? { ai: "Tell them that AI makes the voices and sound in each message's clip." } : {}),
-      ...(once && shows.sound && !refused.ambient_sound ? { playing: "A clip of the place comes as a message of its own after your reply." } : {}),
       reply: "Say in a few words what they get now. Nothing happened in the place.",
     };
   }
@@ -460,11 +471,11 @@ export function table(config: () => TableConfig, saved: Saved) {
         : withNews(slot, ctx, async () => {
             const { reply } = await begin(config().url, slot, ctx.session.turn.sequence, steered(ctx), called, undefined, ctx.abortSignal);
             return reply;
-          }), true),
+          }), "fresh"),
     invite: async (ctx: TurnContext, called?: string, invites: Invites = {}, friend?: string): Promise<Json> =>
       config().live ? noneToInviteTo(invites) : play(ctx, (slot, seat) => withNews(slot, ctx, () => inviteIn(slot, seat, called, invites, friend, ctx.abortSignal))),
     join: async (ctx: TurnContext, given: string, called?: string): Promise<Json> =>
-      config().live ? NONE_TO_JOIN : play(ctx, (slot, seat) => withNews(slot, ctx, () => joinIn(slot, seat, ctx, given, called)), true),
+      config().live ? NONE_TO_JOIN : play(ctx, (slot, seat) => withNews(slot, ctx, () => joinIn(slot, seat, ctx, given, called)), "fresh"),
     act: (wishes: Wish[], ctx: TurnContext) =>
       play(ctx, (slot) => actLive(config().url, slot, wishes, ctx.abortSignal, opensIn(slot, ctx))),
     call: (tool: string, args: Json, ctx: TurnContext) =>
@@ -478,7 +489,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       }
       return { error: "news-unavailable" };
     }).catch(() => ({ error: "news-unavailable" })),
-    media: (ctx: TurnContext, wish: MediaWish) => play(ctx, (slot) => mediaIn(slot, ctx, wish)),
+    media: (ctx: TurnContext, wish: MediaWish) => play(ctx, (slot) => mediaIn(slot, ctx, wish), wish.play ? "listen" : undefined),
     photos: (ctx: TurnContext, wish: FilesWish) => play(ctx, (slot) => photosIn(slot, ctx, wish)),
     /** The sender's game as it stands, or null. */
     game: async (ctx: SeatContext) => (await load(ctx).catch(() => null))?.thread.game ?? null,
