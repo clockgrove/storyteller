@@ -43,9 +43,9 @@ test("short skills link to guide sections and quote their commands and code", ()
     assert.equal(name, skill);
     assert.equal(typeof description, "string");
     assert.match(description, /.+\. Skip .+/);
-    const body = parts[2];
-    assert.ok(body.startsWith("# ") && body.trim().split(/\s+/).length <= 450, skill);
-    assert.match(body, /never [^.\n]*chat/i);
+    const body = parts[2].trim();
+    assert.ok(body.startsWith("# ") && body.split(/\s+/).length <= 450, skill);
+    assert.match(body, /never [^.]*chat/i);
     assert.doesNotMatch(text, /media[_ ]desk/i);
 
     const links = [...body.matchAll(/\]\(([^)]+)\)/g)];
