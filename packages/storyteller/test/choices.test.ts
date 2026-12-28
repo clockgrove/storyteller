@@ -56,6 +56,8 @@ test("Fixed fields survive selection and incomplete choices ask instead of guess
   assert.deepEqual(callFor(scene, "invite Bo to game"), { kind: "game-invite", args: { gameId: "g", personaId: "b", sideId: "blue" } });
   assert.deepEqual(callFor(scene, "whisper to Bo"), { wordless: true });
   assert.deepEqual(callFor(scene, "harm-agreement"), { unclear: true });
+  const twoGames = read({ inputs: ["g", "h"].map(gameId => ({ kind: "game-invite", gameId })) });
+  assert.deepEqual(callFor(twoGames, "invite Bo to game"), { unclear: true });
   for (const wrong of ["say: something else", "whisper to Ann: secret", "play key", "take lamp"]) {
     assert.equal(callFor(scene, wrong), null, wrong);
   }
