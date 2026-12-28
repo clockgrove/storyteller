@@ -6,7 +6,7 @@ import { call } from "../lib/thread.ts";
 import { toModelOutput } from "../lib/ticket.ts";
 import { listTools } from "../lib/world.ts";
 
-const recap = defineTool({
+export const recap = defineTool({
   description: "The current place, games and most recent things this guest perceived. Use it when you are asked about something you can no longer see here.",
   inputSchema: z.object({}),
   label: false,
@@ -30,7 +30,7 @@ const hint = defineTool({
   execute: (input, ctx) => call("hint", input, ctx),
 });
 
-const undo = defineTool({
+export const undo = defineTool({
   description: "Take back the last act on request. Supply answer only for an explicit response to a pending undo question.",
   inputSchema: z.object({ answer: z.enum(["agree", "decline"]).optional() }),
   label: false,

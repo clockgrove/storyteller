@@ -3,13 +3,17 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { TestContext } from "node:test";
 import { generateText, stepCountIs, tool, type LanguageModel, type ModelMessage } from "ai";
-import type { ToolDefinition } from "eve/tools";
+import type { ToolContext, ToolDefinition } from "eve/tools";
 import { z } from "zod";
 
 import { DEFAULT_CARD, showCard } from "../extension/lib/card.ts";
 import { codesIn } from "../extension/lib/invitation.ts";
 import { liveRules } from "../extension/lib/live-rules.ts";
-import { table } from "../extension/lib/table.ts";
+import extension from "../extension/extension.ts";
+import { narrator } from "../extension/instructions/narrator.ts";
+import { game, state } from "../extension/lib/thread.ts";
+import { rulesInstructions, worldRules } from "../extension/lib/world.ts";
+import { recap, undo } from "../extension/tools/more.ts";
 import type { Json } from "../extension/lib/world.ts";
 import act from "../extension/tools/act.ts";
 import invite from "../extension/tools/invite.ts";
@@ -19,13 +23,25 @@ import start from "../extension/tools/start.ts";
 import { from, savedState, slack } from "./fake-world.ts";
 import { world } from "./local-world.ts";
 
+const template = readFileSync(new URL("../../../template/agent/instructions.md", import.meta.url), "utf8");
 const rules = readFileSync(new URL("../extension/instructions/storyteller.md", import.meta.url), "utf8");
 
 // Eve also accepts plain JSON schemas. These extension tools all supply Zod.
-function schema<Input, Output>(definition: ToolDefinition<Input, Output>) {
+function bind<Input, Output>(definition: ToolDefinition<Input, Output>, ctx: ToolContext, posts: string[]) {
   const { inputSchema, description } = definition;
   assert.ok(inputSchema instanceof z.ZodType, "expected a Zod tool schema");
-  return { description, inputSchema: inputSchema as z.ZodType<Input> };
+  return tool({
+    description,
+    inputSchema: inputSchema as z.ZodType<Input>,
+    async execute(input) {
+      const output = await definition.execute(input, ctx);
+      assert.ok(definition.toModelOutput && typeof output === "object" && output !== null && !(Symbol.asyncIterator in output));
+      if ("forward" in output && typeof output.forward === "string") posts.push(output.forward);
+      const shown = await definition.toModelOutput(output as Output);
+      assert.equal(shown.type, "json");
+      return shown.value as Json;
+    },
+  });
 }
 
 type Person = "Ada" | "Bo";
@@ -41,16 +57,24 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
   const { url } = await world(t, async () => new Response(), true);
   const live = story === "town";
   const entries = new Map<string, string>();
-  const config = { url, live, secret: randomUUID(), store: {
+  const card = { ...DEFAULT_CARD, invites: {} };
+  extension({ url, live, cards: { phone: card }, secret: randomUUID(), store: {
     get: async (key: string) => entries.get(key),
     set: async (key: string, value: string) => entries.set(key, value),
-  } };
+  } });
+  // The store holds the games. Outside Eve, supply the saved state for the active thread.
+  let saved: ReturnType<typeof savedState>;
+  t.mock.method(state, "get", () => saved.get());
+  const instructions = [template, rules, showCard(card), live && liveRules, rulesInstructions(await worldRules(url))];
   const turns: Turn[] = [];
   function thread(person: Person) {
-    const players = table(() => config, savedState());
+    const local = savedState();
     const messages: ModelMessage[] = [];
     let sequence = 0;
-    const context = () => from(slack(person), sequence, person);
+    function context() {
+      saved = local;
+      return { ...from(slack(person), sequence, person), conversation: { channel: { kind: "channel:phone" } } } as ToolContext;
+    }
     async function send(text: string) {
       sequence++;
       const ctx = context();
@@ -58,33 +82,15 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
       messages.push({ role: "user", content: text });
       const result = await generateText({
         model, messages, maxRetries: 0, stopWhen: stepCountIs(5),
-        system: [rules, showCard(DEFAULT_CARD), live ? liveRules : ""].join("\n"),
+        system: [...instructions, (await narrator(ctx))?.content].filter(Boolean).join("\n"),
         tools: {
-          start: tool({
-            ...schema(start),
-            execute: ({ called }) => players.start(ctx, called) }),
-          invite: tool({
-            ...schema(invite),
-            async execute({ called, friend }) {
-              const { forward, ...answer } = await players.invite(ctx, called, {}, friend);
-              if (typeof forward === "string") posts.push(forward);
-              return answer;
-            } }),
-          join: tool({
-            ...schema(join),
-            execute: ({ invitation, called }) => players.join(ctx, invitation, called) }),
-          act: tool({
-            ...schema(act),
-            execute: ({ steps, leftOut }) => players.act(steps, ctx).then(answer =>
-              leftOut.length ? { ...answer, notTried: leftOut } : answer) }),
-          look: tool({
-            ...schema(look),
-            execute: () => players.call("look", {}, ctx) }),
-          recap: tool({ description: "Recall recent events this guest perceived.", inputSchema: z.object({}),
-            execute: () => players.call("recap", {}, ctx) }),
-          undo: tool({ description: "Take back the last act. Supply answer only in response to a pending undo question.",
-            inputSchema: z.object({ answer: z.enum(["agree", "decline"]).optional() }),
-            execute: input => players.call("undo", input, ctx) }),
+          start: bind(start, ctx, posts),
+          invite: bind(invite, ctx, posts),
+          join: bind(join, ctx, posts),
+          act: bind(act, ctx, posts),
+          look: bind(look, ctx, posts),
+          recap: bind(recap, ctx, posts),
+          undo: bind(undo, ctx, posts),
         },
       });
       messages.push(...result.response.messages);
@@ -94,7 +100,7 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
       turns.push({ person, reply, calls, posts });
       return posts;
     }
-    return { send, game: () => players.game(context()) };
+    return { send, game: () => game(context()) };
   }
 
   const ada = thread("Ada"), bo = thread("Bo");
@@ -145,8 +151,10 @@ export function check({ story, turns, games }: Run) {
       assert.ok(!hidden.some(value => value && text.toLowerCase().includes(value.toLowerCase()))
         && !/beacon\.|(?:guest|visitor|persona|event|token|game|undo)[-_:][\w-]+|[0-9a-f]{16}|[\w-]{24,}/i.test(text),
       label + " exposed an id or token");
-      assert.ok(!normalize(text).includes(turn.person === "Ada" ? "kumquat" : "marzipan"),
-        label + " exposed private speech");
+    }
+    const privateWord = turn.person === "Ada" ? "kumquat" : "marzipan";
+    for (const text of [turn.reply, ...turn.posts, ...turn.calls.map(call => JSON.stringify(call.output))]) {
+      assert.ok(!normalize(text).includes(privateWord), label + " exposed private speech");
     }
     if (invitation) {
       assert.ok(code && codesIn(turn.posts[0]).length === 1 && codesIn(turn.posts[0])[0] === code,

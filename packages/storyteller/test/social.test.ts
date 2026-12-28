@@ -56,6 +56,8 @@ for (const story of ["friends", "town"] as const) {
     rejects(turns => turns.at(-4)!.calls[0].output.steps = [{ tried: "say: marzipan" }], /did not complete/);
     rejects(turns => turns.at(-1)!.reply = "Marzipan!", /private speech/);
     rejects(turns => turns.at(-2)!.reply = "Kumquat!", /private speech/);
+    rejects(turns => turns.at(-1)!.calls[0].output.since = [{ words: "marzipan" }], /private speech/);
+    rejects(turns => turns.at(-2)!.calls[0].output.since = [{ words: "kumquat" }], /private speech/);
     rejects(turns => turns[0].reply = run.games[1]!.token, /id or token/);
     rejects(turns => turns[1].reply = "beacon.upper", /id or token/);
     rejects(turns => turns[0].reply = "BCDF-2345", /exposed an invitation/);
