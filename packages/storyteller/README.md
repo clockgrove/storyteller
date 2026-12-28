@@ -60,7 +60,7 @@ export const card = {
 - `who`: `"sure"` when the app vouches for who wrote each message, `"unsure"` when it can't.
 - `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number. `door: true` says the channel asks `door` who gets in.
 - Set `media: { pictures: true, sound: true }` for a channel that sends pictures and voice messages. Set `files: true` where the channel also screens incoming files and delivers the consent notice.
-- Configure `desk` and `secret`, then use `deliver` from `@clockgrove/storyteller/media` with the sealed ticket from `ticketIn`. Keep uploads in sealed auth attributes. See the [working channel setup](../../template/README.md#pictures-sound-and-files) for both private worlds and towns.
+- Some worlds offer pictures and sound. Others tell the whole story in words. Leave `media` and `files` off the card for words only. To send or receive media, set `secret` from `STORYTELLER_SECRET` (a stable random value of at least 16 characters) and use `deliver` from `@clockgrove/storyteller/media` with the sealed ticket from `ticketIn`. Keep uploads in sealed auth attributes. The [working channel setup](../../template/README.md#pictures-sound-and-files) uses the same world address for everything.
 
 A channel with no card gets this texting card. If the world gives rules for storytellers when the package connects, the model gets them word for word.
 

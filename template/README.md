@@ -171,9 +171,9 @@ To remove a guest, set `WHO_CAN_PLAY` to `listed`.
 
 ### Pictures, sound and files
 
-Use this setup for both private worlds and towns. Set `STORYTELLER_SECRET` to a stable random secret of at least 16 characters. Set `MEDIA_DESK_URL` to the HTTPS base URL of the desk the world trusts. Leave it unset for replies without generated pictures and sound. Keep the desk keys on the world and desk.
+Some worlds have pictures and sound. Others tell the story in words. In private games and towns alike, everything comes from the world at `WORLD_URL`. For words only, leave `media` and `files` off the channel card. Playing in the browser needs no secret.
 
-On the world, configure [the media desk](https://github.com/clockgrove/clockgrove/blob/main/docs/protocols/media-desk.md) with `MEDIA_DESK` and `MEDIA_DESK_SIGNING_JWK`. In the visitor policy include `picture`, `ambient_sound` and `voice` in both `allowedMedia` and `guestMedia` for the kinds you want. To keep photos and voice memos, configure `bringing` at level `full` with `photograph` and `recording` rules and limits. Allow `drop` and `moveWithinSpace` in the world mobility rules so guests can put them down.
+For pictures, sound or files by text, set `STORYTELLER_SECRET` to a stable random value of at least 16 characters. It protects the game token as the storyteller hands the reply to the channel. If it is missing or too short, play continues in words. If you use your own store, it still needs the secret to protect saved games.
 
 The Linq card below enables pictures, voice messages and incoming files. Omit `files` to decline incoming files with a notice before contacting the world. Pass the same card to `screenWithFiles` in either case. The browser stays in words. Pictures start on. A place clip comes on return or by request. “Turn sound on” adds a radio play. The choices last between messages. The words still tell the story if delivery fails.
 
@@ -260,7 +260,6 @@ export default world({
   url: WORLD,
   live: LIVE,
   cards: { eve, linq },
-  desk: process.env.MEDIA_DESK_URL || undefined,
   store: ownersStore(),
   secret: process.env.STORYTELLER_SECRET || undefined,
   door: WHO,

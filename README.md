@@ -19,7 +19,7 @@ Towns use the same guest play tools. Everyone joins the town directly. Private w
 
 ## Pictures, sound and players’ files by text
 
-Use the [Linq channel setup](template/README.md#pictures-sound-and-files) for either kind of world. Set `WORLD_URL` to the world’s MCP endpoint, `MEDIA_DESK_URL` to its trusted desk and `STORYTELLER_SECRET` to a stable private value. Only towns need `WORLD_LIVE=true`. The world controls which media guests may use.
+Set `WORLD_URL` to the world’s MCP endpoint. Only towns need `WORLD_LIVE=true`. Some worlds offer pictures and sound and some tell the whole story in words. Follow the [Linq channel setup](template/README.md#pictures-sound-and-files) to receive media by text. For words only, leave `media` and `files` off the channel card. Browser play needs no media setup.
 
 Players can say “no more pictures”, “turn sound on” or “let me hear this place”. Text a photo or voice memo, read the notice and reply yes. After it passes, try “leave my photo here”, “show me the photograph” or “delete my photo”. Films come in words.
 
