@@ -40,7 +40,7 @@ test("a friend admitted without a view gets the welcome, spends the code and joi
   const joined = await players.join(ctx("bo"), code, "Bo");
   observation.mock.restore();
   assert.deepEqual([joined.error, joined.reason], ["unobserved", reason]);
-  assert.equal((await players.call("look", {}, ctx("bo"))).place, "Lighthouse hall");
+  assert.equal(((await players.call("look", {}, ctx("bo"))).now as Json).place, "Lighthouse hall");
 
   await t.test("Bo gets the full welcome in the join reply", () => {
     assert.deepEqual(joined.tellThemFirst, {
