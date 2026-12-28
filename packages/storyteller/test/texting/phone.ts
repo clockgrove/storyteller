@@ -28,7 +28,7 @@ export default defineChannel({
       const auth = { authenticator: "linq-message", principalId: `linq:${phone}`, principalType: "user", attributes: {} };
       const answer = await atTheDoor(auth, phone, text);
       if (answer === "in") {
-        const screened = await screenWithFiles(auth, text, files);
+        const screened = await screenWithFiles(auth, text, files, card);
         if (screened.stopped !== null) send(phone, screened.stopped);
         else await from(phone).send(screened.text, { auth: screened.auth, state: { phone } });
       }

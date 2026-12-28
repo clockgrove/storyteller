@@ -36,10 +36,10 @@ function noteOf(files: readonly Upload[]): string {
  * (`stopped`), or its words and `auth` to go on with.
  */
 export async function screenWithFiles<Auth extends { attributes: Readonly<Record<string, string | readonly string[]>> }>(
-  auth: Auth, text: string, arrived: readonly Arrived[],
+  auth: Auth, text: string, arrived: readonly Arrived[], card: { files?: boolean; [key: string]: unknown },
 ): Promise<{ stopped: string } | { stopped: null; text: string; auth: Auth }> {
   const secret = process.env.STORYTELLER_SECRET || undefined;
-  const taking = secret !== undefined && arrived.length > 0 && await takesFiles(WORLD);
+  const taking = card.files === true && secret !== undefined && arrived.length > 0 && await takesFiles(WORLD);
   if (taking === undefined) return { stopped: "I couldn’t reach the world to check whether it takes files. Please send your message again in a minute." };
   const stopped = screen(text, taking ? 0 : arrived.length);
   if (stopped) return { stopped };
