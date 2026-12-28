@@ -2,7 +2,8 @@
 
 import { MEDIA_DESK_RETURN_AFTER_MS } from "@clockgrove/client";
 
-import { list, text } from "./view.ts";
+import { readPlace } from "./live-view.ts";
+import { list, newKnown, text } from "./view.ts";
 import { isJson, type Json } from "./world.ts";
 
 /** One of the world's answers, as the world gave it, and the one the player was shown before it. */
@@ -57,10 +58,14 @@ export const restarted = (showing: Showing | null): Showing | null =>
   showing && { ...showing, turn: newTurn(showing.turn.sequence), pass: null };
 
 /** Only facts in this guest's look and perceptions, never the envelope, other guests' answers or credentials. */
-export function visibleTurn(look: Json, answer: Json, guestId: string | null, world: string | null): Json {
+export function visibleTurn(
+  look: Json, answer: Json, guestId: string | null, world: string | null,
+  scene = readPlace(look, answer.may, newKnown(), guestId).scene,
+): Json {
   const place = isJson(look.place) ? look.place : {};
-  const things = [...list(look.things), ...list(look.made)].map(({ id, name, description, lit }) => ({ id, name, description: text(description), lit }));
-  const inventory = Array.isArray(look.inventory) ? look.inventory.filter(item => typeof item === "string") : [];
+  const residents = list(look.residents);
+  // Inventory-only items have no looks, but the desk requires a nonempty description.
+  const thing = ({ id, name, looks, lit }: typeof scene.things[number]) => ({ id, name, description: looks || name, lit });
   const outcome = isJson(answer.outcome) ? answer.outcome : {};
   const perceived = list(answer.items).map(({ text: words, speech }) => {
     if (isJson(speech) && isJson(speech.speaker)) {
@@ -75,9 +80,9 @@ export function visibleTurn(look: Json, answer: Json, guestId: string | null, wo
     light: look.light === "dark" || look.light === "lantern" ? look.light : "daylight",
     look: { ok: true, spaceId: place.id, name: place.name, description: text(place.description),
       exits: list(look.exits).map(({ id, name, to }) => ({ name: text(id) || text(name), ...(to ? { to, destination: name } : {}) })),
-      entities: things.filter(thing => !inventory.includes(text(thing.id))) },
-    people: list(look.people).filter(person => person.id !== guestId).map(({ id, name }) => ({ id, name, kind: "visitor" })),
-    inventory: inventory.map(id => things.find(thing => thing.id === id) ?? { id, name: "carried item", description: "" }),
+      entities: scene.things.filter(item => !item.carried).map(thing) },
+    people: scene.people.map(({ id, name }) => ({ id, name, kind: residents.some(person => person.id === id) ? "inhabitant" : "visitor" })),
+    inventory: scene.things.filter(item => item.carried).map(thing),
     heard: list(look.heard).map(({ sound, exit, text }) => ({ sound, exit, text })),
     radio: { perceived, told: text(outcome.text) || text(outcome.reason) || undefined },
   };

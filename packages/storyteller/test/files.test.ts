@@ -10,6 +10,7 @@ import { table, type TableConfig } from "../extension/lib/table.ts";
 import { toModelOutput } from "../extension/lib/ticket.ts";
 import type { Json } from "../extension/lib/world.ts";
 import { fakeCave, type FakeCave } from "./fake-cave.ts";
+import { fakeDesk, PASS, PLACE } from "./fake-desk.ts";
 import { BANK_CARD, CHECKED_BY, fakeFiles, SEEN_BY, UNREACHABLE, type FakeFiles } from "./fake-files.ts";
 import { from, savedState, texter } from "./fake-world.ts";
 
@@ -89,7 +90,7 @@ function phone({ number = "+15551234567", config = {} as Partial<TableConfig>, v
   const act = (...wishes: string[]): Call => (ctx) => players.act(wishes.map((wish) => ({ do: wish })), ctx);
   const photos = (wish: Parameters<typeof players.photos>[1]): Call => (ctx) => players.photos(ctx, wish);
   const chatting: Call = (ctx) => players.news(ctx);
-  return { linq, says, act, photos, chatting, read, saved, start: ((ctx) => players.start(ctx)) as Call, look: ((ctx) => players.call("look", {}, ctx)) as Call,
+  return { listen: ((ctx) => players.media(ctx, { play: true })) as Call, linq, says, act, photos, chatting, read, saved, start: ((ctx) => players.start(ctx)) as Call, look: ((ctx) => players.call("look", {}, ctx)) as Call,
     invite: ((ctx) => players.invite(ctx, "Ada")) as Call, join: (code: string): Call => (ctx) => players.join(ctx, code, "Bo"), pictures: (pictures: "on" | "off"): Call => (ctx) => players.media(ctx, { pictures }) };
 }
 
@@ -184,6 +185,33 @@ test("a yes counts only from the player's own next message, and to the notice as
   assert.match(String((await bo.says([], [bo.photos({ agree: false })])).told.files), /left out/);
   assert.match(String((await bo.says([], [bo.photos({ agree: true })])).told.files), /No photo or recording of theirs waits/);
   assert.deepEqual([files.desk.length, bo.linq.log], [1, []]);
+});
+
+test("a carried photo keeps its look name in both picture and place sound requests", async (t) => {
+  const desk = await fakeDesk();
+  cave.inventoryOnly = true;
+  cave.media = { pass: PASS, refused: {} };
+  t.after(() => {
+    desk.close();
+    delete cave.inventoryOnly;
+    cave.media = null;
+  });
+  const ada = await agreed({ config: { desk: desk.url } });
+  await ada.says([], [ada.look]);
+  desk.asked = [];
+  const taken = await ada.says([], [ada.act("take out your photo")]);
+  assert.equal(taken.first[0]?.picture?.type, "image/png");
+  const sound = await ada.says([], [ada.listen]);
+  assert.deepEqual(sound.then.map(heard), [PLACE]);
+  const carrying = ((await ada.says([], [ada.look])).told.now as Json).carrying;
+  assert.deepEqual(carrying, ["your photo"]);
+  for (const path of ["/pictures", "/sounds"]) {
+    const answer = desk.asked.find(request => request.path === path)!.body.answer as Json;
+    const inventory = answer.inventory as Json[];
+    assert.deepEqual(inventory.map(item => item.name), carrying);
+    assert.match(String(inventory[0]!.id), /^brought\./);
+    assert.equal(inventory[0]!.description, "your photo");
+  }
 });
 
 test("a photo is left where they say, and a friend who looks at it gets the picture with its words", async () => {
