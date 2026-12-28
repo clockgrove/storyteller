@@ -8,6 +8,7 @@ import { screen } from "./screen.ts";
 
 let tools = ["look", "act", "play_media"];
 let down = false;
+let worldRequests = 0;
 /** Each call to Linq's API and to its file store. */
 const calls: string[] = [];
 /** A world's list of tools, and Linq's API as its own SDK calls it. */
@@ -16,6 +17,7 @@ const server = createServer(async (request, response) => {
   for await (const chunk of request) body += chunk;
   const send = (value: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
   if (request.url === "/mcp") {
+    worldRequests++;
     if (down) return void request.socket.destroy();
     const { id, method, params } = body ? JSON.parse(body) : {};
     if (id === undefined) return void response.writeHead(request.method === "POST" ? 202 : 405).end();
@@ -38,22 +40,44 @@ before(async () => {
 });
 after(() => (server.closeAllConnections(), server.close()));
 
+const card = { files: true };
 const auth = { principalId: "linq:+15551234567", attributes: { service: "iMessage" } };
 const file = (type: string, name = "a.jpg", ref = "att-1") => ({ ref, type, name, size: 4 });
+
+test("photos off decline the whole message without contacting the world or Linq", async () => {
+  const photo = file("image/jpeg");
+  const notice = screen("", 1);
+  assert.ok(notice);
+  const before = worldRequests;
+  for (const channel of [{ media: { pictures: true } }, { files: false }]) {
+    const result = await files.screenWithFiles(auth, "leave this here", [photo], channel);
+    assert.deepEqual(result, { stopped: notice });
+  }
+  assert.equal(worldRequests, before);
+  assert.deepEqual(calls, []);
+});
+
+test("photos on pass the note and sealed reference to the storyteller", async () => {
+  const result = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card);
+  assert.equal(result.stopped, null);
+  assert.equal(result.text, "leave this here\n\n[They sent a photo with this message.]");
+  assert.ok("storyteller_files" in result.auth.attributes);
+  assert.doesNotMatch(JSON.stringify(result), /att-1|a\.jpg/);
+});
 
 test("screen photos and recordings, keeping only the still of a Live Photo", async () => {
   const photo = file("image/jpeg");
   const movie = file("video/quicktime", "a.mov", "movie");
   for (const arrived of [[photo], [file("audio/x-m4a")], [movie, photo]]) {
-    const result = await files.screenWithFiles(auth, "leave this here", arrived);
+    const result = await files.screenWithFiles(auth, "leave this here", arrived, card);
     assert.equal(result.stopped, null);
     assert.doesNotMatch(JSON.stringify(result), /att-1|a\.jpg|a\.mov/);
     assert.match(result.text, /photo|voice memo/i);
     assert.ok("storyteller_files" in result.auth.attributes);
   }
-  assert.match((await files.screenWithFiles(auth, "", [movie])).stopped!, /videos/);
-  assert.deepEqual(await files.screenWithFiles(auth, "", [file("application/pdf")]), { stopped: files.OTHER_FILES });
-  assert.deepEqual(await files.screenWithFiles(auth, "go north", []), { stopped: null, text: "go north", auth });
+  assert.match((await files.screenWithFiles(auth, "", [movie], card)).stopped!, /videos/);
+  assert.deepEqual(await files.screenWithFiles(auth, "", [file("application/pdf")]), { stopped: files.OTHER_FILES }, card);
+  assert.deepEqual(await files.screenWithFiles(auth, "go north", []), { stopped: null, text: "go north", auth }, card);
 });
 
 test("a world that takes no files still turns them away as before, words and all", async (t) => {
@@ -64,19 +88,19 @@ test("a world that takes no files still turns them away as before, words and all
   const today = screen("", 1);
   assert.match(today!, /photos/);
   tools = ["look", "act"];
-  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today });
+  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, card);
   tools = ["look", "act", "play_media"];
   process.env.STORYTELLER_SECRET = "";
-  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, "nor without a secret to seal them with");
+  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, "nor without a secret to seal them with", card);
 });
 
 test("while the world can't be asked, the photo stays out of the turn", async (t) => {
   t.after(() => void (down = false));
   down = true;
-  const screened = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]);
+  const screened = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card);
   assert.deepEqual(screened, { stopped: "I couldn’t reach the world to check whether it takes files. Please send your message again in a minute." });
   down = false;
-  const retry = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]);
+  const retry = await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card);
   assert.equal(retry.stopped, null);
   assert.equal(retry.text, "leave this here\n\n[They sent a photo with this message.]");
 });
