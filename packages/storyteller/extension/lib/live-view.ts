@@ -33,10 +33,13 @@ export const spoken = (item: News): boolean => !("what" in item);
 /** The world's action kind for each thing the player can do here, by the words the model uses. */
 const GENERAL = new Set(["say", "emote", "attempt", "wait"]);
 
+const takesWords = (kind: unknown) => ["say", "whisper", "talk", "emote", "attempt"].includes(text(kind));
+
 /** Index choices by what the player can name. Only the selected label's fields go to the world. */
 function choices(may: unknown, visitors: Json[], residents: Json[], things: Json[], carried: string[], name: (id: unknown) => string) {
   const people = [...visitors, ...residents];
   const actions: Record<string, Json> = {};
+  const games = new Map<string, Json[]>();
   const ready = new Set(isJson(may) ? list(may.act) : []);
   const inputs = isJson(may) ? list(may.inputs) : [];
   const offers = [...ready, ...inputs];
@@ -51,9 +54,14 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
         if (args[key] === undefined) complete = false;
         else if (args[key] !== value) return;
       }
+      const action = { kind, args: { ...selected, ...args }, complete };
+      if (text(kind).startsWith("game-")) {
+        const alternatives = games.get(label) ?? [];
+        if (!alternatives.some(other => isDeepStrictEqual(other.args, action.args))) alternatives.push(action);
+        games.set(label, alternatives);
+      }
       const previous = actions[label];
       if (previous?.complete && !complete) return;
-      const action = { kind, args: { ...selected, ...args }, complete };
       // Never silently choose between two games or targets with the same label.
       if (previous && previous.complete === complete && !isDeepStrictEqual(previous, action)) {
         actions[label] = { ambiguous: true, complete };
@@ -87,7 +95,7 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
         }
       }
     }
-    if (kind === "say" || kind === "emote" || kind === "attempt" || kind === "whisper" || kind === "talk") {
+    if (takesWords(kind)) {
       const words = text(args.text);
       const suffix = words ? `: ${words}` : "";
       if (kind === "whisper" || kind === "talk") {
@@ -98,6 +106,15 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
         if (kind === "say" && !words) for (const { id } of visitors) add(`say to ${name(id)}`, {}, true);
         add((words && kind === "attempt" ? "try" : kind) + suffix, {}, !words);
       }
+    }
+  }
+  // Several games or starting places can share a phrase. Keep their ids private.
+  for (const [label, alternatives] of games) {
+    if (alternatives.length < 2) continue;
+    let number = 1;
+    for (const action of alternatives) {
+      while (actions[`${label} ${number}`]) number++;
+      actions[`${label} ${number++}`] = action;
     }
   }
   // Older worlds let the player address residents without listing talk.
@@ -183,7 +200,7 @@ const markOf = (scene: Scene): string => {
 /** The place as it is now. One told before that looks the same comes without its description. */
 export function showPlace(scene: Scene, known: Known, full: boolean): Json {
   const isNew = full || !known.described.includes(markOf(scene));
-  const labels = Object.keys(scene.actions);
+  const labels = Object.keys(scene.actions).filter(label => !scene.actions[label].ambiguous);
   return drop({
     place: scene.place,
     description: isNew ? scene.description : undefined,
@@ -258,13 +275,14 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
 /** Match a filled choice before looking for a template. Never normalize the player's words. */
 function doing(scene: Scene, wanted: string): Sent {
   const normalized = wanted.replace(/^(play|view(?! or play)|look at|listen to) /i, "view or play ");
-  const label = Object.keys(scene.actions).find(key => key.includes(": ") ? key === wanted : same(key, normalized));
-  const action = label && scene.actions[label];
+  const action = Object.entries(scene.actions).find(([label, choice]) =>
+    takesWords(choice.kind) && isJson(choice.args) && choice.args.text ? label === wanted : same(label, normalized)
+  )?.[1];
   if (action) {
     if (action.ambiguous) return { unclear: true };
     const kind = text(action.kind);
     const args = action.args as Json;
-    if (!["say", "whisper", "talk", "emote", "attempt"].includes(kind) || args.text) return { kind, args };
+    if (!takesWords(kind) || args.text) return { kind, args };
   }
   const exit = scene.exits.find(({ name }) => same(`go ${name}`, wanted));
   return exit ? { kind: "go", args: { exit: exit.name } } : null;

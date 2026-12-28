@@ -69,3 +69,32 @@ test("Absent inputs behave like an empty list for legacy worlds", () => {
   assert.deepEqual(scene, read({ act, inputs: [] }));
   assert.deepEqual(callFor(scene, "whisper to Ann: hi"), { kind: "whisper", args: { personId: "a", text: "hi" } });
 });
+
+test("Game choices select each open game and starting place without exposing ids", () => {
+  const joins = [{ kind: "game-join", gameId: "g1" }, { kind: "game-join", gameId: "g2" }];
+  const starts = ["north", "south"].map(startId => ({ kind: "game-start", game: "race", startId }));
+  const seats = ["north", "south"].map(startId => ({ kind: "game-join", gameId: "g1", startId }));
+  for (const act of [joins, starts, seats]) {
+    const label = act === starts ? "start race" : "join game";
+    const scene = read({ act });
+    const shown = showPlace(scene, newKnown(), true);
+    const labels = [label + " 1", label + " 2"];
+    assert.deepEqual(shown.canDo, labels);
+    assert.deepEqual(shown.onlyOnRequest, labels);
+    assert.deepEqual(callFor(scene, label), { unclear: true });
+    act.forEach(({ kind, ...args }, i) => assert.deepEqual(callFor(scene, labels[i]), { kind, args }));
+  }
+  const scene = read({ inputs: joins.map(({ gameId }) => ({ kind: "game-invite", gameId })) });
+  assert.deepEqual(callFor(scene, "invite Bo to game 2"), { kind: "game-invite", args: { gameId: "g2", personaId: "b" } });
+});
+
+test("Colons in names allow ordinary matching while fixed words stay exact", () => {
+  const scene = readPlace({ things: [{ id: "s", name: "Sign: keep out" }] }, {
+    act: [{ kind: "play", target: "s" }, { kind: "say", text: "Keep out" }],
+  }, newKnown(), null).scene;
+  for (const label of ["play Sign: keep out", "view or play sign: keep out", "look at the Sign: keep out", "listen to Sign: keep out"]) {
+    assert.deepEqual(callFor(scene, label), { kind: "play", args: { target: "s" } });
+  }
+  assert.deepEqual(callFor(scene, "say: Keep out"), { kind: "say", args: { text: "Keep out" } });
+  assert.equal(callFor(scene, "say: keep out"), null);
+});
