@@ -23,9 +23,18 @@ Report a suspected vulnerability privately, as [SECURITY.md](SECURITY.md) descri
 ## Release storyteller
 
 The Deploy with Vercel button copies only `template/` from the `deploy` branch.
-For the one-time rollout, create `deploy` in GitHub from the existing `v0.1.0`
-tag before merging the button change. Apply the Release workflow change before
-publishing 0.2.0. After that, leave the branch to Release.
+Before merging the button change, a maintainer seeds this branch once from
+the published tag. In a checkout of this PR with the tag available and
+`origin` pointing to clockgrove/storyteller, run
+
+```sh
+commit=$(bash scripts/deploy-commit.sh v0.1.0) && git push origin "$commit:refs/heads/deploy"
+```
+
+Rerun `ci` after seeding. It fails while the public branch is missing.
+Apply the Release workflow change before publishing 0.2.0. Leave the branch
+to Release from then on. Its separate history contains only `template/`,
+so promotion needs no permission to modify GitHub workflows.
 
 1. Set the version in `packages/storyteller/package.json` and the exact
    `@clockgrove/storyteller` dependency in `template/package.json` to the same
@@ -37,7 +46,7 @@ publishing 0.2.0. After that, leave the branch to Release.
    the pack results and approve publication in `npm-release`.
 3. Release publishes to npm, tags the same commit as `vVERSION`, then builds
    the tagged template in isolation with npm. Only a successful build advances
-   `deploy` to that commit. Check that the final job passed.
+   `deploy` with the identical template tree from the tag. Check that the final job passed.
 
 If the npm build fails, the published version remains on npm and the button
 stays on the previous release. For a registry delay, rerun the failed jobs.
