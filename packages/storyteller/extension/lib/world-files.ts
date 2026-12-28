@@ -81,11 +81,14 @@ const post = (at: GameAt, path: string, body: Json, signal?: AbortSignal): Promi
 const checkedOf = (value: unknown): Checked[] =>
   isJson(value) && typeof value.uploadId === "string" && typeof value.state === "string" ? [value as unknown as Checked] : [];
 
+/** How a world says that it takes no files. Engines from before clockgrove/clockgrove#2854 say `media_desk_off`. */
+const TAKES_NONE = new Set(["unknown-route", "media_desk_off", "media_uploads_off"]);
+
 /** The world's notice and what the player has sent, null when the world takes no files, or undefined when it can't be asked. */
 export async function standing(at: GameAt, signal?: AbortSignal): Promise<Standing | null | undefined> {
   const { reached, value } = await post(at, "media/status", { version: 1 }, signal);
-  // An older world has no such route, and one without file support says so. A 404 can also mean that the game is gone.
-  if (value?.error === "unknown-route" || value?.error === "media_desk_off") return null;
+  // A world that takes no files says so, or has no such route. A 404 can also mean that the game is gone.
+  if (TAKES_NONE.has(String(value?.error))) return null;
   if (!reached || !isJson(value?.notice)) return undefined;
   const { version, seenBy, checkedBy, deleting } = value.notice as unknown as Notice;
   // Nobody checks anything in a world that takes neither photos nor recordings.
