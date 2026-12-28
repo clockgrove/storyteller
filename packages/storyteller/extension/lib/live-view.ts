@@ -163,10 +163,10 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     ["play", "bring", "carry"].includes(text(scene.actions[key]?.kind)) &&
     same(key, wanted.replace(/^(play|view(?! or play)|look at|listen to) /i, "view or play ")));
   if (label) return scene.actions[label] as { kind: string; args: Json };
-  const [, how = "", to, words = ""] = /^\s*(say|whisper|talk|emote|try)\b(?:\s+to\s+([^:]+?))?\s*(?::\s*(.*))?$/is.exec(wanted) ?? [];
-  const verb = how.toLowerCase();
-  const said = words.trim() || (about?.trim() ?? "");
-  if (to) {
+  const speech = /^\s*(say|whisper|talk)\s+to\s+([^:]+?)\s*(?::\s*(.*))?$/is.exec(wanted);
+  if (speech) {
+    const [, how = "", to = "", words = ""] = speech;
+    const said = words.trim() || (about?.trim() ?? "");
     const person = scene.people.find(({ name }) => same(name, to));
     if (!person) {
       if (scene.things.some(({ name }) => same(name, to))) return null;
@@ -175,13 +175,21 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
       return named ? { wordless: true } : { notInSight: to.trim() };
     }
     // Speaking to someone aloud is the same however it is put. A whisper is never said aloud instead.
-    const labels = verb === "whisper" ? ["whisper"] : ["talk", "say"];
+    const labels = how.toLowerCase() === "whisper" ? ["whisper"] : ["talk", "say"];
     const action = labels.map((label) => scene.actions[`${label} to ${person.name}`]).find(Boolean) as { kind: string; args: Json } | undefined;
     if (!action) return null;
     return said ? { kind: action.kind, args: { ...action.args, text: said } } : { wordless: true };
   }
-  if (verb && verb !== "talk" && verb !== "whisper") {
-    const tried = verb === "try" ? doing(scene, said) : null;
+  // A named gesture is still visible to everyone. Only the gesture goes to the world.
+  const attempt = /^\s*(try)\s+to\s+(.+)$/is.exec(wanted);
+  const general = attempt
+    ?? /^\s*(emote)\s+to\s+[^:]+(?::\s*(.*))?$/is.exec(wanted)
+    ?? /^\s*(say|emote|try)\s*(?::\s*(.*))?$/is.exec(wanted);
+  if (general) {
+    const [, how = "", words = ""] = general;
+    const verb = how.toLowerCase();
+    const said = words.trim() || (about?.trim() ?? "");
+    const tried = verb === "try" && !attempt ? doing(scene, said) : null;
     if (tried) return tried;
     const action = scene.actions[verb === "try" ? "attempt" : verb] as { kind: string; args: Json } | undefined;
     if (!action) return null;
