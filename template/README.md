@@ -10,7 +10,7 @@ Towns use the same guest play tools. Everyone joins the town directly. Private w
 
 ## Deploy it
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fstoryteller%2Ftree%2Fmain%2Ftemplate&project-name=storyteller&repository-name=storyteller&env=ACCESS_CODE&envDescription=Make%20up%20a%20code%20of%208%20or%20more%20characters.%20You%20type%20it%20to%20open%20the%20chat%2C%20and%20give%20it%20to%20the%20people%20you%20want%20to%20play.)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fstoryteller%2Ftree%2Fdeploy%2Ftemplate&project-name=storyteller&repository-name=storyteller&env=ACCESS_CODE&envDescription=Make%20up%20a%20code%20of%208%20or%20more%20characters.%20You%20type%20it%20to%20open%20the%20chat%2C%20and%20give%20it%20to%20the%20people%20you%20want%20to%20play.)
 
 1. Click the button and sign in to Vercel.
 2. Make up an **access code** of at least 8 characters. A short phrase is good.
