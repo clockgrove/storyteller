@@ -1,0 +1,11 @@
+{
+  "name": "clockgrove",
+  "owner": { "name": "Clockgrove" },
+  "plugins": [
+    {
+      "name": "storyteller",
+      "source": "./",
+      "description": "Deploy, integrate and troubleshoot Clockgrove Storyteller."
+    }
+  ]
+}

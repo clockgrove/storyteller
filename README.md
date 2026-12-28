@@ -23,6 +23,21 @@ Use the [Linq channel setup](template/README.md#pictures-sound-and-files) for ei
 
 Players can say “no more pictures”, “turn sound on” or “let me hear this place”. Text a photo or voice memo, read the notice and reply yes. After it passes, try “leave my photo here”, “show me the photograph” or “delete my photo”. Films come in words.
 
+## Set up with a coding agent
+
+Run `npx skills add clockgrove/storyteller` and select the Storyteller skills.
+In Claude Code you can install them together as a plugin instead.
+
+```text
+/plugin marketplace add clockgrove/storyteller
+/plugin install storyteller@clockgrove
+```
+
+The [same skills](skills) ship in the `skills/` directory of the npm package.
+Try “Put my Clockgrove town in Slack”, “Add Storyteller to my existing eve agent”
+or “Why does my Storyteller answer on the web but ignore texts?”
+Keep credentials in your deployment settings and out of chat.
+
 ## Work on this repository
 
 You need Node.js 26 and pnpm 12.
