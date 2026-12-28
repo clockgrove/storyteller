@@ -76,8 +76,8 @@ test("screen photos and recordings, keeping only the still of a Live Photo", asy
     assert.ok("storyteller_files" in result.auth.attributes);
   }
   assert.match((await files.screenWithFiles(auth, "", [movie], card)).stopped!, /videos/);
-  assert.deepEqual(await files.screenWithFiles(auth, "", [file("application/pdf")]), { stopped: files.OTHER_FILES }, card);
-  assert.deepEqual(await files.screenWithFiles(auth, "go north", []), { stopped: null, text: "go north", auth }, card);
+  assert.deepEqual(await files.screenWithFiles(auth, "", [file("application/pdf")], card), { stopped: files.OTHER_FILES });
+  assert.deepEqual(await files.screenWithFiles(auth, "go north", [], card), { stopped: null, text: "go north", auth });
 });
 
 test("a world that takes no files still turns them away as before, words and all", async (t) => {
@@ -88,10 +88,10 @@ test("a world that takes no files still turns them away as before, words and all
   const today = screen("", 1);
   assert.match(today!, /photos/);
   tools = ["look", "act"];
-  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, card);
+  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card), { stopped: today });
   tools = ["look", "act", "play_media"];
   process.env.STORYTELLER_SECRET = "";
-  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")]), { stopped: today }, "nor without a secret to seal them with", card);
+  assert.deepEqual(await files.screenWithFiles(auth, "leave this here", [file("image/jpeg")], card), { stopped: today }, "nor without a secret to seal them with");
 });
 
 test("while the world can't be asked, the photo stays out of the turn", async (t) => {
