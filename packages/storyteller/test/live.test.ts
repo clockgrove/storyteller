@@ -73,7 +73,7 @@ test("a player joins a live world as a guest over /mcp, and is told what is happ
   assert.deepEqual(told, {
     since: [], howTo: "Look around, wait, or greet everyone.", place: "Market square", description: "Stalls around a dry fountain.",
     exits: ["north (to The Heron)"], here: ["fountain: Dry, with a coin in it."], people: ["Ann"],
-    canDo: ["go north", "say to Ann", "whisper to Ann"], alwaysThere: ["say:", "emote:", "try:", "wait"],
+    onlyOnRequest: ["go north", "wait"], canDo: ["go north", "say to Ann", "whisper to Ann"], alwaysThere: ["say:", "emote:", "try:", "wait"],
   });
 });
 

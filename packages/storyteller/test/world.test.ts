@@ -153,11 +153,11 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   }
   assert.equal(settled.turn.round, 2);
   assert.deepEqual(settled.lastRound, {
-    private: true, round: 1, closed: "everyone",
+    private: true, round: 1, closed: "everyone", participation: "ordered",
     outcomes: [{ kind: "move", result: "done", says: "Your move was carried out." }],
   });
   assert.deepEqual((await games()).lastRound, {
-    private: true, round: 1, closed: "everyone",
+    private: true, round: 1, closed: "everyone", participation: "ordered",
     outcomes: [{ kind: "move", result: "refused", why: "There is no such exit here.",
       says: "Your move came to nothing: There is no such exit here." }],
   });
