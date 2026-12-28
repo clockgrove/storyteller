@@ -111,6 +111,7 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
   // Several games or starting places can share a phrase. Keep their ids private.
   for (const [label, alternatives] of games) {
     if (alternatives.length < 2) continue;
+    actions[label] = { ...actions[label], numbered: true };
     let number = 1;
     for (const action of alternatives) {
       while (actions[`${label} ${number}`]) number++;
@@ -200,7 +201,7 @@ const markOf = (scene: Scene): string => {
 /** The place as it is now. One told before that looks the same comes without its description. */
 export function showPlace(scene: Scene, known: Known, full: boolean): Json {
   const isNew = full || !known.described.includes(markOf(scene));
-  const labels = Object.keys(scene.actions).filter(label => !scene.actions[label].ambiguous);
+  const labels = Object.keys(scene.actions).filter(label => !scene.actions[label].numbered);
   return drop({
     place: scene.place,
     description: isNew ? scene.description : undefined,
