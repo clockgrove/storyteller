@@ -356,3 +356,14 @@ test("guest-made objects appear in the room and move into the picture's inventor
   const after = saw(opened(before, 2, 2), room, "acted")!;
   assert.deepEqual(due(after).picture, {});
 });
+
+test("residents reach the desk as inhabitants alongside visitors and outside the room objects", () => {
+  const resident = { id: "inn.keeper", name: "Marta" };
+  const visitor = { id: "guest.ann", name: "Ann" };
+  const turn = visibleTurn({
+    residents: [resident], people: [{ id: "self", name: "Ada" }, visitor],
+    things: [{ ...resident, description: "She keeps the inn." }],
+  }, {}, "self", "town");
+  assert.deepEqual(turn.people, [{ ...visitor, kind: "visitor" }, { ...resident, kind: "inhabitant" }]);
+  assert.deepEqual((turn.look as Json).entities, []);
+});

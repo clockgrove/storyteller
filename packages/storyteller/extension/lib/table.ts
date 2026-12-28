@@ -415,8 +415,8 @@ export function table(config: () => TableConfig, saved: Saved) {
       return refuse("name-taken", "Someone in the game already has that name. Ask what else they want to be called.");
     }
     const invited = found?.invitation ?? given.match(/[\w-]{20,}/)?.[0] ?? given.trim();
-    const joined = await begin(config().url, slot, ctx.session.turn.sequence, steered(ctx), called, invited, ctx.abortSignal);
-    if (joined.error) return joined;
+    const { admitted, reply } = await begin(config().url, slot, ctx.session.turn.sequence, steered(ctx), called, invited, ctx.abortSignal);
+    if (!admitted) return reply;
     if (book && code && found) {
       try {
         await book.setInvitation(code, { ...found, takenBy: seat, used: true });
@@ -426,7 +426,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       }
     }
     return {
-      ...joined,
+      ...reply,
       tellThemFirst: {
         ai: "An AI runs this world and tells its story.",
         alsoInThisGame: others.length > 0 ? others : OTHERS_UNKNOWN,
@@ -457,7 +457,10 @@ export function table(config: () => TableConfig, saved: Saved) {
     start: (ctx: TurnContext, called?: string) =>
       play(ctx, (slot) => config().live
         ? enter(config().url, slot, ctx.abortSignal)
-        : withNews(slot, ctx, () => begin(config().url, slot, ctx.session.turn.sequence, steered(ctx), called, undefined, ctx.abortSignal)), true),
+        : withNews(slot, ctx, async () => {
+            const { reply } = await begin(config().url, slot, ctx.session.turn.sequence, steered(ctx), called, undefined, ctx.abortSignal);
+            return reply;
+          }), true),
     invite: async (ctx: TurnContext, called?: string, invites: Invites = {}, friend?: string): Promise<Json> =>
       config().live ? noneToInviteTo(invites) : play(ctx, (slot, seat) => withNews(slot, ctx, () => inviteIn(slot, seat, called, invites, friend, ctx.abortSignal))),
     join: async (ctx: TurnContext, given: string, called?: string): Promise<Json> =>

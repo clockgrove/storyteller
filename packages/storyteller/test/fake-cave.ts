@@ -31,6 +31,7 @@ export interface FakeCave {
   mediaRequests: string[];
   /** What players bring, or null in a world with no tools for it. */
   files: FakeFiles | null;
+  inventoryOnly?: boolean;
   close(): void;
 }
 
@@ -165,7 +166,8 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     const { place, people, things, exits } = look(game, visitor);
     const response = {
       ...(entering ? { token: visitor.token, personaId: visitor.guestId, world: { worldId: game.gameId } } : {}),
-      look: { place, people, things, exits, inventory: (things as Json[]).filter(t => t.carried).map(t => t.id) }, outcome, items, media,
+      look: { place, people, things: cave.inventoryOnly ? (things as Json[]).filter(t => !t.carried) : things, exits,
+        inventory: (things as Json[]).filter(t => t.carried).map(t => t.id) }, outcome, items, media,
       may: { act: [...(cave.files?.actions(visitor) ?? []).map(({ kind, objectId }) => ({ kind: kind === "drop" ? "carry" : kind, thingId: objectId })), { kind: "attempt" }, { kind: "say" }, ...Object.keys(WAYS[visitor.place]!).map(exit => ({ kind: "go", exit }))] },
     };
     if (outcome) receipts.set(key, response);

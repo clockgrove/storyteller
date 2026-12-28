@@ -33,7 +33,7 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
     for (const label of [`leave ${called} here`, `take out ${called}`]) scene.actions[label] = { kind: "bring", args: { item } };
   }
   if (showing && game && !answer.unobserved) {
-    const turn = visibleTurn(look, answer, game.guestId, game.gameId);
+    const turn = visibleTurn(look, answer, game.guestId, game.gameId, scene);
     slot.update(thread => ({ ...thread, showing: saw(showing, turn, outcome ? "acted" : full ? "looked" : "checked") }));
   }
   const undo = isJson(look.undo) ? look.undo : null;
@@ -302,28 +302,31 @@ function refusal({ code, reason }: Json): Json {
   return { refused: text(reason) || "It could not be done." };
 }
 
-/** A replacement is confirmed only for the same request in this sender's next turn. */
-export async function begin(url: string, slot: Slot, turn: number, steered: boolean, called?: string, invitation?: string, signal?: AbortSignal): Promise<Json> {
+/** Admission stands even when the first observation fails and the reply reports an error. */
+export async function begin(url: string, slot: Slot, turn: number, steered: boolean, called?: string, invitation?: string, signal?: AbortSignal): Promise<{ admitted: boolean; reply: Json }> {
+  // A replacement is confirmed only for the same request in this sender's next turn.
   const { game, over, askedInTurn, replacement } = slot.get();
   const target = invitation ? createHash("sha256").update(invitation).digest("hex") : "start";
   if (game && !over && (steered || askedInTurn !== turn - 1 || replacement !== target)) {
     slot.update(thread => ({ ...thread, askedInTurn: turn, replacement: target }));
-    return refuse("confirm-first", "This replaces their place in the current world. Ask if they are sure. Repeat only if their very next message says yes.");
+    const reply = refuse("confirm-first", "This replaces their place in the current world. Ask if they are sure. Repeat only if their very next message says yes.");
+    return { admitted: false, reply };
   }
   const reply = invitation
     ? await callGuest(url, "play_join", { invitation }, signal)
     : await callGuest(url, "play_start", { entry: "invited" }, signal);
-  if (!reply.reached) return UNREACHABLE;
+  if (!reply.reached) return { admitted: false, reply: UNREACHABLE };
   const value = reply.value;
   const gameId = isJson(value.world) ? text(value.world.worldId) : "";
   const token = text(value.token);
   if (failed(value) || !token || !gameId || !isJson(value.look)) {
-    return refuse(invitation ? "invitation-refused" : "world-refused", invitation ? "That invitation could not be used. Ask for a fresh invitation." : "The world would not let them in.");
+    const reply = refuse(invitation ? "invitation-refused" : "world-refused", invitation ? "That invitation could not be used. Ask for a fresh invitation." : "The world would not let them in.");
+    return { admitted: false, reply };
   }
   const guestId = text(value.personaId) || null;
   slot.update(() => ({ ...fresh(slot), called: called ?? null, game: { gameId, token, guestId, narrator: value.narrator } }));
   const { recent, problem } = takeIn(slot, value.look, value);
-  return clean(slot, { ...recent, howTo: value.howTo, ...(problem ?? show(slot, true)) }, {});
+  return { admitted: true, reply: clean(slot, { ...recent, howTo: value.howTo, ...(problem ?? show(slot, true)) }, {}) };
 }
 
 const questions = { recap: "play_recap", games: "play_games", hint: "play_hint", why: "play_why" } as const;
