@@ -83,17 +83,31 @@ export function othersFor(inviter: string, met: string[], invited: (string | nul
   };
 }
 
+const NAMES_PER_GROUP = 9;
+const MORE = "; and more";
+
+function bounded({ playing, invited }: Others, more = false) {
+  return {
+    playing: playing.slice(0, NAMES_PER_GROUP),
+    invited: invited.slice(0, NAMES_PER_GROUP),
+    more: more || playing.length > NAMES_PER_GROUP || invited.length > NAMES_PER_GROUP,
+  };
+}
+
 /** The names that follow the code on the invitation's line, so they reach the friend's thread with no store. */
-const listed = ({ playing, invited }: Others): string => {
-  const parts = [...(playing.length > 0 ? [`in the game: ${playing.join(", ")}`] : []), ...(invited.length > 0 ? [`also invited: ${invited.join(", ")}`] : [])];
-  return parts.length > 0 ? ` (${parts.join("; ")})` : "";
+const listed = (others: Others): string => {
+  const { playing, invited, more } = bounded(others);
+  const parts = [];
+  if (playing.length) parts.push(`in the game: ${playing.join(", ")}`);
+  if (invited.length) parts.push(`also invited: ${invited.join(", ")}`);
+  return parts.length > 0 ? ` (${parts.join("; ")}${more ? MORE : ""})` : "";
 };
 
 /** The names `listed` wrote, from the invitation's line as the friend sent it. */
-export function othersIn(line: string): Others {
+export function othersIn(line: string) {
   const after = (label: string) =>
-    (line.match(new RegExp(`${label}:([^;:()]*)`, "i"))?.[1] ?? "").split(",").flatMap((name) => nameFor(name) ?? []).slice(0, 8);
-  return { playing: after("in the game"), invited: after("also invited") };
+    (line.match(new RegExp(`${label}:([^;:()]*)`, "i"))?.[1] ?? "").split(",").flatMap((name) => nameFor(name) ?? []);
+  return bounded({ playing: after("in the game"), invited: after("also invited") }, line.toLowerCase().includes(MORE));
 }
 
 /** The message a player forwards, in their voice, since it reaches the friend from them. */

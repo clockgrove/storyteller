@@ -431,7 +431,9 @@ export function table(config: () => TableConfig, saved: Saved) {
         ai: "An AI runs this world and tells its story.",
         alsoInThisGame: others.length > 0 ? others : OTHERS_UNKNOWN,
         ...(carried?.invited.length ? { mayAlsoBeInThisGame: carried.invited } : {}),
-        ...(carried && others.length > 0 ? { note: OTHERS_SINCE } : {}),
+        ...(carried?.more
+          ? { note: `The invitation left out some names. ${OTHERS_SINCE}` }
+          : carried && others.length > 0 ? { note: OTHERS_SINCE } : {}),
         othersSee: `A guest name chosen by the world, and, when in the same place, what they do and say there and when they come and go. Not what they write here.`,
       },
     };

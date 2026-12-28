@@ -55,7 +55,7 @@ With a store, the storyteller rejects a short code once someone has used it and 
 >
 > Anyone with a copy can join, even after you do. Please keep it private.
 
-Those are you, the friends you have met in the game, and friends you invited before who may have joined since. Your friend is told all of them, and that someone invited later may be there too. Say who each invitation is for, so that the next friend can be told.
+Those are you, the friends you have met in the game, and friends you invited before who may have joined since. The invitation lists up to nine names in each group. If there are more, the line ends with “and more” and the storyteller tells your friend that some names were left out. It also warns that someone invited later may be there too. Say who each invitation is for, so that the next friend can be told.
 
 ### Keep games in your own store
 
