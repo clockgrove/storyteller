@@ -25,7 +25,7 @@ function scripted(town: boolean) {
       assert.ok(prompt.some(message => message.role === "system" && message.content.includes(instructions)));
       assert.ok(prompt.some(message => message.role === "system"
         && message.content.includes("Complete choices in \`onlyOnRequest\`")
-        && message.content.includes("Never read them out, suggest them or reveal their solution unless the player asks for help or asks what they can do")));
+        && message.content.includes("Never read them out, suggest them or reveal their solution unless they ask for help or ask what they can do")));
       assert.ok(!prompt.some(message => message.role === "tool" && JSON.stringify(message.content).includes('"forward":')));
       const usage = {
         inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
