@@ -33,13 +33,13 @@ test("overflow in either group leaves a warning instead of a tenth name", () => 
 test("overflow reaches the joining friend alongside the warning about later invitations", async (t) => {
   const cave = await fakeCave();
   t.after(() => cave.close());
-  const host = table(() => ({ url: cave.url }), savedState());
+  const inviter = table(() => ({ url: cave.url }), savedState());
   const ada = texter("+15551234567");
-  await host.start(from(ada, 0), "Ada");
+  await inviter.start(from(ada, 0), "Ada");
   for (const [i, name] of [...invited, "Sam"].entries()) {
-    await host.invite(from(ada, i + 1), undefined, {}, name);
+    await inviter.invite(from(ada, i + 1), undefined, {}, name);
   }
-  const { forward } = await host.invite(from(ada, 11), undefined, {}, "Bo");
+  const { forward } = await inviter.invite(from(ada, 11), undefined, {}, "Bo");
   const given = String(forward).match(/Invitation: (.+)/)![1]!;
   const friend = table(() => ({ url: cave.url }), savedState());
   const joined = await friend.join(from(texter("+447700900123"), 0, "chat-2"), given, "Bo");
