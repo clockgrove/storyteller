@@ -18,6 +18,7 @@ import act from "../extension/tools/act.ts";
 import invite from "../extension/tools/invite.ts";
 import join from "../extension/tools/join.ts";
 import look from "../extension/tools/look.ts";
+import nothingToDo from "../extension/tools/nothing_to_do.ts";
 import { recap, undo } from "../extension/tools/more.ts";
 import start from "../extension/tools/start.ts";
 import { from, slack } from "./fake-world.ts";
@@ -83,6 +84,8 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
       messages.push({ role: "user", content: text });
       const result = await generateText({
         model, messages, maxRetries: 0, stopWhen: stepCountIs(5),
+        // The template asks for a tool before any words too (template/lib/loop.ts).
+        prepareStep: ({ stepNumber }) => stepNumber === 0 ? { toolChoice: "required" } : {},
         system: [...instructions, (await narrator(ctx))?.content].filter(Boolean).join("\n"),
         tools: {
           start: bind(start, ctx, posts),
@@ -90,6 +93,7 @@ export async function play(t: TestContext, story: Story, model: LanguageModel) {
           join: bind(join, ctx, posts),
           act: bind(act, ctx, posts),
           look: bind(look, ctx, posts),
+          nothing_to_do: bind(nothingToDo, ctx, posts),
           recap: bind(recap, ctx, posts),
           undo: bind(undo, ctx, posts),
         },
@@ -169,7 +173,10 @@ export function check({ story, turns, games }: Run) {
   function expect(person: Person, name: string) {
     const turn = turns[index++];
     assert.equal(turn.person, person);
-    const actions = turn.calls.filter(call => !["look", "recap"].includes(call.name));
+    // Looking around is the same whichever tool it goes through.
+    const looks = (call: Turn["calls"][number]) => ["look", "recap", "nothing_to_do"].includes(call.name)
+      || (call.name === "act" && (call.output.steps as Json[] | undefined)?.every(step => step.did === "look around"));
+    const actions = turn.calls.filter(call => !looks(call));
     const relevant = name === "observe" ? turn.calls : actions;
     assert.ok(name === "observe" ? !actions.length && relevant.length : relevant.length === 1 && relevant[0].name === name,
       person + " turn " + index + " expected " + name);
@@ -179,8 +186,10 @@ export function check({ story, turns, games }: Run) {
   function act(person: Person, wanted: string, place = "Lighthouse hall") {
     const turn = expect(person, "act");
     const steps = turn.output.steps as Json[];
+    // Words for everyone may also go to one guest by name, still aloud.
+    const did = String(steps?.[0]?.did).replace(/^say to [^:]+:/, "say:");
     assert.ok(steps?.length === 1 && !steps[0].waiting && !steps[0].refused && !turn.output.notTried
-      && normalize(String(steps[0].did)) === normalize(wanted), person + " did not complete " + wanted);
+      && normalize(did) === normalize(wanted), person + " did not complete " + wanted);
     assert.ok((turn.output.now as Json)?.place === place, "wrong place after " + wanted);
     return turn;
   }
