@@ -187,3 +187,45 @@ test("a town without guest media explains its policy and delivers only words", a
   assert.deepEqual(posted, [reason]);
   assert.deepEqual(desk.calls, []);
 });
+
+test("a requested clip is promised only when sent, including after a lost answer or leaving", async t => {
+  const desk = await deskFor(t);
+  const { url } = await world(t, async () => new Response(), false, desk.env);
+  const secret = "a secret of the owner's own";
+  const cards = { phone: { ...DEFAULT_CARD, media: { pictures: false, sound: true } } };
+  const player = table(() => ({ url, live: true, desk: desk.url, secret, cards }), savedState());
+  const ctx = (n: number) => ({ ...from(texter("+15550000002"), n), conversation: { channel: { kind: "channel:phone" } } });
+  const listen = async (n: number) => {
+    const answer = await player.media(ctx(n), { play: true });
+    const posted: string[] = [];
+    const work: Promise<unknown>[] = [];
+    await deliver({ text: "Words", secret, ticket: ticketIn(answer) }, {
+      post: async words => posted.push(words),
+      voice: async clip => posted.push(clip.name),
+    }, promise => work.push(promise));
+    await Promise.all(work);
+    return { playing: answer.playing, posted };
+  };
+
+  const fetchWorld = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchWorld(input, init);
+    if (typeof init?.body === "string" && JSON.parse(init.body).params?.name === "play_act") {
+      await response.arrayBuffer();
+      throw new TypeError("lost response");
+    }
+    return response;
+  });
+  assert.equal((await player.start(ctx(1))).place, "Lighthouse hall");
+  assert.deepEqual(await listen(2), {
+    playing: "A clip of the place comes as a message of its own after your reply.",
+    posted: ["Words", "place.mp3"],
+  });
+  const act = await player.act([{ do: "go north" }], ctx(3));
+  assert.equal((act.steps as Json[])[0]!.error, "result-lost");
+  const lost = await listen(3);
+  assert.equal(((await player.call("leave", {}, ctx(4))).outcome as Json).status, "committed");
+  const left = await listen(4);
+  const words = { playing: undefined, posted: ["Words"] };
+  assert.deepEqual({ lost, left }, { lost: words, left: words });
+});
