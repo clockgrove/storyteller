@@ -54,8 +54,8 @@ function pack(directory: string, race: boolean, media: boolean) {
     games: [{
       id: "race", name: "Race", about: "Race to the gallery.", players: { min: 2, max: 2 }, start: { on: "players" },
       endings: [{
-        id: "lit", name: "Lit", how: race ? "Reach the gallery." : "Bring the lamp upstairs.", says: "Lit!",
-        when: race ? { is: "player-in", space: "beacon.upper" } : { is: "thing-in", thing: "beacon.lamp", space: "beacon.upper" }, result: "win",
+        id: "lit", name: "Lit", how: race ? "Reach the gallery." : "Climb the tower.", says: "Lit!",
+        when: { is: "player-in", space: race ? "beacon.upper" : "beacon.tower" }, result: "win",
       }],
       turns: race ? undefined : {
         acts: ["move"], pieces: ["beacon.lamp"], leaveOnExit: false,

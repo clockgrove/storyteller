@@ -27,7 +27,7 @@ beforeEach(() => {
   cave.mediaRequests = [];
   cave.media = { refused: {} };
   cave.settingsStatus = undefined;
-  Object.assign(cave, { turns: [], failures: {}, painting: Promise.resolve() });
+  Object.assign(cave, { turns: [], failures: {}, painting: Promise.resolve(), unpainted: false });
 });
 
 type Sent = { words?: string; picture?: Picture; voice?: Clip; reaction?: true };
@@ -373,6 +373,15 @@ test("a painting that comes after the player's next message is dropped", async (
 
   cave.failures.painting = 409;
   assert.deepEqual((await ada.says(ada.look)).then, [], "nor a drawing in its place when the world says so");
+});
+
+test("a painting that fails its check gives way to the world's drawing", async () => {
+  cave.unpainted = true;
+  const ada = phone();
+  const { then } = await ada.says(ada.start);
+  assert.equal(then[0]?.picture?.alt, "A drawing of the hut.");
+  assert.equal(then[0]?.words, "", "a drawing isn't called AI-made");
+  assert.deepEqual(cave.turns.map(({ form }) => form).filter((form) => form !== "sound"), ["painting", "pictures"]);
 });
 
 test("the model, the saved game and the ticket show no token or game id", async () => {

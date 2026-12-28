@@ -14,7 +14,7 @@ import { missingPostgres, world } from "./local-world.ts";
 const minute = 60_000;
 const cards = { slow: { ...DEFAULT_CARD, pace: "Slow. Include what happened between messages." } };
 const playing = z.object({ playing: z.array(z.object({
-  id: z.string(), turn: z.looseObject({ round: z.number(), given: z.number() }),
+  id: z.string(), turn: z.looseObject({ round: z.number() }),
   players: z.array(z.object({ id: z.string(), name: z.string(), you: z.boolean() })),
   lastRound: z.unknown().optional(),
 })).length(1) });
@@ -108,7 +108,6 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
 
   // Both seats must still owe orders when reminders fall due.
   const pending = (await games()).turn;
-  assert.equal(pending.given, 0);
   assert.equal(pending.done, false);
 
   // The Worker considers a visitor away after ten minutes and sweeps once a minute.
@@ -133,14 +132,14 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
     { to: moved.to, words: me.name + " said: " + reply },
   ]);
 
+  const before = (await mine()).turn;
   committed(await play(order(gameId, planted)));
   assert.deepEqual((await games()).turn.yours, {
     private: true, orders: [{ type: "visitor.move", payload: { exit: planted, schemaVersion: 1 } }],
   });
   const waiting = (await mine()).turn;
-  assert.equal(waiting.given, 1);
   assert.equal(waiting.done, false);
-  assert.equal(waiting.yours, undefined);
+  assert.deepEqual(waiting, before, "nobody can tell that another player has ordered");
   slow.messages.push(waiting);
   slow.messages.push(await news(url, slow.slot));
   assert.ok(!JSON.stringify([slowAnswers, slow.messages, posts]).includes(planted));

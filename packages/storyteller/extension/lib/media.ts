@@ -122,9 +122,11 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
 
 async function pictureFor({ game, picture }: Ticket): Promise<Picture | null> {
   if (!game || !picture) return null;
-  const { image, words } = await readMedia(game, picture);
+  const painting = picture === "painting" ? await readMedia(game, picture) : null;
+  // The world gives no painting when one fails its check. Its drawing of the place always tells the truth.
+  const { image, words } = painting?.image ? painting : await readMedia(game, "pictures");
   if (!image) return null;
-  const name = nameOf(picture === "painting" ? "painting" : "place", image.mimeType);
+  const name = nameOf(painting?.image ? "painting" : "place", image.mimeType);
   return { bytes: Buffer.from(image.data, "base64"), type: image.mimeType, alt: words, name };
 }
 

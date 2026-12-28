@@ -295,6 +295,11 @@ test("a world that takes no photos or recordings sends the player's away, and no
   assert.match(String(away.told.files), /takes no photos or recordings/);
   assert.ok(away.told.steps, "their words are still played");
   assert.deepEqual([away.first, away.then, ada.linq.log], [[{ words: "Words." }], [], []]);
+  for (const error of ["media_desk_off", "media_uploads_off"]) {
+    files.route = () => ({ status: 503, body: { error } });
+    const off = await ada.says([ada.linq.file("photo", "a bird")], [ada.look]);
+    assert.match(String(off.told.files), /takes no photos or recordings/, error);
+  }
   cave.files = null;
   assert.equal(await takesFiles(cave.url), false);
   const older = await ada.says([ada.linq.file("photo", "a dog")], [ada.look]);
