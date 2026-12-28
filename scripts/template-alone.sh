@@ -4,6 +4,7 @@
 set -euo pipefail
 to=$1
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+node --test scripts/release.test.mjs
 mkdir -p "$to"
 git archive HEAD template | tar -x -C "$to" --strip-components=1
 (cd packages/storyteller && npx --yes pnpm@12.18.0 pack --out "$to/storyteller.tgz" > /dev/null)
