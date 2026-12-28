@@ -65,6 +65,9 @@ export function nameFor(name: string | null | undefined): string | null {
   return plain && (plain.match(/\d/g) ?? []).length < 5 ? plain : null;
 }
 
+/** What friends are told to call the `n`th person in a game: their name, or a number where it isn't fit to pass on. */
+export const rosterName = (name: string | null | undefined, n: number): string => nameFor(name) ?? `Visitor ${n}`;
+
 /** Without a store, what the inviter's thread knows of the game: `met` is certain, and `invited` may have come unseen. */
 export function othersFor(inviter: string, met: string[], invited: (string | null)[], friend: string | null): Others {
   const seen = met.flatMap((name) => nameFor(name) ?? []);

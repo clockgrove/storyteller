@@ -310,3 +310,18 @@ test("without a store, an inviter who never gave a name is listed as the world n
   const joined = await cy.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[1]!), "Cy"));
   assert.deepEqual([(joined.tellThemFirst as Json).alsoInThisGame, joined.people], [["Visitor 1", "Bo"], ["Ada", "Bo"]]);
 });
+
+test("a phone number given as a name reaches no friend", async () => {
+  cave.close();
+  cave = await fakeCave(3);
+  for (const config of [{ store: mapStore().store, secret: SECRET }, {}]) {
+    const [ada, bo, cy] = [thread(ADA, config), thread(BO, config), thread(CY, config)];
+    await ada.says("play", (players, ctx) => players.start(ctx, "+1 555 123 4567"));
+    const invited = await ada.says("bring bo", (players, ctx) => players.invite(ctx));
+    const first = await bo.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[0]!), "+44 7700 900123"));
+    await ada.says("bring cy", (players, ctx) => players.invite(ctx));
+    const second = await cy.says("join", (players, ctx) => players.join(ctx, lineIn(ada.posted[1]!), "Cy"));
+    assert.deepEqual((first.tellThemFirst as Json).alsoInThisGame, ["Visitor 1"]);
+    assert.doesNotMatch(JSON.stringify([ada.posted, invited, first.tellThemFirst, second.tellThemFirst]), /555 123|7700 900/);
+  }
+});

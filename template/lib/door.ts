@@ -1,6 +1,7 @@
 import { door, whoGetsIn, type Answer } from "@clockgrove/storyteller/door";
 
 import { ownersStore } from "./store.ts";
+import { LIVE } from "./world.ts";
 
 /**
  * Who gets in by text: `listed` (the numbers in PLAYERS), `invited` (those, and anyone a player invites, which
@@ -13,6 +14,6 @@ export const SPENT = "That invitation has already been used or has run out. Ask 
 /** Asked in a channel's `onMessage`, before any model or saved chat sees the message. `name` is the sender's phone number. */
 export const atTheDoor = (sender: { authenticator: string; principalId: string }, name: string, text: string): Promise<Answer> =>
   door(
-    { who: WHO, listed: (process.env.PLAYERS ?? "").split(","), store: ownersStore(), secret: process.env.STORYTELLER_SECRET || undefined },
+    { who: WHO, listed: (process.env.PLAYERS ?? "").split(","), store: ownersStore(), secret: process.env.STORYTELLER_SECRET || undefined, live: LIVE },
     { sender, name, text },
   );
