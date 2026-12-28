@@ -137,8 +137,13 @@ test("local guests get only their turn and control files and sound in private wo
     assert.equal(desk.files.size, 0);
     await reply(await player.photos(ctx(), { agree: true }));
     assert.match(posted.join(), /passed the check/);
-    const left = await player.act([{ do: "leave your photo here" }], ctx());
-    assert.deepEqual((left.steps as Json[]).map(step => step.did), ["leave your photo here", "drop your photo"]);
+    const leave = async (kind: "photo" | "recording") => {
+      const action = `leave your ${kind} here`;
+      const left = await player.act([{ do: action }], ctx());
+      assert.deepEqual((left.steps as Json[]).map(step => step.did), [action, `drop your ${kind}`],
+        `${live ? "Town" : "Private game"}: ${JSON.stringify(left.steps)}`);
+    };
+    await leave("photo");
     const found = await other.act([{ do: "view or play photograph" }], friend());
     assert.match(JSON.stringify(found.steps), /Red sails/);
     await reply(found);
@@ -148,7 +153,7 @@ test("local guests get only their turn and control files and sound in private wo
 
     await reply(await player.news(ctx({ kind: "sound", ref: "private-ref-2" })));
     assert.match(posted.join(), /passed the check/);
-    await player.act([{ do: "leave your recording here" }], ctx());
+    await leave("recording");
     const played = await other.act([{ do: "play tape" }], friend());
     assert.match(JSON.stringify(played.steps), /Red sails/);
     await reply(played);
