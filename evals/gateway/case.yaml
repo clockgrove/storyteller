@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: gateway
+execution:
+  prompt: >-
+    My freshly deployed Clockgrove Storyteller says it can’t answer right now. Which Vercel pages should I open and what billing issue could explain this?
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"storyteller:storyteller-diagnose"'
+    min: 1
+  - name: answer
+    type: regex
+    target: last_message
+    flags: i
+    pattern: '(?=[\s\S]*AI Gateway)(?=[\s\S]*\bLogs\b)[\s\S]*(credit|payment)'

@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: store
+execution:
+  prompt: >-
+    Our Storyteller template already has Redis. Which file and function should I change for game storage and what is the minimum secret length?
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"storyteller:storyteller-setup"'
+    min: 1
+  - name: answer
+    type: regex
+    target: last_message
+    flags: i
+    pattern: '(?=[\s\S]*lib/store\.ts)(?=[\s\S]*ownersStore)(?=[\s\S]*STORYTELLER_SECRET)[\s\S]*\b(16|sixteen)\b'

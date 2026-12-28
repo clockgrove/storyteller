@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: silent
+execution:
+  prompt: >-
+    My Clockgrove Storyteller works on the web but ignores my sister’s iMessages. Which two access variables should I check and what mode applies by default?
+graders:
+  - name: selection
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"storyteller:storyteller-diagnose"'
+    min: 1
+  - name: answer
+    type: regex
+    target: last_message
+    flags: i
+    pattern: '(?=[\s\S]*\bPLAYERS\b)(?=[\s\S]*WHO_CAN_PLAY)[\s\S]*\blisted\b'
