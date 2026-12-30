@@ -60,8 +60,9 @@ test("listen finds the humming stone in the dark and grab that stone takes it", 
   });
   const heard = await world.act("listen");
   assert.deepEqual(heard.steps, [{ did: "listen", found: ["humming stone"] }]);
+  assert.ok(((heard.now as Json).canDo as string[]).includes("take humming stone"));
   const dark = await world.look();
-  assert.deepEqual((dark.now as Json).here, []);
+  assert.equal((dark.now as Json).here, undefined);
   // The storyteller answers “grab that stone” with the take choice from the tool.
   const take = ((dark.now as Json).canDo as string[]).find(label => label.startsWith("take "));
   assert.equal(take, "take humming stone");
@@ -90,8 +91,9 @@ test("a refused pickup keeps the humming stone, leaving and returning forgets al
 });
 
 test("act feedback includes the world's words and save result without private handles", async t => {
-  const world = await cave(t, () => ({
-    status: "committed", text: "A bell rings.", reason: "The tide turned.", saved: false, id: "private-id",
-  }));
+  const world = await cave(t, action => action.kind === "wait"
+    ? { status: "committed", text: "A bell rings.", reason: "The tide turned.", saved: false, id: "private-id" }
+    : { status: "refused", reason: "Try later.", confirm: "private", confirmation: "private", correction: "private", undoId: "private" });
   assert.deepEqual((await world.act("wait")).steps, [{ did: "wait", told: "A bell rings.", reason: "The tide turned.", saved: false }]);
+  assert.deepEqual((await world.act("listen")).steps, [{ tried: "listen", refused: "Try later." }]);
 });

@@ -245,20 +245,20 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     return { told: { tried: wish.do, refused: reason, ...(after && "recent" in after ? meanwhile(after.recent) : {}) }, stop: true, lost: after && "refused" in after ? after.refused : undefined };
   }
   const { outcome } = value;
-  const found = list(outcome.found).filter(item => text(item.name));
+  const found = list(outcome.found).filter(item => text(item.name).trim());
   const pickup = call.kind === "carry" && call.args.act === "pickup" && outcome.status === "committed";
   if (found.length || pickup) {
     const placeId = text(outcome.placeId) || scene!.placeId || scene!.place;
     slot.update(thread => {
       const { known } = thread;
-      const items = { ...(known.found?.placeId === placeId ? known.found.items : {}) };
-      for (const item of found) {
-        if (text(item.id)) items[text(item.id)] = text(item.name);
-      }
+      const items = {
+        ...(known.found?.placeId === placeId ? known.found.items : {}),
+        ...Object.fromEntries(found.filter(item => text(item.id)).map(item => [text(item.id), text(item.name)])),
+      };
       if (pickup) {
-        for (const [id, name] of Object.entries(items)) {
-          if (id === call.args.thingId || name === call.args.thingId) delete items[id];
-        }
+        const target = text(call.args.thingId);
+        const id = Object.hasOwn(items, target) ? target : Object.keys(items).find(key => items[key] === target);
+        if (id) delete items[id];
       }
       return { ...thread, known: { ...known, found: { placeId, items } } };
     });
@@ -293,6 +293,8 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;
   const speaker = reply && isJson(reply.speaker) ? reply.speaker : {};
+  const echo = ["say", "whisper", "talk", "emote"].includes(call.kind) && typeof call.args.text === "string"
+    && text(outcome.text).endsWith(`: ${call.args.text}`);
   const told: Json = {
     ...(media && text(media.words) ? { shown: text(media.words) } : {}),
     [refused ? "tried" : "did"]: wish.do,
@@ -300,9 +302,8 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     ...(outcome.status === "waiting" ? { waiting: true } : {}),
     ...(found.length ? { found: found.map(item => text(item.name)) } : {}),
     ...(typeof outcome.saved === "boolean" ? { saved: outcome.saved } : {}),
-    ...(!refused && outcome.reason && call.kind !== "talk" ? { reason: text(outcome.reason) } : {}),
-    ...(typeof outcome.text === "string" && (game.gameId || isJson(outcome.ruling) ||
-      !["say", "whisper", "talk", "emote"].includes(call.kind)) ? { told: outcome.text } : {}),
+    ...(!refused && text(outcome.reason) && (call.kind !== "talk" || reply) ? { reason: text(outcome.reason) } : {}),
+    ...(typeof outcome.text === "string" && (game.gameId || isJson(outcome.ruling) || !echo) ? { told: outcome.text } : {}),
     ...(reply ? { said: [{ who: names[text(speaker.id)] ?? text(speaker.name), words: text(reply.text) }] } : {}),
     ...(call.kind === "talk" && !refused && !reply ? { noAnswer: text(outcome.reason) || "They did not answer." } : {}),
     // What became of what the player asked a resident to do.

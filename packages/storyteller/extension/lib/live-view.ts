@@ -90,7 +90,8 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
       // A dark look supplies no visible target. The world accepts the discovered name.
       if (!args.toId && (!args.act || args.act === "pickup")) {
         for (const item of hidden) {
-          const thingId = args.thingId === item.id ? item.id : item.name;
+          const unique = name(item.id) === item.name;
+          const thingId = args.thingId === item.id || !unique ? item.id : item.name;
           add(`take ${name(item.id)}`, { act: "pickup", thingId });
         }
       }
