@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, type TestContext } from "node:test";
+
+import { newThread, type Slot } from "../extension/lib/game.ts";
+import { actLive, enter, lookLive } from "../extension/lib/live.ts";
+import type { Json } from "../extension/lib/world.ts";
+
+const stone = { id: "visitor-object-3", name: "humming stone" };
+
+/** Stand-in MCP world. Even after a discovery the dark look lists nothing. */
+async function cave(t: TestContext, outcome: (action: Json) => Json) {
+  const actions: Json[] = [];
+  const place = { id: "cave.shingle", name: "Shingle", description: "It is dark." };
+  const inventory: string[] = [];
+  const server = createServer(async (request, response) => {
+    if (request.method !== "POST") return void response.writeHead(405).end();
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const { id, method, params } = JSON.parse(body);
+    if (id === undefined) return void response.writeHead(202).end();
+    const send = (result: Json) => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    };
+    if (method === "initialize") {
+      return send({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "cave", version: "1" } });
+    }
+    const value: Json = {
+      token: "guest-pass", personaId: "guest-one", look: { place, things: [], inventory },
+      may: { act: [{ kind: "listen" }, { kind: "search" }, { kind: "wait" }, { kind: "attempt" }], inputs: [{ kind: "carry" }] },
+    };
+    if (params.name === "play_act") {
+      const action = params.arguments.action;
+      actions.push(action);
+      value.outcome = outcome(action);
+    }
+    send({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+  let thread = newThread();
+  const slot: Slot = { get: () => thread, update(change) { thread = change(thread); } };
+  await enter(url, slot);
+  const act = (words: string) => actLive(url, slot, [{ do: words }]);
+  const look = () => lookLive(url, slot);
+  return { act, look, actions, place, inventory };
+}
+
+test("touching the shingle in an attempt reports every find in that step", async t => {
+  const world = await cave(t, () => ({
+    status: "committed", placeId: "cave.shingle", found: [stone, { id: "visitor-object-4", name: "shell" }],
+  }));
+  const answer = await world.act("try: feel the shingle");
+  assert.deepEqual(world.actions, [{ kind: "attempt", text: "feel the shingle" }]);
+  assert.deepEqual(answer.steps, [{ did: "try: feel the shingle", found: ["humming stone", "shell"] }]);
+  assert.doesNotMatch(JSON.stringify(answer), /visitor-object/);
+});
+
+test("listen finds the humming stone in the dark and grab that stone takes it", async t => {
+  const world = await cave(t, action => {
+    if (action.kind === "listen") return { status: "committed", placeId: "cave.shingle", found: [stone] };
+    if (action.kind === "carry" && action.act === "pickup" && action.thingId === stone.name) {
+      world.inventory.push(stone.id);
+      return { status: "committed" };
+    }
+    return { status: "refused", reason: "You cannot take that." };
+  });
+  const heard = await world.act("listen");
+  assert.deepEqual(heard.steps, [{ did: "listen", found: ["humming stone"] }]);
+  assert.ok(((heard.now as Json).canDo as string[]).includes("take humming stone"));
+  const dark = await world.look();
+  assert.equal((dark.now as Json).here, undefined);
+  // The storyteller answers “grab that stone” with the take choice from the tool.
+  const take = ((dark.now as Json).canDo as string[]).find(label => label.startsWith("take "));
+  assert.equal(take, "take humming stone");
+  const grabbed = await world.act(take);
+  assert.deepEqual(world.actions, [{ kind: "listen" }, { kind: "carry", act: "pickup", thingId: "humming stone" }]);
+  assert.deepEqual(grabbed.steps, [{ did: take }]);
+  assert.deepEqual((grabbed.now as Json).carrying, ["humming stone"]);
+  world.inventory.length = 0;
+  const after = await world.look();
+  assert.doesNotMatch(JSON.stringify(after), /humming stone/);
+  assert.doesNotMatch(JSON.stringify([heard, dark, grabbed, after]), /visitor-object-3/);
+});
+
+test("a refused pickup keeps the humming stone, leaving and returning forgets all finds", async t => {
+  const world = await cave(t, action => action.kind === "search"
+    ? { status: "committed", found: [stone, { id: "visitor-object-4", name: "shell" }] }
+    : { status: "refused", reason: "Too heavy." });
+  assert.deepEqual((await world.act("search")).steps, [{ did: "search", found: ["humming stone", "shell"] }]);
+  const refused = await world.act("take humming stone");
+  assert.deepEqual(refused.steps, [{ tried: "take humming stone", refused: "Too heavy." }]);
+  assert.deepEqual(((refused.now as Json).canDo as string[]).filter(label => label.startsWith("take ")), ["take humming stone", "take shell"]);
+  world.place.id = "cave.other";
+  assert.doesNotMatch(JSON.stringify(await world.look()), /stone|shell/);
+  world.place.id = "cave.shingle";
+  assert.doesNotMatch(JSON.stringify(await world.look()), /stone|shell/);
+});
+
+test("act feedback includes the world's words and save result without private handles", async t => {
+  const world = await cave(t, action => action.kind === "wait"
+    ? { status: "committed", text: "A bell rings.", reason: "The tide turned.", saved: false, id: "private-id" }
+    : { status: "refused", reason: "Try later.", confirm: "private", confirmation: "private", correction: "private", undoId: "private" });
+  assert.deepEqual((await world.act("wait")).steps, [{ did: "wait", told: "A bell rings.", reason: "The tide turned.", saved: false }]);
+  assert.deepEqual((await world.act("listen")).steps, [{ tried: "listen", refused: "Try later." }]);
+});
