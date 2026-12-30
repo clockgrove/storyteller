@@ -29,7 +29,7 @@ async function cave(t: TestContext, outcome: (action: Json) => Json) {
     }
     const value: Json = {
       token: "guest-pass", personaId: "guest-one", look: { place, things: [], inventory },
-      may: { act: [{ kind: "listen" }, { kind: "search" }, { kind: "wait" }], inputs: [{ kind: "carry" }] },
+      may: { act: [{ kind: "listen" }, { kind: "search" }, { kind: "wait" }, { kind: "attempt" }], inputs: [{ kind: "carry" }] },
     };
     if (params.name === "play_act") {
       const action = params.arguments.action;
@@ -48,6 +48,16 @@ async function cave(t: TestContext, outcome: (action: Json) => Json) {
   const look = () => lookLive(url, slot);
   return { act, look, actions, place, inventory };
 }
+
+test("touching the shingle in an attempt reports every find in that step", async t => {
+  const world = await cave(t, () => ({
+    status: "committed", placeId: "cave.shingle", found: [stone, { id: "visitor-object-4", name: "shell" }],
+  }));
+  const answer = await world.act("try: feel the shingle");
+  assert.deepEqual(world.actions, [{ kind: "attempt", text: "feel the shingle" }]);
+  assert.deepEqual(answer.steps, [{ did: "try: feel the shingle", found: ["humming stone", "shell"] }]);
+  assert.doesNotMatch(JSON.stringify(answer), /visitor-object/);
+});
 
 test("listen finds the humming stone in the dark and grab that stone takes it", async t => {
   const world = await cave(t, action => {
