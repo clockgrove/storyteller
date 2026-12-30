@@ -15,7 +15,7 @@ const answer = {
   look: { ok: true, spaceId: "space", name: "hall", description: "A hall.", exits: [], entities: [] },
 };
 
-function world(t: TestContext, ready: number) {
+function world(t: TestContext, ready: number, throttle = false) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
   const requests: [number, string][] = [];
   const messages: string[] = [];
@@ -27,6 +27,9 @@ function world(t: TestContext, ready: number) {
     assert.equal(turnMedia, "radio");
     if (!clip) return Response.json({ version: 1, answer, clip: current, content: [] });
     requests.push([Date.now(), clip]);
+    if (throttle && requests.length === 1) {
+      return Response.json({ error: "busy" }, { status: 429, headers: { "Retry-After": "6" } });
+    }
     if (Date.now() < ready) return Response.json({ version: 1, clip, content: [{ type: "text", text: "pending" }] });
     if (ready === 0) return Response.json({ error: "unavailable" }, { status: 404 });
     return Response.json({ version: 1, content: prepared("radio", answer) });
@@ -67,7 +70,7 @@ test("delayed radio reaches voice after 30 seconds without a second message", as
   assert.deepEqual(w.requests, Array.from({ length: 20 }, (_, i) => [(i + 1) * 1_500, first]));
 });
 
-test("deadline stops pending reads at three minutes and refusal stops them immediately", async t => {
+test("deadline stops pending reads at three minutes", async t => {
   const w = world(t, Infinity);
   await w.send("Words");
   await w.advance(180_000);
@@ -75,8 +78,9 @@ test("deadline stops pending reads at three minutes and refusal stops them immed
   assert.equal(w.requests.length, 119);
   assert.deepEqual(w.requests.at(-1), [178_500, first]);
   assert.deepEqual(w.messages, ["Words"]);
-  t.mock.reset();
-  t.mock.timers.reset();
+});
+
+test("a refusal ends collection immediately", async t => {
   const refused = world(t, 0);
   await refused.send("Again");
   await refused.advance(6_000);
@@ -97,4 +101,14 @@ test("overlapping turns post immediately, share the request pace and send each c
   await Promise.all(w.work);
   assert.deepEqual(w.requests, [[1_500, first], [3_000, second], [4_500, first], [6_000, second]]);
   assert.deepEqual(w.messages, ["One", "Repeat", "Two", TURN, TURN, "Repeat again"]);
+});
+
+test("overlapping collections respect the world's Retry-After", async t => {
+  const w = world(t, 1_500, true);
+  await w.send("One");
+  await w.send("Two", second);
+  await w.advance(9_000);
+  await Promise.all(w.work);
+  assert.deepEqual(w.requests, [[1_500, first], [7_500, first], [9_000, second]]);
+  assert.deepEqual(w.messages, ["One", "Two", TURN, TURN]);
 });

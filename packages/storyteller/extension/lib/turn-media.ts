@@ -20,11 +20,16 @@ async function visitor(at: GameAt, signal: AbortSignal) {
   const scope = await scopeOf(at, signal);
   const base = new URL(".", at.mcp);
   const client = new WorldClient(base.origin, {
-    fetch: (input, init) => {
+    fetch: async (input, init) => {
       const endpoint = new URL(input instanceof Request ? input.url : input);
       if (endpoint.origin !== base.origin) throw new Error("Unexpected world address");
       endpoint.pathname = base.pathname + endpoint.pathname.slice(1);
-      return fetch(endpoint, { ...init, redirect: "error" });
+      const response = await fetch(endpoint, { ...init, redirect: "error" });
+      // The SDK exposes the refusal status but drops Retry-After.
+      if (response.status === 429 || response.status === 503) {
+        slowDown(at.mcp, response.headers.get("retry-after"));
+      }
+      return response;
     },
   });
   const credential = async () => at.token;
@@ -72,6 +77,19 @@ const POLL_INTERVAL = 1_500;
 const clips = new Set<string>();
 const queues = new Map<string, Promise<void>>();
 
+const retryAt = new Map<string, number>();
+
+function slowDown(world: string, header: string | null) {
+  const now = Date.now();
+  const hint = header && /^\d+$/.test(header) ? now + Number(header) * 1_000 : Date.parse(header ?? "");
+  const until = Math.min(now + RADIO_WAIT, Number.isNaN(hint) ? now + 10_000 : hint);
+  if (until <= (retryAt.get(world) ?? now)) return;
+  retryAt.set(world, until);
+  setTimeout(() => {
+    if (retryAt.get(world) === until) retryAt.delete(world);
+  }, until - now).unref();
+}
+
 // Space collections even when several turns are waiting on the same world.
 async function nextRead(world: string, deadline: number) {
   const previous = queues.get(world) ?? Promise.resolve();
@@ -88,25 +106,27 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, world: string
   const key = JSON.stringify([world, thread, clip]);
   if (clips.has(key)) return [];
   clips.add(key);
-  let delivered = false;
+  let collected = false;
   try {
     while (!signal.aborted && Date.now() < deadline) {
       await nextRead(world, deadline);
       if (signal.aborted || Date.now() >= deadline) break;
+      if (Date.now() < (retryAt.get(world) ?? 0)) continue;
       try {
         const result = await guest.read({ turnMedia: "radio", clip });
         if (result.clip === clip) continue;
+        if (result.clip) break;
         if (signal.aborted || Date.now() >= deadline) break;
-        delivered = result.content.some(part => part.type === "audio");
+        collected = result.content.some(part => part.type === "audio");
         return result.content;
       } catch (error) {
         if (!(error instanceof ApiRefusal) || (error.status !== 429 && error.status < 500)) throw error;
-        await timers.setTimeout(Math.min(10_000, Math.max(0, deadline - Date.now())), undefined, { signal });
+        if (!retryAt.has(world)) slowDown(world, null);
       }
     }
     return [];
   } finally {
-    if (delivered) setTimeout(() => clips.delete(key), RADIO_WAIT).unref();
+    if (collected) setTimeout(() => clips.delete(key), RADIO_WAIT).unref();
     else clips.delete(key);
   }
 }
