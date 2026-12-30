@@ -22,13 +22,15 @@ jobs:
   ci:
     runs-on: ubuntu-26.04
     timeout-minutes: 25
+    env:
+      # Compare the actual PR merge with its fetched first parent, or the entire queue group with its base.
+      TEST_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.merge_group.base_sha }}
     steps:
       - name: Check out with Git LFS objects
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           lfs: true
-          # The PR merge commit has the base as a parent. A queue can contain several merges.
           fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
 
       - name: Check every LFS object is present and intact
@@ -45,8 +47,6 @@ jobs:
       - name: Check for changed long tests
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         id: changes
-        env:
-          TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           changed=$(node scripts/test.mjs --changed-long)
           echo "long=$changed" >> "$GITHUB_OUTPUT"
@@ -60,8 +60,6 @@ jobs:
           echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
 
       - name: Build, typecheck and test
-        env:
-          TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           npx --yes pnpm@12.18.0 install --frozen-lockfile
           npx --yes pnpm@12.18.0 -r run typecheck
