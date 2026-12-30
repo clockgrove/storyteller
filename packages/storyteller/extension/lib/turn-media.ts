@@ -1,4 +1,4 @@
-import { setTimeout as wait } from "node:timers/promises";
+import timers from "node:timers/promises";
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
 
 import { scopeOf, type GameAt } from "./world-files.ts";
@@ -77,7 +77,7 @@ async function nextRead(world: string, deadline: number) {
   const previous = queues.get(world) ?? Promise.resolve();
   const slot = previous.then(async () => {
     const remaining = deadline - Date.now();
-    if (remaining > 0) await wait(Math.min(POLL_INTERVAL, remaining));
+    if (remaining > 0) await timers.setTimeout(Math.min(POLL_INTERVAL, remaining));
   });
   queues.set(world, slot);
   await slot;
@@ -101,7 +101,7 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, world: string
         return result.content;
       } catch (error) {
         if (!(error instanceof ApiRefusal) || (error.status !== 429 && error.status < 500)) throw error;
-        await wait(Math.min(10_000, Math.max(0, deadline - Date.now())), undefined, { signal });
+        await timers.setTimeout(Math.min(10_000, Math.max(0, deadline - Date.now())), undefined, { signal });
       }
     }
     return [];
