@@ -28,6 +28,8 @@ jobs:
         with:
           persist-credentials: false
           lfs: true
+          # The PR merge commit has the base as a parent. A queue can contain several merges.
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
 
       - name: Check every LFS object is present and intact
         run: git lfs fsck --pointers --objects
@@ -40,7 +42,17 @@ jobs:
           node-version: 26.15.0
           package-manager-cache: false
 
+      - name: Check for changed long tests
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        id: changes
+        env:
+          TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          changed=$(node scripts/test.mjs --changed-long)
+          echo "long=$changed" >> "$GITHUB_OUTPUT"
+
       - name: Install PostgreSQL for the local world
+        if: steps.changes.outputs.long != 'false'
         run: |
           # Ubuntu ships pgvector 0.8.1. Clockgrove needs 0.8.6+ or 1.0.x from PGDG.
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
@@ -48,11 +60,17 @@ jobs:
           echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
 
       - name: Build, typecheck and test
+        env:
+          TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           npx --yes pnpm@12.18.0 install --frozen-lockfile
           npx --yes pnpm@12.18.0 -r run typecheck
-          npx --yes pnpm@12.18.0 -r run test
+          if [[ -n "$TEST_BASE" ]]; then
+            npx --yes pnpm@12.18.0 test
+          else
+            npx --yes pnpm@12.18.0 run test:all
+          fi
 
       # Someone who deploys the template gets this folder and nothing else from the repository.
       - name: Build the template copied out on its own
-        run: bash scripts/template-alone.sh "$RUNNER_TEMP/alone"
+        run: bash scripts/template-alone.sh "$RUNNER_TEMP/alone" --already-tested

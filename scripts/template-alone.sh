@@ -4,7 +4,10 @@
 set -euo pipefail
 to=$1
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-node --test scripts/release.test.mjs
+# Standalone callers have not necessarily run the root test suite.
+if [[ ${2:-} != --already-tested ]]; then
+  node scripts/test.mjs scripts/release.test.mjs
+fi
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   bash scripts/check-deploy.sh https://github.com/clockgrove/storyteller.git
 fi

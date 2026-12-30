@@ -34,9 +34,7 @@ function channel(sender: string) {
 }
 
 test("a slow guest and a direct guest share a sealed round, a scene and private news", {
-  // It waits thirteen real minutes for a reminder, so a change skips it. The nightly run and every release play it.
-  skip: ["pull_request", "merge_group"].includes(process.env.GITHUB_EVENT_NAME ?? "") ? "runs nightly and in every release"
-    : !process.env.CI && missingPostgres && "PostgreSQL is not installed",
+  skip: !process.env.CI && missingPostgres && "PostgreSQL is not installed",
   timeout: 14 * minute,
 }, async (t) => {
   const slow = channel("Ada");

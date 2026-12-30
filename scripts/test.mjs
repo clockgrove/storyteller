@@ -1,34 +1,63 @@
-// `pnpm test` runs every package's tests. `pnpm test <file>...` runs only the files named, each in
-// its own package's folder, so one test can be checked without the whole suite. An argument that
-// starts with `-` goes to Node, such as `--test-name-pattern=<name>`.
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, globSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
-const PACKAGES = ["packages/storyteller", "template"];
 const root = resolve(import.meta.dirname, "..");
+const suites = [
+  { cwd: "packages/storyteller", pattern: "test/*.test.ts" },
+  { cwd: "template", pattern: "lib/*.test.ts" },
+  { cwd: ".", pattern: "scripts/*.test.mjs" },
+];
 const args = process.argv.slice(2);
-const flags = args.filter((arg) => arg.startsWith("-"));
 const files = args.filter((arg) => !arg.startsWith("-"));
+const flags = args.filter((arg) => arg.startsWith("-") && arg !== "--all");
+const long = (file) => /\.long\.test\.(ts|mjs)$/.test(file);
 
-const folderOf = (file) =>
-  PACKAGES.find((dir) => file.startsWith(`${dir}/`) && existsSync(resolve(root, file)));
-const unknown = files.filter((file) => folderOf(file) === undefined);
-if (unknown.length > 0) {
-  console.error(`no such test file: ${unknown.join(", ")} (give its path from the repository's root)`);
-  process.exit(2);
+function discover() {
+  return suites.flatMap(({ cwd, pattern }) => globSync(join(cwd, pattern), { cwd: root })).sort();
 }
 
-let failed = false;
-if (files.length === 0)
-  failed = spawnSync("pnpm", ["-r", "test", ...flags], { cwd: root, stdio: "inherit" }).status !== 0;
-for (const dir of PACKAGES) {
-  const own = files.filter((file) => folderOf(file) === dir).map((file) => relative(dir, file));
-  if (own.length === 0) continue;
-  const run = spawnSync(process.execPath, ["--test", ...flags, ...own], {
-    cwd: resolve(root, dir),
-    stdio: "inherit",
+// Compare the checked-out merge result to its base. Never pass paths from a diff to a shell.
+function changed(base) {
+  if (!base) throw new Error("TEST_BASE must name the merge base commit");
+  const diff = execFileSync("git", ["diff", "--name-only", "-z", "--no-renames", base, "HEAD", "--"], {
+    cwd: root, encoding: "utf8",
   });
-  if (run.status !== 0) failed = true;
+  return new Set(diff.split("\0"));
 }
-process.exit(failed ? 1 : 0);
+
+if (flags.includes("--changed-long")) {
+  const edits = changed(process.env.TEST_BASE);
+  console.log(discover().some((file) => long(file) && edits.has(file)));
+  process.exit(0);
+}
+
+if (!files.length) {
+  const edits = !args.includes("--all") && process.env.TEST_BASE ? changed(process.env.TEST_BASE) : undefined;
+  files.push(...discover().filter((file) => args.includes("--all") || !long(file) || edits?.has(file)));
+}
+
+process.env.NODE_COMPILE_CACHE ??= join(tmpdir(), "storyteller-node-cache");
+const guard = new URL("./unit.mjs", import.meta.url).href;
+const suiteOf = (file) => suites.find(({ cwd }) => file.startsWith(cwd === "." ? "scripts/" : cwd + "/"));
+for (const file of files) {
+  if (!suiteOf(file) || !existsSync(resolve(root, file))) {
+    console.error(`no such test file: ${file} (give its path from the repository's root)`);
+    process.exit(2);
+  }
+}
+
+for (const suite of suites) {
+  for (const isLong of [false, true]) {
+    const paths = files.filter((file) => suiteOf(file) === suite && long(file) === isLong);
+    if (!paths.length) continue;
+    const preload = isLong ? [] : ["--import", guard];
+    const run = spawnSync(process.execPath, [...preload, "--test", ...flags, ...paths.map((file) => resolve(root, file))], {
+      cwd: resolve(root, suite.cwd),
+      stdio: "inherit",
+    });
+    if (run.error) throw run.error;
+    if (run.status !== 0) process.exitCode = 1;
+  }
+}
