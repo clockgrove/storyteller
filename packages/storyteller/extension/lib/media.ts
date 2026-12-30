@@ -138,7 +138,7 @@ async function explainSilence(thread: string, sentence: string, hands: Hands): P
 
 async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
   if (!ticket.game) return;
-  const result = await readMedia(ticket.game, form).catch(async error => {
+  const result = await readMedia(ticket.game, form, ticket.thread).catch(async error => {
     if (form === "radio" && error instanceof ApiRefusal && error.reason && Object.hasOwn(MEDIA_REFUSAL_SENTENCES, error.reason)) {
       const sentence = MEDIA_REFUSAL_SENTENCES[error.reason as keyof typeof MEDIA_REFUSAL_SENTENCES];
       await explainSilence(ticket.thread, sentence, hands);
