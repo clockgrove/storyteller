@@ -3,9 +3,10 @@
 # Storyteller
 
 [![npm](https://img.shields.io/npm/v/@clockgrove/storyteller)](https://www.npmjs.com/package/@clockgrove/storyteller)
+[![Downloads](https://img.shields.io/npm/dm/@clockgrove/storyteller)](https://www.npmjs.com/package/@clockgrove/storyteller)
 [![CI](https://github.com/clockgrove/storyteller/actions/workflows/ci.yml/badge.svg)](https://github.com/clockgrove/storyteller/actions/workflows/ci.yml)
-[![Node.js](https://img.shields.io/node/v/@clockgrove/storyteller)](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/package.json)
-[![License](https://img.shields.io/github/license/clockgrove/storyteller)](https://github.com/clockgrove/storyteller/blob/main/LICENSE)
+[![Node](https://img.shields.io/node/v/@clockgrove/storyteller)](https://www.npmjs.com/package/@clockgrove/storyteller)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/clockgrove/storyteller/blob/main/LICENSE)
 
 **Storyteller turns your chat messages into moves in a Clockgrove world and tells you what happens.**
 
