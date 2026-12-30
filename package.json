@@ -6,6 +6,7 @@
     "build": "pnpm --filter @clockgrove/storyteller build && pnpm --filter storyteller-template build",
     "typecheck": "pnpm -r typecheck",
     "test": "node scripts/test.mjs",
+    "test:all": "node scripts/test.mjs --all",
     "eval": "pnpm --filter storyteller-template eval",
     "eval:friends": "node --env-file-if-exists=template/.env.local packages/storyteller/test/social-model.ts friends",
     "eval:town": "node --env-file-if-exists=template/.env.local packages/storyteller/test/social-model.ts town"
