@@ -5,6 +5,7 @@ import { isJson, type Json } from "./world.ts";
 /** The place the player is in now, as the world's last look gave it. Ids stay here. */
 export interface Scene {
   place: string;
+  placeId?: string;
   description: string;
   lightLeft?: string;
   exits: { name: string; to: string | null }[];
@@ -20,6 +21,8 @@ export interface Known {
   ways: Record<string, Record<string, string>>;
   /** The names given to ids, so that two things of one name stay apart. */
   names: Record<string, string>;
+  /** Finds can still be taken when the next look shows nothing. */
+  found?: { placeId: string; items: Record<string, string> };
   /** Places the model has been told about in full. */
   described: string[];
 }

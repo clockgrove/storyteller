@@ -36,7 +36,7 @@ const GENERAL = new Set(["say", "emote", "attempt", "wait"]);
 const takesWords = (kind: unknown) => ["say", "whisper", "talk", "emote", "attempt"].includes(text(kind));
 
 /** Index choices by what the player can name. Only the selected label's fields go to the world. */
-function choices(may: unknown, visitors: Json[], residents: Json[], things: Json[], carried: string[], name: (id: unknown) => string) {
+function choices(may: unknown, visitors: Json[], residents: Json[], things: Json[], carried: string[], hidden: Json[], name: (id: unknown) => string) {
   const people = [...visitors, ...residents];
   const actions: Record<string, Json> = {};
   const games = new Map<string, Json[]>();
@@ -67,6 +67,9 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
         actions[label] = { ambiguous: true, complete };
       } else actions[label] = action;
     }
+    if (kind === "listen" || kind === "search" || kind === "touch") {
+      if (!Object.keys(args).length) add(kind);
+    }
     if (kind === "go" && args.exit) add(`go ${text(args.exit)}`);
     if (kind === "wait" && (!args.placeId || !plainWait)) add("wait");
     if (kind === "game-start" && args.game) add(`start ${text(args.game)}`);
@@ -84,6 +87,13 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
       for (const { id } of things) add(`view or play ${name(id)}`, { target: id });
     }
     if (kind === "carry") {
+      // A dark look supplies no visible target. The world accepts the discovered name.
+      if (!args.toId && (!args.act || args.act === "pickup")) {
+        for (const item of hidden) {
+          const thingId = args.thingId === item.id ? item.id : item.name;
+          add(`take ${name(item.id)}`, { act: "pickup", thingId });
+        }
+      }
       for (const { id } of things) {
         if (args.thingId !== undefined && args.thingId !== id) continue;
         const held = carried.includes(text(id));
@@ -134,23 +144,28 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const people = [...visitors, ...residents];
   const things = [...list(look.things), ...list(look.made)].filter(({ id }) => !people.some((person) => person.id === id));
   const carried = texts(look.inventory);
+  const placeId = text(place.id) || here;
+  const local = known.found?.placeId === placeId ? known.found.items : {};
+  const items = Object.fromEntries(Object.entries(local).filter(([id]) => !carried.includes(id)));
+  const hidden = Object.entries(items).filter(([id]) => !things.some(thing => thing.id === id))
+    .map(([id, name]) => ({ id, name }));
   for (const id of carried) {
-    if (id.startsWith("brought.") && !things.some(thing => thing.id === id)) {
+    if ((id.startsWith("brought.") || Object.hasOwn(known.names, id)) && !things.some(thing => thing.id === id)) {
       things.push({ id, name: known.names[id] ?? "item you brought" });
     }
   }
   // A resident's looks are among the world's things.
   const looks = (id: unknown) => text([...list(look.things), ...list(look.people)].find((entry) => entry.id === id)?.description);
-  const all = nameAll([...things, ...people.map((person) => ({ ...person, description: looks(person.id) }))], known.names);
-  const names = Object.fromEntries([...things, ...people].map(({ id }) => [text(id), all[text(id)] ?? text(id)]));
+  const all = nameAll([...things, ...hidden, ...people.map((person) => ({ ...person, description: looks(person.id) }))], known.names);
+  const names = Object.fromEntries([...things, ...hidden, ...people].map(({ id }) => [text(id), all[text(id)] ?? text(id)]));
   const name = (id: unknown) => names[text(id)]!;
-  const actions = choices(may, visitors, residents, things, carried, name);
+  const actions = choices(may, visitors, residents, things, carried, hidden, name);
   const exits = list(look.exits).map((exit) => ({ name: text(exit.id), to: text(exit.name) || null }));
   const ways = Object.fromEntries(exits.flatMap(({ name: exit, to }) => (to ? [[exit, to]] : [])));
   return {
-    known: { ...known, names, ways: { ...known.ways, [here]: ways } },
+    known: { ...known, found: Object.keys(items).length ? { placeId, items } : undefined, names, ways: { ...known.ways, [here]: ways } },
     scene: {
-      place: here, description: text(place.description), exits, actions,
+      place: here, placeId, description: text(place.description), exits, actions,
       ...(isJson(look.lightLeft) && things.some(thing => thing.lit === true && carried.includes(text(thing.id)))
         ? { lightLeft: `${look.lightLeft.left} of ${look.lightLeft.capacity}` } : {}),
       things: things.map(({ id, description, lit }) => ({ id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: lit === true })),

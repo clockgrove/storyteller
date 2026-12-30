@@ -110,7 +110,7 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
     return { refused: GONE };
   }
   if (reply.value.error === "not-joined") {
-    slot.update((thread) => ({ ...thread, scene: null }));
+    slot.update((thread) => ({ ...thread, scene: null, known: { ...thread.known, found: undefined } }));
     return { refused: AWAY };
   }
   if (failed(reply.value)) return { refused: refuse("world-refused", text(reply.value.reason) || "The world would not answer just now. Tell the player.") };
@@ -235,7 +235,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   if (failed(value) || !isJson(value.outcome)) {
     // Between the look and this, the world can have taken the player out.
     if (value.error === "not-joined") {
-      slot.update((thread) => ({ ...thread, scene: null }));
+      slot.update((thread) => ({ ...thread, scene: null, known: { ...thread.known, found: undefined } }));
       return { told: { tried: wish.do, refused: "They were no longer in the place, so it was not done." }, stop: true, lost: AWAY };
     }
     // Whoever or whatever it was about can have gone too.
@@ -245,6 +245,24 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     return { told: { tried: wish.do, refused: reason, ...(after && "recent" in after ? meanwhile(after.recent) : {}) }, stop: true, lost: after && "refused" in after ? after.refused : undefined };
   }
   const { outcome } = value;
+  const found = list(outcome.found).filter(item => text(item.name));
+  const pickup = call.kind === "carry" && call.args.act === "pickup" && outcome.status === "committed";
+  if (found.length || pickup) {
+    const placeId = text(outcome.placeId) || scene!.placeId || scene!.place;
+    slot.update(thread => {
+      const { known } = thread;
+      const items = { ...(known.found?.placeId === placeId ? known.found.items : {}) };
+      for (const item of found) {
+        if (text(item.id)) items[text(item.id)] = text(item.name);
+      }
+      if (pickup) {
+        for (const [id, name] of Object.entries(items)) {
+          if (id === call.args.thingId || name === call.args.thingId) delete items[id];
+        }
+      }
+      return { ...thread, known: { ...known, found: { placeId, items } } };
+    });
+  }
   const brought = call.kind === "bring" && outcome.status === "committed";
   if (brought) slot.update(thread => ({
     ...thread,
@@ -280,7 +298,11 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     [refused ? "tried" : "did"]: wish.do,
     ...(refused ? refusal(outcome) : {}),
     ...(outcome.status === "waiting" ? { waiting: true } : {}),
-    ...((game.gameId || isJson(outcome.ruling)) && typeof outcome.text === "string" ? { told: outcome.text } : {}),
+    ...(found.length ? { found: found.map(item => text(item.name)) } : {}),
+    ...(typeof outcome.saved === "boolean" ? { saved: outcome.saved } : {}),
+    ...(!refused && outcome.reason && call.kind !== "talk" ? { reason: text(outcome.reason) } : {}),
+    ...(typeof outcome.text === "string" && (game.gameId || isJson(outcome.ruling) ||
+      !["say", "whisper", "talk", "emote"].includes(call.kind)) ? { told: outcome.text } : {}),
     ...(reply ? { said: [{ who: names[text(speaker.id)] ?? text(speaker.name), words: text(reply.text) }] } : {}),
     ...(call.kind === "talk" && !refused && !reply ? { noAnswer: text(outcome.reason) || "They did not answer." } : {}),
     // What became of what the player asked a resident to do.
@@ -371,7 +393,7 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
   if (!reply?.reached) return { ...before, ...UNREACHABLE };
   const value = reply.value;
   if (tool === "leave" && isJson(value.outcome) && value.outcome.status === "committed") {
-    slot.update(thread => ({ ...thread, left: true, scene: null, undoId: undefined }));
+    slot.update(thread => ({ ...thread, left: true, scene: null, known: { ...thread.known, found: undefined }, undoId: undefined }));
   }
   const { may, time, ...result } = value;
   return clean(slot, { ...before, ...result }, names);
