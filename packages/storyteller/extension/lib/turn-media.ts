@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
 
 import { scopeOf, type GameAt } from "./world-files.ts";
@@ -66,10 +67,56 @@ interface MediaParts {
   words: string;
 }
 
-export async function readMedia(at: GameAt, form: TurnMediaForm): Promise<MediaParts> {
-  const guest = await visitor(at, AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : 180_000));
+const RADIO_WAIT = 180_000;
+const POLL_INTERVAL = 1_500;
+const clips = new Set<string>();
+const queues = new Map<string, Promise<void>>();
+
+// Space collections even when several turns are waiting on the same world.
+async function nextRead(world: string, deadline: number) {
+  const previous = queues.get(world) ?? Promise.resolve();
+  const slot = previous.then(async () => {
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await wait(Math.min(POLL_INTERVAL, remaining));
+  });
+  queues.set(world, slot);
+  await slot;
+  if (queues.get(world) === slot) queues.delete(world);
+}
+
+async function collect(guest: Awaited<ReturnType<typeof visitor>>, world: string, thread: string, clip: string, deadline: number, signal: AbortSignal) {
+  const key = JSON.stringify([world, thread, clip]);
+  if (clips.has(key)) return [];
+  clips.add(key);
+  let delivered = false;
+  try {
+    while (!signal.aborted && Date.now() < deadline) {
+      await nextRead(world, deadline);
+      if (signal.aborted || Date.now() >= deadline) break;
+      try {
+        const result = await guest.read({ turnMedia: "radio", clip });
+        if (result.clip === clip) continue;
+        if (signal.aborted || Date.now() >= deadline) break;
+        delivered = result.content.some(part => part.type === "audio");
+        return result.content;
+      } catch (error) {
+        if (!(error instanceof ApiRefusal) || (error.status !== 429 && error.status < 500)) throw error;
+        await wait(Math.min(10_000, Math.max(0, deadline - Date.now())), undefined, { signal });
+      }
+    }
+    return [];
+  } finally {
+    if (delivered) setTimeout(() => clips.delete(key), RADIO_WAIT).unref();
+    else clips.delete(key);
+  }
+}
+
+export async function readMedia(at: GameAt, form: TurnMediaForm, thread = ""): Promise<MediaParts> {
+  const deadline = Date.now() + RADIO_WAIT;
+  const signal = AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : RADIO_WAIT);
+  const guest = await visitor(at, signal);
   const result = await guest.read({ turnMedia: form });
-  const { content } = result.clip ? await guest.read({ turnMedia: "radio", clip: result.clip }) : result;
+  const content = result.clip ? await collect(guest, at.mcp, thread, result.clip, deadline, signal) : result.content;
   return {
     image: content.find(part => part.type === "image"),
     audio: content.find(part => part.type === "audio"),
