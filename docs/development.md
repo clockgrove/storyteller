@@ -11,7 +11,7 @@ pnpm build
 
 `pnpm test` runs unit tests. `pnpm test:all` runs everything. Neither calls a model or costs money.
 Run named files from the root with `pnpm test packages/storyteller/test/away.long.test.ts`.
-Use `*.long.test.ts` for a real world, database, browser or the eve app. Changes run units plus edited long files. The reminder test waits twelve minutes, so it runs only nightly and in a release.
+Use `*.long.test.ts` for a real world, database, browser or the eve app. Changes run units plus edited long files.
 For local worlds install OpenSSL and PostgreSQL with pgvector as described below.
 
 `pnpm eval` plays the whole cave with a real model and costs about five cents. It needs an AI Gateway credential in `template/.env.local`, which `npx eve link` puts there. Set `WORLD_URL` to play a world on your machine.

@@ -11,7 +11,6 @@ import { actLive, enter, news } from "../extension/lib/live.ts";
 import { callTool, type Json } from "../extension/lib/world.ts";
 import { missingPostgres, world } from "./local-world.ts";
 
-const minute = 60_000;
 const cards = { slow: { ...DEFAULT_CARD, pace: "Slow. Include what happened between messages." } };
 const playing = z.object({ playing: z.array(z.object({
   id: z.string(), turn: z.looseObject({ round: z.number() }),
@@ -34,14 +33,11 @@ function channel(sender: string) {
 }
 
 test("a slow guest and a direct guest share a sealed round, a scene and private news", {
-  // It waits twelve real minutes for a reminder, so a change skips it. The nightly run and every release play it.
-  skip: ["pull_request", "merge_group"].includes(process.env.GITHUB_EVENT_NAME ?? "") ? "runs nightly and in every release"
-    : !process.env.CI && missingPostgres && "PostgreSQL is not installed",
-  timeout: 14 * minute,
+  skip: !process.env.CI && missingPostgres && "PostgreSQL is not installed",
+  timeout: 120_000,
 }, async (t) => {
   const slow = channel("Ada");
   const moved = channel("Ben");
-  const posts: { to: Destination; words: string; at: number }[] = [];
   const records = new Map<string, string>();
   const { url, callback } = await world(t, (request) => away.receive(request));
   let tail = Promise.resolve();
@@ -53,7 +49,7 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
       tail = result.then(() => {}, () => {});
       return result;
     },
-    async post(to, words) { posts.push({ to, words, at: Date.now() }); },
+    async post() {},
   });
 
   async function call(name: string, args: Json) {
@@ -108,31 +104,13 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.equal((await away.choose(url, carried.token, moved.to, { action: "start", kinds: ["friend"] })).on, true);
   assert.equal((await away.choose(url, guest.token, slow.to, { action: "start", kinds: ["turn"] })).on, true);
 
-  // Both seats must still owe orders when reminders fall due.
-  const pending = (await games()).turn;
-  assert.equal(pending.done, false);
-
-  // The Worker considers a visitor away after ten minutes and sweeps once a minute.
-  // Keep the reminder quiet through the first sweep, even across UTC midnight.
-  const now = Math.floor(Date.now() / minute);
-  const opens = (now + 12) * minute;
-  const quietHours = { startMinute: now % 1440, endMinute: (now + 12) % 1440 };
+  // The world accepts the news settings. away.long.test.ts covers posting the news that follows.
+  const quietHours = { startMinute: 1320, endMinute: 480 };
   assert.deepEqual((await ask("news", { timeZone: "UTC", quietHours })).quietHours, quietHours);
   const reply = "The lamp is ready.";
   const said = await actLive(url, slow.slot, [{ do: "say: " + reply }]);
   slow.messages.push(said);
   assert.deepEqual(said.steps, [{ did: "say: " + reply }]);
-  await wait(11 * minute, undefined, { signal: t.signal });
-  for (let i = 0; posts.length < 2 && i < 30; i++) await wait(5000, undefined, { signal: t.signal });
-  assert.equal(posts.length, 2);
-  const reminder = posts.find((p) => p.to.player.sender === "Ada")!;
-  const benPosts = posts.filter((p) => p.to.player.sender === "Ben");
-  assert.deepEqual(reminder.to, slow.to);
-  assert.ok(reminder.at >= opens);
-  assert.match(reminder.words, /Round 1 of Race still waits for your orders/);
-  assert.deepEqual(benPosts.map(({ to, words }) => ({ to, words })), [
-    { to: moved.to, words: me.name + " said: " + reply },
-  ]);
 
   const before = (await mine()).turn;
   committed(await play(order(gameId, planted)));
@@ -144,7 +122,7 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.deepEqual(waiting, before, "nobody can tell that another player has ordered");
   slow.messages.push(waiting);
   slow.messages.push(await news(url, slow.slot));
-  assert.ok(!JSON.stringify([slowAnswers, slow.messages, posts]).includes(planted));
+  assert.ok(!JSON.stringify([slowAnswers, slow.messages]).includes(planted));
 
   committed(await ask("play_act", { action: order(gameId, "north") }));
   let settled = await mine();
