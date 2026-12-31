@@ -121,8 +121,10 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.deepEqual(posts, [friend]);
 
   await advanceWall(4 * minute);
-  const reminder = { to: slow.to, words: "Round 1 of Race still waits for your orders." };
-  assert.deepEqual(posts, [friend, reminder]);
+  assert.equal(posts.length, 2);
+  const reminder = posts[1]!;
+  assert.deepEqual(reminder.to, slow.to);
+  assert.match(reminder.words, /^Round 1 of Race still waits for your orders\. It closes at \d{4}-\d\d-\d\d \d\d:\d\d UTC\.$/);
   await advanceWall(2 * minute);
   assert.deepEqual(posts, [friend, reminder]);
 
