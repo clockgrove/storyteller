@@ -38,8 +38,9 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
 }, async (t) => {
   const slow = channel("Ada");
   const moved = channel("Ben");
+  const posts: { to: Destination; words: string }[] = [];
   const records = new Map<string, string>();
-  const { url, callback } = await world(t, (request) => away.receive(request));
+  const { url, callback, advanceWall } = await world(t, (request) => away.receive(request));
   let tail = Promise.resolve();
   const away = awayNews({
     url, callback, secret: randomUUID(),
@@ -49,7 +50,7 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
       tail = result.then(() => {}, () => {});
       return result;
     },
-    async post() {},
+    async post(to, words) { posts.push({ to, words }); },
   });
 
   async function call(name: string, args: Json) {
@@ -104,13 +105,28 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.equal((await away.choose(url, carried.token, moved.to, { action: "start", kinds: ["friend"] })).on, true);
   assert.equal((await away.choose(url, guest.token, slow.to, { action: "start", kinds: ["turn"] })).on, true);
 
-  // The world accepts the news settings. away.long.test.ts covers posting the news that follows.
-  const quietHours = { startMinute: 1320, endMinute: 480 };
+  // Guests count as away after ten minutes. Keep Ada quiet past that, even across UTC midnight.
+  const minute = 60_000;
+  const now = Math.floor(Date.now() / minute);
+  const quietHours = { startMinute: now % 1440, endMinute: (now + 15) % 1440 };
   assert.deepEqual((await ask("news", { timeZone: "UTC", quietHours })).quietHours, quietHours);
   const reply = "The lamp is ready.";
   const said = await actLive(url, slow.slot, [{ do: "say: " + reply }]);
   slow.messages.push(said);
   assert.deepEqual(said.steps, [{ did: "say: " + reply }]);
+
+  assert.equal((await mine()).turn.done, false);
+  await advanceWall(12 * minute);
+  const friend = { to: moved.to, words: me.name + " said: " + reply };
+  assert.deepEqual(posts, [friend]);
+
+  await advanceWall(4 * minute);
+  assert.equal(posts.length, 2);
+  const reminder = posts[1]!;
+  assert.deepEqual(reminder.to, slow.to);
+  assert.match(reminder.words, /^Round 1 of Race still waits for your orders\. It closes at \d{4}-\d\d-\d\d \d\d:\d\d UTC\.$/);
+  await advanceWall(2 * minute);
+  assert.deepEqual(posts, [friend, reminder]);
 
   const before = (await mine()).turn;
   committed(await play(order(gameId, planted)));
@@ -122,7 +138,7 @@ test("a slow guest and a direct guest share a sealed round, a scene and private 
   assert.deepEqual(waiting, before, "nobody can tell that another player has ordered");
   slow.messages.push(waiting);
   slow.messages.push(await news(url, slow.slot));
-  assert.ok(!JSON.stringify([slowAnswers, slow.messages]).includes(planted));
+  assert.ok(!JSON.stringify([slowAnswers, slow.messages, posts]).includes(planted));
 
   committed(await ask("play_act", { action: order(gameId, "north") }));
   let settled = await mine();
