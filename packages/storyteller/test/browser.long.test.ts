@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium, type Page } from "playwright";
+
+import { DEFAULT_CARD } from "../extension/lib/card.ts";
+import { deliver, FILES_ATTRIBUTE, sealFiles, ticketIn } from "../extension/lib/media.ts";
+import { table } from "../extension/lib/table.ts";
+import { from, savedState, texter } from "./fake-world.ts";
+import { mediaWorld } from "./media-world.ts";
+import { prepared } from "./world-media.ts";
+
+// A wide 1024 x 512 PNG and silence encoded by ffmpeg.
+const image = "iVBORw0KGgoAAAANSUhEUgAABAAAAAIAAQAAAAA0tiMUAAAACXBIWXMAAAABAAAAAQBPJcTWAAABP0lEQVR4nO3UMREAAAgDMZwjHWT8kirIdfi5eAOw8foHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdACgBjywaQ4CmKv6rQAAAABJRU5ErkJggg==";
+const audio = "SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYyLjMuMTAwAAAAAAAAAAAAAAD/4xjEAAAAA0gAAAAATEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMSAoYmV0YSAzKVX/4xjEOwAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/4xjEdgAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/4xjEsQAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/4xjExAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=";
+const code = "browser-test-code";
+const secret = "a separate secret for testing";
+
+async function app(t: TestContext, url: string, key = secret) {
+  const template = join(import.meta.dirname, "../../../template");
+  const dir = mkdtempSync(join(tmpdir(), "browser-"));
+  for (const name of ["agent", "lib", "app", "next.config.ts", "package.json", "tsconfig.json", "vercel.json"]) {
+    cpSync(join(template, name), join(dir, name), { recursive: true });
+  }
+  symlinkSync(join(template, "node_modules"), join(dir, "node_modules"));
+  cpSync(join(import.meta.dirname, "texting/model.ts"), join(dir, "lib/model.ts"));
+  const agent = join(dir, "agent/agent.ts");
+  writeFileSync(agent, 'import { model } from "../lib/model.ts";\n' +
+    readFileSync(agent, "utf8").replace(/model: "[^"]+"/, "model").replace(/\n\s*reasoning: "[^"]+",/, ""));
+  mkdirSync(join(dir, ".eve/cache"), { recursive: true });
+  const catalog = { kind: "eve-model-catalog-cache", version: 2, fetchedAt: new Date().toISOString(), models: [], providerAliases: {} };
+  writeFileSync(join(dir, ".eve/cache/model-catalog.json"), JSON.stringify(catalog));
+
+  const child = spawn(process.execPath, [join(template, "node_modules/next/dist/bin/next"), "dev", "--webpack", "-p", "0", "-H", "127.0.0.1"], {
+    cwd: dir, detached: true,
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", TRACES: dir, WORLD_URL: url, WORLD_LIVE: "true", ACCESS_CODE: code, STORYTELLER_SECRET: key },
+  });
+  const stopped = once(child, "exit");
+  t.after(async () => {
+    if (child.exitCode === null) process.kill(-child.pid!, "SIGKILL");
+    await stopped;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
+  let log = "";
+  const ready = Promise.withResolvers<string>();
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => {
+    log += chunk;
+    const address = log.match(/http:\/\/127\.0\.0\.1:\d+/);
+    if (address) ready.resolve(address[0]);
+  });
+  void stopped.then(() => ready.reject(new Error("Next stopped")));
+  return { site: await ready.promise, model: () => readFileSync(join(dir, "model.jsonl"), "utf8"), log: () => log };
+}
+
+async function say(page: Page, text: string) {
+  const replies = page.locator(".messages p.assistant:not(.waiting)");
+  const count = await replies.count();
+  await page.getByLabel("Message").fill(text);
+  await page.getByLabel("Message").press("Enter");
+  await replies.nth(count).waitFor();
+  await page.locator(".waiting").waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("alert").count(), 0);
+}
+
+async function leavePhoto(url: string) {
+  const cards = { phone: { ...DEFAULT_CARD, media: { pictures: true, sound: true }, files: true } };
+  const player = table(() => ({ url, live: true, secret, cards }), savedState());
+  let turn = 0;
+  const ctx = (attributes = {}) => ({
+    ...from({ ...texter("+15551234567"), attributes }, ++turn), conversation: { channel: { kind: "channel:phone" } },
+  });
+  await player.start(ctx());
+  await player.news(ctx({ [FILES_ATTRIBUTE]: sealFiles([{ kind: "photo", ref: "photo" }], secret) }));
+  const consent = await player.photos(ctx(), { agree: true });
+  const work: Promise<unknown>[] = [];
+  await deliver({ text: "", secret, ticket: ticketIn(consent) }, {
+    post: async () => {}, files: { open: async () => Buffer.from(image, "base64"), forget: async () => {} },
+  }, job => work.push(job));
+  await Promise.all(work);
+  await player.act([{ do: "leave your photo here" }], ctx());
+}
+
+test("browser guests see and hear only their own turns", { timeout: 300_000 }, async t => {
+  const browser = await chromium.launch().catch(async error => {
+    if (!process.env.CI || !String(error).includes("Executable doesn't exist")) throw error;
+    execFileSync(process.execPath, [fileURLToPath(import.meta.resolve("playwright/cli")), "install", "--with-deps", "--only-shell", "chromium"]);
+    return chromium.launch();
+  });
+  t.after(() => browser.close());
+  const slow = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
+  let fail = false;
+  const world = await mediaWorld(t, async (form, answer) => {
+    if (form === "sound") {
+      asked.resolve();
+      await slow.promise;
+    }
+    if (fail) return [];
+    return prepared(form, answer).map(part => part.type === "text" ? part : {
+      ...part, mimeType: part.type === "image" ? "image/png" : "audio/mpeg", data: part.type === "image" ? image : audio,
+    });
+  });
+  await leavePhoto(world.url);
+  const { site, model, log } = await app(t, world.url);
+  const page = await browser.newPage();
+  const other = await browser.newPage();
+  const enter = async (guest: Page) => {
+    const result = await guest.request.post(site + "/api/enter", { form: { code }, maxRedirects: 0 });
+    assert.equal(result.status(), 303);
+  };
+  await enter(page);
+  await page.goto(site);
+  await say(page, "Hi, I'm Ada");
+  const painting = page.getByAltText("Made by AI. A painting of the Lighthouse hall.");
+  await painting.waitFor();
+  assert.match(await page.locator(".messages").innerText(), /Lighthouse hall/);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.equal(await painting.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const chat = img.parentElement!;
+      return img.width <= chat.clientWidth && img.width === img.height * 2 && img.naturalWidth === 1024 &&
+        chat.scrollWidth === chat.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+    }), true);
+  }
+  await say(page, "do view or play photograph");
+  await page.getByAltText("Red sails.").waitFor();
+  const response = page.waitForResponse("**/api/media");
+  await say(page, "do go north");
+  const file = await response;
+  assert.equal(file.status(), 200);
+  assert.match(file.headers()["cache-control"]!, /private, no-store/);
+  await page.getByAltText("A drawing of the Chart gallery.").waitFor();
+  const data = file.request().postDataJSON();
+  const refused = async () => {
+    const copy = await other.request.post(file.url(), { data });
+    assert.equal(copy.status(), 404);
+    assert.equal((await copy.body()).length, 0);
+  };
+  await refused();
+  await enter(other);
+  await refused();
+  await say(page, "how does it sound?");
+  await asked.promise;
+  await say(page, "stop pictures please");
+  slow.resolve();
+  const clip = page.locator("audio").first();
+  await clip.waitFor();
+  await page.getByText("Wind in the Chart gallery.", { exact: true }).waitFor();
+  assert.equal(await clip.evaluate(async (element: HTMLAudioElement) => {
+    const stopped = element.paused;
+    await element.play();
+    const playing = !element.paused;
+    element.pause();
+    return element.controls && stopped && playing && element.paused;
+  }), true);
+  await say(page, "look");
+  assert.equal(await page.locator("img").count(), 3);
+  await say(page, "pictures on");
+  await say(page, "turn sound on");
+  await say(page, "look");
+  await page.getByAltText("Made by AI. A painting of the Chart gallery.").waitFor();
+  await page.getByText("Made by AI. Ann: Mind the step in the Chart gallery.", { exact: true }).first().waitFor();
+  await say(page, "turn sound off");
+  fail = true;
+  const failed = page.waitForResponse("**/api/media");
+  await say(page, "look");
+  await (await failed).finished();
+  assert.equal(await page.locator("img").count(), 4);
+  const words = await page.locator(".messages p").allTextContents();
+  const before = world.turns.length;
+  await page.reload();
+  await page.getByText("A drawing of the Chart gallery.", { exact: true }).waitFor();
+  await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
+  assert.equal(await page.locator("img,audio").count(), 0);
+  assert.deepEqual((await page.locator(".messages p").allTextContents()).filter(text => words.includes(text)), words);
+  assert.equal(world.turns.length, before);
+  assert.ok(!model().includes(data.ticket) && !model().includes(image) && !model().includes(audio));
+
+  world.budget.spent = true;
+  const local = await browser.newPage();
+  await local.goto(site);
+  await say(local, "Hi, I'm Ada");
+  assert.match(await local.locator(".messages").innerText(), /Lighthouse hall/);
+  assert.equal(await local.locator("img,audio").count(), 0);
+  assert.ok(!log().includes("Set STORYTELLER_SECRET"));
+});
