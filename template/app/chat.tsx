@@ -3,6 +3,7 @@
 import { useEveAgent } from "eve/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { Media, ticketIn } from "./media.tsx";
 import { paragraphs } from "./paragraphs.ts";
 import { explain } from "./problem.ts";
 
@@ -40,7 +41,14 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     end.current?.scrollIntoView();
   }, [agent.messages, agent.status]);
 
-  const say = (text: string) => void agent.send(text).catch(() => {});
+  const [page] = useState(() => crypto.randomUUID());
+  const say = (text: string) => void agent.send(text, { metadata: { page } }).catch(() => {});
+  const tickets = new Map<string, string>();
+  for (const message of agent.messages) {
+    const turn = message.metadata?.turnId;
+    const ticket = message.role === "assistant" && ticketIn(message.parts);
+    if (turn && ticket) tickets.set(turn, ticket);
+  }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = String(new FormData(event.currentTarget).get("text") ?? "").trim();
@@ -53,13 +61,20 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
   return (
     <main className="chat">
       <div aria-live="polite" className="messages">
-        {agent.messages.flatMap((message) =>
-          paragraphs(message.parts).map((text, n) => (
+        {agent.messages.flatMap((message, index) => {
+          const words = paragraphs(message.parts).map((text, n) => (
             <p className={message.role} key={`${message.id}-${n}`}>
               {text}
             </p>
-          )),
-        )}
+          ));
+          const turn = message.metadata?.turnId;
+          const ticket = turn && tickets.get(turn);
+          if (turn && ticket && agent.session && message.role === "assistant" && message.metadata?.status === "complete") {
+            const live = index === agent.messages.length - 1 && message.metadata.turnMetadata?.page === page;
+            words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} />);
+          }
+          return words;
+        })}
         {agent.status === "busy" ? <p className="assistant waiting">…</p> : null}
         {problem ? (
           <p role="alert">

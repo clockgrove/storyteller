@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState } from "react";
+
+interface Item {
+  words: string;
+  type?: string;
+  data?: string;
+}
+
+export function ticketIn(parts: readonly { type: string; output?: unknown }[]) {
+  for (const part of parts.toReversed()) {
+    const out = part.output;
+    if (part.type === "tool" && out && typeof out === "object" && "media" in out && typeof out.media === "string") return out.media;
+  }
+}
+
+async function receive(sessionId: string, ticket: string, show: (item: Item) => void) {
+  const response = await fetch("/api/media", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, ticket }),
+  });
+  if (!response.ok || !response.body) return;
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const lines = (pending + value).split("\n");
+    pending = lines.pop()!;
+    for (const line of lines) show(JSON.parse(line));
+  }
+}
+
+function File({ item }: { item: Item }) {
+  const [failed, setFailed] = useState(false);
+  const { words, type, data } = item;
+  const source = !failed && data && `data:${type};base64,${data}`;
+  if (source && type?.startsWith("image/")) {
+    return <img alt={words} src={source} onError={() => setFailed(true)} />;
+  }
+  return (
+    <>
+      {source && type?.startsWith("audio/") ? (
+        <audio controls preload="metadata" src={source} onError={() => setFailed(true)} />
+      ) : null}
+      {words ? <p className="assistant">{words}</p> : null}
+    </>
+  );
+}
+
+interface Props {
+  sessionId: string;
+  turn: string;
+  ticket: string;
+  live: boolean;
+}
+
+export function Media({ sessionId, turn, ticket, live }: Props) {
+  const key = `storyteller-words:${sessionId}:${turn}`;
+  const [items, setItems] = useState<Item[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "[]").map((words: string) => ({ words }));
+    } catch {
+      return [];
+    }
+  });
+  const requested = useRef(false);
+  const current = useRef(live);
+  useEffect(() => {
+    current.current = live;
+    // Turn routes describe the place NOW. Never redeem a replayed ticket.
+    if (!live || requested.current) return;
+    requested.current = true;
+    const received: Item[] = [];
+    void receive(sessionId, ticket, item => {
+      received.push(!current.current && item.type?.startsWith("image/") ? { words: item.words } : item);
+      setItems([...received]);
+      try {
+        localStorage.setItem(key, JSON.stringify(received.map(file => file.words)));
+      } catch {
+        // A full browser store needn't cost the player this turn's files.
+      }
+    }).catch(() => {});
+  }, [live, key, sessionId, ticket]);
+  return items.map((item, index) => <File item={item} key={index} />);
+}
