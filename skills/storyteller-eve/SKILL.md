@@ -19,7 +19,7 @@ import world from "@clockgrove/storyteller";
 export default world({ url: "https://cave.clockgrove.dev/mcp" });
 ```
 
-- Replace the sample URL with the owner's /mcp endpoint on Clockgrove 0.615.0 or later.
+- Replace the sample URL with the owner's /mcp endpoint on Clockgrove 0.616.0 or later.
   Check that it allows private guest play. For a [live town](https://github.com/clockgrove/storyteller/blob/main/packages/storyteller/GUIDE.md#live-worlds)
   require sharedGuests and add `live: true` to the options.
 - Match the agent's channels. Export each card from its channel file and pass it in cards
