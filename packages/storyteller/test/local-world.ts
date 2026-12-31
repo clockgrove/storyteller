@@ -141,5 +141,13 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   const lines = createInterface({ input: child.stdout });
   const [line] = await Promise.race([once(lines, "line"), exited.then(() => [])]);
   assert.ok(line, "world dev exited before readiness" + prerequisite);
-  return { url: new URL("/mcp", JSON.parse(line).origin).href, callback };
+  const { origin, owner, scope } = JSON.parse(line);
+  async function advanceWall(spanMs: number) {
+    const response = await fetch(new URL("/v1/runtime/clock/advance-wall", origin), {
+      method: "POST", headers: { authorization: `Bearer ${owner.credential}`, "content-type": "application/json" },
+      body: JSON.stringify({ ...scope, spanMs }),
+    });
+    assert.ok(response.ok, "clock advance failed with status " + response.status);
+  }
+  return { url: new URL("/mcp", origin).href, callback, advanceWall };
 }
