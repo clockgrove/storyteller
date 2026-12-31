@@ -34,12 +34,13 @@ exists. If it is missing, ask a maintainer to restore the last verified
    stable version. Run `pnpm install --lockfile-only` and commit both manifests
    and `pnpm-lock.yaml`. CI checks the button and pin before building with a
    local tarball.
-2. Once merged, run **Release** on `main` with that version. For 0.2.0, wait
-   until `https://cave.clockgrove.dev/mcp` offers the `play_*` tools. Review
-   the pack results and approve publication in `npm-release`.
+2. Once merged, run **Release** on `main` with that version. Review the pack
+   results and approve publication in `npm-release`.
 3. Release publishes to npm, tags the same commit as `vVERSION`, then builds
    the tagged template in isolation with npm. Only a successful build advances
    `deploy` with the identical template tree from the tag. Check that the final job passed.
+   It fails while the template's own world has no guest play. The button then stays on the
+   previous release. Rerun that job once the world is updated.
 
 If the npm build fails, the published version remains on npm and the button
 stays on the previous release. For a registry delay, rerun the failed jobs.
