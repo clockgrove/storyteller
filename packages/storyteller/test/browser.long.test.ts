@@ -99,6 +99,8 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const slow = Promise.withResolvers<void>();
   const asked = Promise.withResolvers<void>();
   let fail = false;
+  // All five guests share one loopback quota and can make 119 requests in under a minute.
+  const requestsPerMinute = 240;
   const world = await mediaWorld(t, async (form, answer) => {
     if (form === "sound") {
       asked.resolve();
@@ -108,7 +110,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
     return prepared(form, answer).map(part => part.type === "text" ? part : {
       ...part, mimeType: part.type === "image" ? "image/png" : "audio/mpeg", data: part.type === "image" ? image : audio,
     });
-  });
+  }, requestsPerMinute);
   await leavePhoto(world.url);
   const { site, model, log } = await app(t, world.url);
   const guest = await browser.newPage();
