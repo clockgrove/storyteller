@@ -31,17 +31,17 @@ async function receive(sessionId: string, ticket: string, show: (item: Item) => 
   }
 }
 
-function File({ item }: { item: Item }) {
+function File({ item, onShown }: { item: Item; onShown: () => void }) {
   const [failed, setFailed] = useState(false);
   const { words, type, data } = item;
   const source = !failed && data && `data:${type};base64,${data}`;
   if (source && type?.startsWith("image/")) {
-    return <img alt={words} src={source} onError={() => setFailed(true)} />;
+    return <img alt={words} src={source} onError={() => setFailed(true)} onLoad={onShown} />;
   }
   return (
     <>
       {source && type?.startsWith("audio/") ? (
-        <audio controls preload="metadata" src={source} onError={() => setFailed(true)} />
+        <audio controls preload="metadata" src={source} onError={() => setFailed(true)} onLoadedMetadata={onShown} />
       ) : null}
       {words ? <p className="assistant">{words}</p> : null}
     </>
@@ -53,9 +53,11 @@ interface Props {
   turn: string;
   ticket: string;
   live: boolean;
+  /** A file has its size on the page. */
+  onShown: () => void;
 }
 
-export function Media({ sessionId, turn, ticket, live }: Props) {
+export function Media({ sessionId, turn, ticket, live, onShown }: Props) {
   const key = `storyteller-words:${sessionId}:${turn}`;
   const [items, setItems] = useState<Item[]>(() => {
     try {
@@ -82,5 +84,5 @@ export function Media({ sessionId, turn, ticket, live }: Props) {
       }
     }).catch(() => {});
   }, [live, key, sessionId, ticket]);
-  return items.map((item, index) => <File item={item} key={index} />);
+  return items.map((item, index) => <File item={item} key={index} onShown={onShown} />);
 }

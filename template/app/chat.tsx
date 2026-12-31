@@ -40,8 +40,14 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
   useEffect(() => {
     end.current?.scrollIntoView();
   }, [agent.messages, agent.status]);
+  // Files arrive after the words. Keep them in view, unless the player has scrolled up to read.
+  const atEnd = useRef(true);
+  const follow = () => {
+    if (atEnd.current) end.current?.scrollIntoView();
+  };
 
-  const [page] = useState(() => crypto.randomUUID());
+  // crypto.randomUUID is missing on a plain http address, such as a phone opening `next dev`.
+  const [page] = useState(() => String(Math.random()));
   const say = (text: string) => void agent.send(text, { metadata: { page } }).catch(() => {});
   const tickets = new Map<string, string>();
   for (const message of agent.messages) {
@@ -60,7 +66,13 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
 
   return (
     <main className="chat">
-      <div aria-live="polite" className="messages">
+      <div
+        aria-live="polite"
+        className="messages"
+        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+          atEnd.current = scrollHeight - scrollTop - clientHeight < 40;
+        }}
+      >
         {agent.messages.flatMap((message, index) => {
           const words = paragraphs(message.parts).map((text, n) => (
             <p className={message.role} key={`${message.id}-${n}`}>
@@ -71,7 +83,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           const ticket = turn && tickets.get(turn);
           if (turn && ticket && agent.session && message.role === "assistant" && message.metadata?.status === "complete") {
             const live = index === agent.messages.length - 1 && message.metadata.turnMetadata?.page === page;
-            words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} />);
+            words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} onShown={follow} />);
           }
           return words;
         })}
