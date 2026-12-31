@@ -62,9 +62,10 @@ async function say(page: Page, text: string) {
   const count = await replies.count();
   await page.getByLabel("Message").fill(text);
   await page.getByLabel("Message").press("Enter");
-  await replies.nth(count).waitFor();
+  const alert = page.locator(".messages [role=alert]");
+  await replies.nth(count).or(alert).first().waitFor();
   await page.locator(".waiting").waitFor({ state: "hidden" });
-  assert.equal(await page.locator(".messages [role=alert]").count(), 0);
+  assert.deepEqual(await alert.allTextContents(), []);
 }
 
 async function leavePhoto(url: string) {
@@ -107,6 +108,11 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   });
   await leavePhoto(world.url);
   const { site, model, log } = await app(t, world.url);
+  const guest = await browser.newPage();
+  await guest.goto(site);
+  await say(guest, "Hi, I'm Ada");
+  await guest.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
+  await guest.close();
   const page = await browser.newPage();
   const other = await browser.newPage();
   const enter = async (guest: Page) => {
@@ -183,10 +189,6 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.ok(!model().includes(data.ticket) && !model().includes(image) && !model().includes(audio));
 
   fail = false;
-  const guest = await browser.newPage();
-  await guest.goto(site);
-  await say(guest, "Hi, I'm Ada");
-  await guest.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
   world.budget.spent = true;
   const local = await browser.newPage();
   await local.goto(site);
