@@ -33,7 +33,10 @@ async function app(t: TestContext, url: string, key = secret) {
   writeFileSync(agent, 'import { model } from "../lib/model.ts";\n' +
     readFileSync(agent, "utf8").replace(/model: "[^"]+"/, "model").replace(/\n\s*reasoning: "[^"]+",/, ""));
   mkdirSync(join(dir, ".eve/cache"), { recursive: true });
-  const catalog = { kind: "eve-model-catalog-cache", version: 2, fetchedAt: new Date().toISOString(), models: [], providerAliases: {} };
+  // The local development subagent also looks up the scripted model by name.
+  const providers = [{ provider: "eve-mock", providerModelId: "model", contextWindowTokens: 1_000_000 }];
+  const models = [{ slug: "eve-mock/model", providers }];
+  const catalog = { kind: "eve-model-catalog-cache", version: 2, fetchedAt: new Date().toISOString(), models, providerAliases: {} };
   writeFileSync(join(dir, ".eve/cache/model-catalog.json"), JSON.stringify(catalog));
 
   const child = spawn(process.execPath, [join(template, "node_modules/next/dist/bin/next"), "dev", "--webpack", "-p", "0", "-H", "127.0.0.1"], {
