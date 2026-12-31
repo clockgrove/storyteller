@@ -11,6 +11,7 @@ function toolFor(text: string): { name: string; input: unknown } {
   if (/bring/i.test(text)) return { name: "world__invite", input: {} };
   if (/what happened/i.test(text)) return { name: "world__recap", input: {} };
   if (/pictures/i.test(text)) return { name: "world__pictures_and_sound", input: { pictures: /stop|no more/i.test(text) ? "off" : "on" } };
+  if (/turn sound/i.test(text)) return { name: "world__pictures_and_sound", input: { sound: /off/i.test(text) ? "off" : "on" } };
   if (/how does it sound/i.test(text)) return { name: "world__pictures_and_sound", input: { play: true } };
   if (/^yes/i.test(text)) return { name: "world__photos_and_recordings", input: { agree: true } };
   if (/look/i.test(text)) return { name: "world__look", input: {} };

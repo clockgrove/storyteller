@@ -17,3 +17,5 @@ form { display: flex; gap: 0.5rem; }
 .assistant { align-self: flex-start; background: var(--bubble); }
 .waiting { opacity: 0.6; }
 .play { align-self: center; }
+.messages img, .messages audio { align-self: flex-start; flex: none; max-width: 100%; }
+.messages img { height: auto; border-radius: 1rem; }
