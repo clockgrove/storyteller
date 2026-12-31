@@ -64,7 +64,7 @@ async function say(page: Page, text: string) {
   await page.getByLabel("Message").press("Enter");
   await replies.nth(count).waitFor();
   await page.locator(".waiting").waitFor({ state: "hidden" });
-  assert.equal(await page.getByRole("alert").count(), 0);
+  assert.equal(await page.locator(".messages [role=alert]").count(), 0);
 }
 
 async function leavePhoto(url: string) {
@@ -88,7 +88,7 @@ async function leavePhoto(url: string) {
 test("browser guests see and hear only their own turns", { timeout: 300_000 }, async t => {
   const browser = await chromium.launch().catch(async error => {
     if (!process.env.CI || !String(error).includes("Executable doesn't exist")) throw error;
-    execFileSync(process.execPath, [fileURLToPath(import.meta.resolve("playwright/cli")), "install", "--with-deps", "--only-shell", "chromium"]);
+    execFileSync(process.execPath, [fileURLToPath(new URL("./cli.js", import.meta.resolve("playwright"))), "install", "--with-deps", "--only-shell", "chromium"]);
     return chromium.launch();
   });
   t.after(() => browser.close());
@@ -182,6 +182,11 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.equal(world.turns.length, before);
   assert.ok(!model().includes(data.ticket) && !model().includes(image) && !model().includes(audio));
 
+  fail = false;
+  const guest = await browser.newPage();
+  await guest.goto(site);
+  await say(guest, "Hi, I'm Ada");
+  await guest.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
   world.budget.spent = true;
   const local = await browser.newPage();
   await local.goto(site);
@@ -189,4 +194,12 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.match(await local.locator(".messages").innerText(), /Lighthouse hall/);
   assert.equal(await local.locator("img,audio").count(), 0);
   assert.ok(!log().includes("Set STORYTELLER_SECRET"));
+
+  const short = await app(t, world.url, "short");
+  const plain = await browser.newPage();
+  await plain.goto(short.site);
+  await say(plain, "Hi, I'm Ada");
+  assert.match(await plain.locator(".messages").innerText(), /Lighthouse hall/);
+  assert.equal(await plain.locator("img,audio").count(), 0);
+  assert.ok(/Set STORYTELLER_SECRET to at least 16 characters/.test(short.log()));
 });
