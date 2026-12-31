@@ -224,7 +224,7 @@ importers:
   template:
     dependencies:
       '@clockgrove/storyteller':
-        specifier: 0.3.0
+        specifier: 0.4.0
         version: link:../packages/storyteller
       '@linqapp/sdk':
         specifier: ^0.47.1
