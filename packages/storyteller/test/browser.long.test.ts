@@ -147,6 +147,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.equal(file.status(), 200);
   assert.match(file.headers()["cache-control"]!, /private, no-store/);
   await page.getByAltText("A drawing of the Chart gallery.").waitFor();
+  await page.waitForFunction(() => {
+    const chat = document.querySelector(".messages")!;
+    return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2;
+  });
   const data = file.request().postDataJSON();
   const refused = async () => {
     const copy = await other.request.post(file.url(), { data });
