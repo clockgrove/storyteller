@@ -132,16 +132,25 @@ export function table(config: () => TableConfig, saved: Saved) {
 
   /** The store's copy holds the token sealed. One that won't open, after a new secret or an alteration, is marked locked. */
   const write = (seat: Seat) => {
-    const { game } = seat.thread;
-    return JSON.stringify({ ...seat, thread: { ...seat.thread, game: game && { ...game, token: seal(game.token, secret()) } } });
+    const { game, pendingStart } = seat.thread;
+    return JSON.stringify({ ...seat, thread: {
+      ...seat.thread,
+      game: game && { ...game, token: seal(game.token, secret()) },
+      pendingStart: pendingStart && { ...pendingStart, token: seal(pendingStart.token, secret()) },
+    } });
   };
   const read = (text: string | null | undefined): (Seat & { locked: boolean }) | undefined => {
     if (!text) return undefined;
     const seat = JSON.parse(text) as Seat;
-    const { game } = seat.thread;
+    const { game, pendingStart } = seat.thread;
+    const origin = pendingStart && unseal(pendingStart.token, secret());
     const token = game ? unseal(game.token, secret()) : null;
     const locked = game !== null && token === null;
-    return { ...seat, locked, thread: { ...seat.thread, game: game && token !== null ? { ...game, token } : null } };
+    return { ...seat, locked, thread: {
+      ...seat.thread,
+      game: game && token !== null ? { ...game, token } : null,
+      pendingStart: pendingStart && origin ? { ...pendingStart, token: origin } : undefined,
+    } };
   };
 
   async function load(ctx: SeatContext): Promise<{ seat: string; thread: Thread; locked: boolean }> {
@@ -201,7 +210,15 @@ export function table(config: () => TableConfig, saved: Saved) {
             }
           : thread;
         let now = begun;
-        const slot: Slot = { get: () => now, update: (change) => void (now = change(now)) };
+        let persisted = locked ? begun : thread;
+        const slot: Slot = {
+          get: () => now,
+          update: (change) => void (now = change(now)),
+          async checkpoint(next) {
+            await save(ctx, seat, next);
+            persisted = next;
+          },
+        };
         try {
           ran = true;
           const at = gameAt(slot);
@@ -224,7 +241,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           return withTicket(told, ticket?.sealed ?? null);
         } finally {
           // A call that changed nothing leaves the record alone, even one that won't open.
-          if (now !== begun || (begun !== thread && !locked)) await save(ctx, seat, now);
+          if (now !== persisted) await save(ctx, seat, now);
         }
       } catch (error) {
         if (error instanceof StoreError) return ran ? UNSAVED_AFTER : UNSAVED;

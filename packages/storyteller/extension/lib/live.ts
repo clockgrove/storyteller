@@ -69,6 +69,30 @@ function fresh(slot: Slot) {
   return { ...newThread(), showing: restarted(showing), files: files && newFiles() };
 }
 
+async function startPrivate(url: string, slot: Slot, signal?: AbortSignal) {
+  const { game, over, pendingStart } = slot.get();
+  // A confirmed replacement is a new request, even if an earlier replacement lost its answer.
+  if (pendingStart && (!game || over)) {
+    const retry = await callGuest(url, "play_start", { entry: "invited", ...pendingStart }, signal);
+    if (!retry.reached || !failed(retry.value)) return retry;
+  }
+  if (pendingStart) slot.update(thread => ({ ...thread, pendingStart: undefined }));
+
+  const key = randomUUID();
+  const first = await callGuest(url, "play_start", { entry: "invited", key }, signal);
+  if (!first.reached || first.value.error !== "token-needed") return first;
+  const token = text(first.value.token);
+  if (!token) return first;
+
+  const start = { key, token };
+  const next = { ...slot.get(), pendingStart: start };
+  await slot.checkpoint?.(next);
+  slot.update(() => next);
+  const reply = await callGuest(url, "play_start", { entry: "invited", ...start }, signal);
+  if (reply.reached && failed(reply.value)) slot.update(thread => ({ ...thread, pendingStart: undefined }));
+  return reply;
+}
+
 /** Admission stands even when the world cannot describe the first view. */
 function welcome(slot: Slot, look: Json, value: Json, returning = false): Json {
   const { recent, problem } = takeIn(slot, look, value);
@@ -344,8 +368,11 @@ export async function begin(url: string, slot: Slot, turn: number, steered: bool
   }
   const reply = invitation
     ? await callGuest(url, "play_join", { invitation }, signal)
-    : await callGuest(url, "play_start", { entry: "invited" }, signal);
-  if (!reply.reached) return { admitted: false, reply: UNREACHABLE };
+    : await startPrivate(url, slot, signal);
+  if (!reply.reached) {
+    const opening = refuse("game-opening", "Tell the player their game may still be opening and they can write again in a moment.");
+    return { admitted: false, reply: invitation ? UNREACHABLE : opening };
+  }
   const value = reply.value;
   const gameId = isJson(value.world) ? text(value.world.worldId) : "";
   const token = text(value.token);
