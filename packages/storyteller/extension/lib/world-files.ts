@@ -48,7 +48,7 @@ const WAIT_MS = 20_000;
 
 /** Read scope from the world, never from tool arguments or an unverified token. */
 export async function scopeOf(at: GameAt, signal: AbortSignal) {
-  const response = await fetch(new URL("v1/private-games/guest", at.mcp), {
+  const response = await fetch(new URL("v1/guests/guest", at.mcp), {
     headers: { authorization: `Bearer ${at.token}` }, redirect: "error", signal,
   });
   if (!response.ok) throw new Error("Guest unavailable");
@@ -81,8 +81,8 @@ const post = (at: GameAt, path: string, body: Json, signal?: AbortSignal): Promi
 const checkedOf = (value: unknown): Checked[] =>
   isJson(value) && typeof value.uploadId === "string" && typeof value.state === "string" ? [value as unknown as Checked] : [];
 
-/** How a world says that it takes no files. Engines from before clockgrove/clockgrove#2854 say `media_desk_off`. */
-const TAKES_NONE = new Set(["unknown-route", "media_desk_off", "media_uploads_off"]);
+/** How a world says that it takes no files. */
+const TAKES_NONE = new Set(["unknown-route", "media_uploads_off"]);
 
 /** The world's notice and what the player has sent, null when the world takes no files, or undefined when it can't be asked. */
 export async function standing(at: GameAt, signal?: AbortSignal): Promise<Standing | null | undefined> {

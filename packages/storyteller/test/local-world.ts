@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -71,6 +71,23 @@ function pack(directory: string, race: boolean, media: boolean) {
   return directory;
 }
 
+/** The world runs its own release of the upload check from its folder. This one passes every file and calls no service. */
+function passEveryUpload(directory: string) {
+  const { clockgroveRevision, clockgroveMediaVersion: version } = JSON.parse(readFileSync(new URL("../package.json", engine), "utf8"));
+  const name = "@clockgrove/media-factory";
+  const folder = join(directory, "node_modules", name);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "package.json"), JSON.stringify({ name, version, clockgroveRevision }));
+  writeFileSync(join(folder, "clockgrove-media.mjs"), `
+    import { buffer } from "node:stream/consumers";
+    const frame = await buffer(process.stdin);
+    const end = frame.indexOf(10);
+    const type = JSON.parse(frame.subarray(0, end)).kind === "photo" ? "image/jpeg" : "audio/mp4";
+    console.log(JSON.stringify({ status: "passed", words: "Red sails.", type, spentMicrousd: 1 }));
+    process.stdout.write(frame.subarray(end + 1));
+  `);
+}
+
 function postgresPath() {
   const config = spawnSync("pg_config", ["--bindir"], { encoding: "utf8" });
   return [process.env.PATH, config.stdout?.trim()].filter(Boolean).join(":");
@@ -78,7 +95,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, fileBackend?: { MEDIA_DESK: string; MEDIA_DESK_SIGNING_JWK: string }) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, uploads?: object) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -96,10 +113,12 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(fileBackend)),
+  if (uploads) passEveryUpload(dir);
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads)),
     "--port", "0", "--client-origin", callback], {
+    cwd: dir,
     env: {
-      ...process.env, ...fileBackend, PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
+      ...process.env, ...(uploads && { PLAYER_MEDIA: JSON.stringify(uploads) }), PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
       NODE_EXTRA_CA_CERTS: cert, SSL_CERT_FILE: cert,
     },
     stdio: ["ignore", "pipe", "pipe"],

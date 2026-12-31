@@ -61,7 +61,7 @@ test("two private threads race to the gallery, undo together and return", { skip
   assert.equal(((await b.call("look")).undo as Json).needsYou, true);
   assert.equal(((await b.call("undo", { answer: "agree" })).outcome as Json).status, "committed");
   const refused = await a.act("try: turn into a cloud", "say: do not send");
-  assert.equal(typeof (refused.steps as Json[])[0]!.refused, "string");
+  assert.equal(typeof (refused.steps as Json[])[0]!.impossible, "string");
   assert.deepEqual(refused.notDone, ["say: do not send"]);
   assert.doesNotMatch(JSON.stringify((await b.call("look")).since), /do not send/);
   const started = await a.act("start race");

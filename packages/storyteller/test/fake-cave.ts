@@ -228,7 +228,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       const send = (status: number, value: Json) => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
       if (!game || !visitor) return send(401, { error: "invalid-token" });
       const scope = { tenantId: "tenant", worldId: game.gameId, timelineId: "timeline", spaceId: "space" };
-      if (request.url === "/v1/private-games/guest") return send(200, { scope: { ...scope, worldId: cave.media?.worldId ?? scope.worldId } });
+      if (request.url === "/v1/guests/guest") return send(200, { scope: { ...scope, worldId: cave.media?.worldId ?? scope.worldId } });
       const route = request.url!.split("?")[0]!.slice("/v1/runtime/".length);
       if (route === "media/file" && cave.redirect) return void response.writeHead(307, { location: cave.redirect }).end();
       const query = new URL(request.url!, "http://cave").searchParams;
