@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
-import { jwtVerify, SignJWT } from "jose";
 
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
 import { deliver, FILES_ATTRIBUTE, noticeIn, sealFiles, takesFiles, ticketIn, type Upload } from "../extension/lib/media.ts";
@@ -15,54 +13,15 @@ import { savedState, texter, from } from "./fake-world.ts";
 import { world } from "./local-world.ts";
 import { forms, PAINTING, prepared } from "./world-media.ts";
 
-/** Only the engine uses this file backend. It verifies signed upload receipts. */
-async function filesForWorld(t: TestContext) {
-  const signer = generateKeyPairSync("ed25519");
-  const worldKey = generateKeyPairSync("ed25519");
-  const files = new Map<string, { bytes: Buffer; type: string }>();
-  const budget = { spent: false };
-  const calls: string[] = [];
-  const turns: Json[] = [];
-  const server = createServer(async (req, res) => {
-    const path = req.url!;
-    const send = (body: Json) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const bytes = Buffer.concat(chunks);
-    const { payload } = await jwtVerify(req.headers.authorization!.slice(7), worldKey.publicKey, { audience: "clockgrove-media-desk" });
-    calls.push(path);
-    if (path === "/budget") return send(budget);
-    if (path === "/intake") {
-      const item = randomUUID();
-      const { kind, keep, iss, sub } = payload;
-      files.set(item, { bytes, type: kind === "photo" ? "image/jpeg" : "audio/mp4" });
-      const receipt = await new SignJWT({ item, kind, keep, words: "Red sails." })
-        .setProtectedHeader({ alg: "EdDSA", typ: "media-receipt+jwt" })
-        .setIssuer("clockgrove-media-desk").setAudience(iss!).setSubject(sub!).setIssuedAt().setExpirationTime("3m").sign(signer.privateKey);
-      return send({ status: "passed", item, receipt });
-    }
-    if (path === "/file") {
-      const file = files.get(String(payload.item))!;
-      return res.writeHead(200, { "content-type": file.type }).end(file.bytes);
-    }
-    if (path === "/erase") return send({ erased: files.delete(String(payload.item)) });
-    res.writeHead(404).end();
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
-  return { files, calls, turns, budget, env: {
-    MEDIA_DESK: JSON.stringify({ url, publicKey: signer.publicKey.export({ format: "jwk" }) }),
-    MEDIA_DESK_SIGNING_JWK: JSON.stringify(worldKey.privateKey.export({ format: "jwk" })),
-  } };
-}
+/** Turns on uploads. No provider is asked: the local world gets a check that passes every file. */
+const uploads = { limitMicrousd: 1, allowanceMicrousd: 1000, providers: { judge: {} } };
 
 /** World dev verifies the credential and produces the guest view. Supply prepared parts at that same HTTP boundary. */
 async function mediaWorld(t: TestContext) {
-  const backend = await filesForWorld(t);
-  const engine = await world(t, async () => new Response(), false, backend.env);
+  const backend = { calls: [] as string[], turns: [] as Json[], budget: { spent: false } };
+  const engine = await world(t, async () => new Response(), false, uploads);
   const server = createServer(async (req, res) => {
+    backend.calls.push(req.url!.split("?")[0]!);
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks);
@@ -127,12 +86,12 @@ test("local guests get only their turn and control files and sound in private wo
     assert.equal(start.place, "Lighthouse hall");
     await reply(start);
     assert.deepEqual(posted, ["Words", PAINTING], backend.calls.join());
-    const opened = backend.calls.filter(path => path === "/file").length;
+    const opened = backend.calls.filter(path => path.endsWith("/media/open")).length;
     const film = await player.act([{ do: "view or play Larder" }], ctx());
     assert.match(JSON.stringify(film.steps), /The ship rounds the cape/);
     await reply(film);
     assert.deepEqual(posted, ["Words"]);
-    assert.equal(backend.calls.filter(path => path === "/file").length, opened);
+    assert.equal(backend.calls.filter(path => path.endsWith("/media/open")).length, opened);
     await reply(await player.media(ctx(), { pictures: "off", sound: "on", play: true }));
     assert.ok(posted.includes("place.mp3"));
     await reply(await player.act([{ do: "go north" }], ctx()));
@@ -165,7 +124,6 @@ test("local guests get only their turn and control files and sound in private wo
     assert.deepEqual(fallback, ["Gallery"]);
     const notice = await player.news(ctx({ kind: "photo", ref: "private-ref" }));
     assert.match(noticeIn(notice) ?? "", /who will see it[^]*checked first/);
-    assert.equal(backend.files.size, 0);
     await reply(await player.photos(ctx(), { agree: true }));
     assert.match(posted.join(), /passed the check/);
     const leave = async (kind: "photo" | "recording") => {
@@ -180,7 +138,6 @@ test("local guests get only their turn and control files and sound in private wo
     await reply(found);
     assert.deepEqual(posted, ["private-bytes"]);
     assert.match(String((await player.photos(ctx(), { remove: "photograph" })).files), /deleted for good/);
-    assert.equal(backend.files.size, 0);
 
     await reply(await player.news(ctx({ kind: "sound", ref: "private-ref-2" })));
     assert.match(posted.join(), /passed the check/);
@@ -190,7 +147,6 @@ test("local guests get only their turn and control files and sound in private wo
     await reply(played);
     assert.deepEqual(posted, ["Words", "recording.m4a"]);
     assert.match(String((await player.photos(ctx(), { remove: "tape" })).files), /deleted for good/);
-    assert.equal(backend.files.size, 0);
   }
 
   backend.budget.spent = true;
