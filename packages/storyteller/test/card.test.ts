@@ -50,11 +50,15 @@ test("each channel gets its own card, and a channel with none gets the texting c
 
 test("the template's eve channel exports the texting card, and the long-form card on CARD=long-form", async () => {
   const texting = await eveCard(undefined);
-  assert.deepEqual(texting, { ...DEFAULT_CARD, invites: {} }, "texting stays as it was, and the page shows invitations");
+  const media = { pictures: true, sound: true };
+  const shows = "Words, pictures and sound from the world.";
+  assert.deepEqual(texting, { ...DEFAULT_CARD, invites: {}, media, shows });
   assert.match(showCard(texting), /at most 3 short sentences, about 300 characters/);
   assert.match(showCard(texting), /Plain text for a phone/);
 
   const longForm = await eveCard("long-form");
+  assert.deepEqual(longForm.media, media);
+  assert.equal(longForm.shows, shows);
   const told = showCard(longForm);
   assert.match(told, /several moves/);
   assert.match(told, /up to about 1,200 characters/);
