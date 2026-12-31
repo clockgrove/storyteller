@@ -2,6 +2,7 @@
 
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 
+import { playerOf, seatOf, type Sender } from "./player.ts";
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
 import { readMedia } from "./turn-media.ts";
@@ -76,6 +77,28 @@ const quietly = async <T>(what: string, run: () => Promise<T>): Promise<T | null
 export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Hands, later: (work: Promise<unknown>) => void): Promise<void> {
   const ticket = sealed && secret ? await quietly("read its own ticket", async () => openTicket(sealed, secret)) : null;
   if (!ticket) return void (await hands.post(text));
+  return send(ticket, text, hands, later);
+}
+
+/** Check the sealed thread before asking the world for anything. The sender comes from the app's own authentication. */
+export function deliveryFor(sealed: string, secret: string, sender: Sender, sessionId: string, live: boolean) {
+  if (secret.length < 16 || !sessionId) return null;
+  const seat = seatOf(playerOf(sender), secret);
+  let ticket: Ticket | null;
+  try {
+    ticket = openTicket(sealed, secret);
+  } catch {
+    return null;
+  }
+  if (!ticket || ticket.thread !== `storyteller:game:${live ? "live-" : ""}${seat}:${sessionId}`) return null;
+  return async (hands: Hands) => {
+    const work: Promise<unknown>[] = [];
+    await send(ticket, "", hands, job => work.push(job));
+    await Promise.all(work);
+  };
+}
+
+async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Promise<unknown>) => void) {
   newest.set(ticket.thread, ticket);
   const reaction = ticket.react && hands.react ? quietly("react", () => hands.react!()) : null;
   // The world opens a found file only until the player's next action, so it is asked for before anything else.
