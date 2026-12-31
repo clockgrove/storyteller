@@ -235,7 +235,7 @@ test("a world that can't be reached is reported, and the current game is kept", 
   respond = () => "drop";
   assert.equal((await ask(url, thread, "look", {})).error, "world-unreachable");
   await startGame(url, thread, 1);
-  assert.equal((await startGame(url, thread, 2)).error, "world-unreachable");
+  assert.equal((await startGame(url, thread, 2)).error, "game-opening");
   assert.equal(thread.thread.game?.token, TOKEN);
 });
 

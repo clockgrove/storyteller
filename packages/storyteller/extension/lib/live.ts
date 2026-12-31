@@ -332,6 +332,30 @@ function refusal({ code, reason }: Json): Json {
   return { refused: text(reason) || "It could not be done." };
 }
 
+async function startPrivate(url: string, slot: Slot, signal?: AbortSignal) {
+  const { game, over, pendingStart } = slot.get();
+  // A confirmed replacement is a new request, even if an earlier replacement lost its answer.
+  if (pendingStart && (!game || over)) {
+    const retry = await callGuest(url, "play_start", { entry: "invited", ...pendingStart }, signal);
+    if (!retry.reached || !failed(retry.value)) return retry;
+  }
+  if (pendingStart) slot.update(thread => ({ ...thread, pendingStart: undefined }));
+
+  const key = randomUUID();
+  const first = await callGuest(url, "play_start", { entry: "invited", key }, signal);
+  if (!first.reached || first.value.error !== "token-needed") return first;
+  const token = text(first.value.token);
+  if (!token) return first;
+
+  const start = { key, token };
+  const next = { ...slot.get(), pendingStart: start };
+  await slot.checkpoint?.(next);
+  slot.update(() => next);
+  const reply = await callGuest(url, "play_start", { entry: "invited", ...start }, signal);
+  if (reply.reached && failed(reply.value)) slot.update(thread => ({ ...thread, pendingStart: undefined }));
+  return reply;
+}
+
 /** Admission stands even when the first observation fails and the reply reports an error. */
 export async function begin(url: string, slot: Slot, turn: number, steered: boolean, called?: string, invitation?: string, signal?: AbortSignal): Promise<{ admitted: boolean; reply: Json }> {
   // A replacement is confirmed only for the same request in this sender's next turn.
@@ -344,8 +368,11 @@ export async function begin(url: string, slot: Slot, turn: number, steered: bool
   }
   const reply = invitation
     ? await callGuest(url, "play_join", { invitation }, signal)
-    : await callGuest(url, "play_start", { entry: "invited" }, signal);
-  if (!reply.reached) return { admitted: false, reply: UNREACHABLE };
+    : await startPrivate(url, slot, signal);
+  if (!reply.reached) {
+    const opening = refuse("game-opening", "Tell the player their game may still be opening and they can write again in a moment.");
+    return { admitted: false, reply: invitation ? UNREACHABLE : opening };
+  }
   const value = reply.value;
   const gameId = isJson(value.world) ? text(value.world.worldId) : "";
   const token = text(value.token);

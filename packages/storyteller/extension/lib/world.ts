@@ -8,6 +8,7 @@ export type Json = Record<string, unknown>;
 export type WorldReply = { reached: true; value: Json } | { reached: false; value?: Json };
 
 const TIMEOUT_MS = 20_000;
+const START_TIMEOUT_MS = 60_000;
 
 /** One connection to each world. It holds no game: every call carries its own game and token. */
 const clients = new Map<string, Promise<Client>>();
@@ -52,7 +53,7 @@ export function callGuest(url: string, name: typeof guestTools[number], args: Js
 }
 
 export async function callTool(url: string, name: string, args: Json, signal?: AbortSignal): Promise<WorldReply> {
-  const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, { ...timeout, ...(signal ? { signal } : {}) }));
+  const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, { timeout: name === "play_start" ? START_TIMEOUT_MS : timeout.timeout, ...(signal ? { signal } : {}) }));
   if (!reply) return { reached: false };
   if ("refused" in reply) return { reached: true, value: { ok: false, error: "world-refused-call" } };
   const value = readAnswer(reply.answer as Json);

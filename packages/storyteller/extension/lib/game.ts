@@ -16,6 +16,8 @@ export interface Game {
 /** One player's game in one thread. Every player has their own, so nobody else's message touches it. */
 export interface Thread {
   game: Game | null;
+  /** The token in the starting world, distinct from the one in the new game. */
+  pendingStart?: { token: string; key: string };
   /** Start or the digest of the invitation they were asked to confirm. */
   replacement?: string;
   askedInTurn: number | null;
@@ -49,6 +51,8 @@ export const newThread = (): Thread => ({
 /** The part of an eve state handle this file needs. */
 export interface Slot {
   get(): Thread;
+  /** Persist a start before the world can create the game. */
+  checkpoint?(thread: Thread): Promise<void>;
   update(change: (thread: Thread) => Thread): void;
 }
 
