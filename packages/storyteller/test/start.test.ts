@@ -124,6 +124,15 @@ test("entry4 a yes starts a new game even after a lost start", async t => {
   assert.equal((await app.start(turn(3))).error, "confirm-first");
   assert.equal((await app.start(turn(4))).place, "Yard");
   assert.equal(games.size, 2);
+
+  assert.equal((await app.start(turn(5))).error, "confirm-first");
+  control.drop = true;
+  assert.equal((await app.start(turn(6))).error, "game-opening");
+  assert.equal(games.size, 3);
+  control.drop = false;
+  assert.equal((await app.start(turn(7))).error, "confirm-first");
+  assert.equal((await app.start(turn(8))).place, "Yard");
+  assert.equal(games.size, 4);
 });
 
 test("entry5 a rejected start gets one fresh welcome in the same turn", async t => {
