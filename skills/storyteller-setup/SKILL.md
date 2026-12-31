@@ -20,7 +20,7 @@ No database or model key needed. They open the site, unlock it, press Start play
 ## Change the world or storage
 
 - Set [WORLD_URL](https://github.com/clockgrove/storyteller/blob/main/template/GUIDE.md#point-it-at-your-own-world)
-  to a public address ending in /mcp. Require Clockgrove 0.614.0 or later and private guest play for private games.
+  to a public address ending in /mcp. Require Clockgrove 0.615.0 or later and private guest play for private games.
 - For a [live town](https://github.com/clockgrove/storyteller/blob/main/template/GUIDE.md#enter-a-live-world)
   require sharedGuests and set WORLD_LIVE to true. Players enter directly without invitations.
   Remove WORLD_LIVE to resume private games. A world may have [pictures and sound](https://github.com/clockgrove/storyteller/blob/main/template/GUIDE.md#pictures-sound-and-files).
