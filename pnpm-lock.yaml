@@ -172,8 +172,8 @@ importers:
   packages/storyteller:
     dependencies:
       '@clockgrove/client':
-        specifier: 0.191.0
-        version: 0.191.0
+        specifier: 0.199.0
+        version: 0.199.0
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
@@ -194,8 +194,8 @@ importers:
         specifier: ^7.1.20
         version: 7.1.21(zod@4.6.7)
       clockgrove:
-        specifier: 0.616.0
-        version: 0.616.0(wrangler@4.176.0(@types/node@26.6.12))
+        specifier: 0.634.0
+        version: 0.634.0(wrangler@4.176.0(@types/node@26.6.12))
       eve:
         specifier: 1.29.0
         version: 1.29.0(@linqapp/sdk@0.47.1)(ai@7.1.21(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -224,7 +224,7 @@ importers:
   template:
     dependencies:
       '@clockgrove/storyteller':
-        specifier: 0.4.0
+        specifier: 0.4.1
         version: link:../packages/storyteller
       '@linqapp/sdk':
         specifier: ^0.47.1
@@ -291,8 +291,8 @@ packages:
     resolution: {integrity: sha512-DjOYOdZ3dzi5aexmgNpea2TXVOCFqgnfpMmOovSzo8QOXwVLHI4PiG6Xm6YPL283bcPzJ/lfv1QTtdD0HnzTmg==}
     engines: {node: '>=22'}
 
-  '@clockgrove/client@0.191.0':
-    resolution: {integrity: sha512-r+Umns3oQdy8ZNzgmVlN4yi42jjUSDGPpKB87XjMLkpPxQh6V20W/xfvmDSM4sv3tyRmHvXLmnQ6iuRAJP43Hg==}
+  '@clockgrove/client@0.199.0':
+    resolution: {integrity: sha512-SwRD1uWqX2YYkp2pPHD/wP+1DPpHUns9Fp4zPtZZ0XXLlF4cm8ZCSmbmDkAiluv8aIQgPGNqWE/dpHK1n60vTw==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -1346,8 +1346,8 @@ packages:
   client-only@0.0.1:
     resolution: {integrity: sha512-IV3Ou0jSMzZrd3pZ48nLkT9DA7Ag1pnPzaiQhpW7c3RbcqqzvzzVu+L8gfqMp/8IM2MQtSiqaCxrrcfu8I8rMA==}
 
-  clockgrove@0.616.0:
-    resolution: {integrity: sha512-Vzwpm8kqVjVd1wTDpsTGOqn4PQfHV5JveYXcvE+vU0bJNEfGXQQIGxnkAp/eOdaUddvk/0oKL/EZLmq9vv4zhQ==}
+  clockgrove@0.634.0:
+    resolution: {integrity: sha512-kLWLQNgVxkEwmDAd0I1pHTYk+2xKrbIPeNKrNxYDjCnzqgYqNi5RpgvoxuB4bv4GIFFqVvFjnaU4T/RdpXNq3A==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
@@ -1911,7 +1911,7 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@clockgrove/client@0.191.0': {}
+  '@clockgrove/client@0.199.0': {}
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
 
@@ -2585,7 +2585,7 @@ snapshots:
 
   client-only@0.0.1: {}
 
-  clockgrove@0.616.0(wrangler@4.176.0(@types/node@26.6.12)):
+  clockgrove@0.634.0(wrangler@4.176.0(@types/node@26.6.12)):
     optionalDependencies:
       wrangler: 4.176.0(@types/node@26.6.12)
 

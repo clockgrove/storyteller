@@ -11,9 +11,10 @@ function scripted(town: boolean) {
   const instructions = readFileSync(new URL("../../../template/agent/instructions.md", import.meta.url), "utf8");
   type Message = [string, object, string?];
   const act = (step: string, reply?: string): Message => ["act", { steps: [{ do: step }], leftOut: [] }, reply];
-  const script: Message[] = [["start", {}, "A way leads north."]];
-  if (town) script.push(["start", {}]);
-  else script.push(["invite", {}], ["join", {}]);
+  const welcome = "A way leads north.";
+  const script: Message[] = [["start", {}, welcome]];
+  if (town) script.push(["start", {}, welcome]);
+  else script.push(["invite", {}], ["join", {}, welcome]);
   script.push(act("say: red flag"), act("say: blue flag", "They said red flag."));
   if (town) script.push(["look", {}, "Blue flag."], act("say: silver comet"), ["look", {}, "They said silver comet."]);
   else script.push(["undo", {}], ["look", {}], ["undo", { answer: "agree" }]);

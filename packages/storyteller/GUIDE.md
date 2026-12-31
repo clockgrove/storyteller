@@ -114,7 +114,7 @@ A live world is a shared place that runs on its own clock, where people meet, ta
 export default world({ url: "https://town.example/mcp", live: true });
 ```
 
-The world must run Clockgrove 0.616.0 or later and let guests into its shared space: `sharedGuests: true` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md).
+The world must run Clockgrove 0.634.0 or later and let guests into its shared space: `sharedGuests: true` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md).
 
 - Each reply first tells what happened since the player's last message, as past. Then the player's words are acted on in the place as it is now. If the person they answer has left, nothing is said to an empty place, and the player hears that.
 - Unless you set up [away news](#away-news) and the player asks for it, the storyteller writes only when the player does. It sends the world nothing on its own while a player is quiet, and it has no timeout of its own. The world decides whether a quiet guest stays, moves or has to go, and the storyteller passes that on. A guest the world took out is told so, nothing they wrote is done, and they go back in only when they ask to.
@@ -128,7 +128,7 @@ Without `live`, the package uses `play_start` for a private world. A friend ente
 
 ### Away news
 
-For live guests on Clockgrove 0.616.0 or later with news enabled, list the app's HTTPS origin with the world operator. Give the channel a private way to post to the verified sender. Use the same setup in the agent and its HTTP handler.
+For live guests on Clockgrove 0.634.0 or later with news enabled, list the app's HTTPS origin with the world operator. Give the channel a private way to post to the verified sender. Use the same setup in the agent and its HTTP handler.
 
 ```ts
 import { awayNews } from "@clockgrove/storyteller/away";
