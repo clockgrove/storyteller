@@ -19,12 +19,8 @@ test("move radio follows the lighthouse reply on phone and browser", async t => 
   const ctx = (turn: number) => ({ ...from(sender, turn), conversation: { channel: { kind: "channel:phone" } } });
   const reader = { authenticator: "access-code", principalId: "reader" };
   const web = (turn: number) => ({ ...from(reader, turn, "web"), conversation: { channel: { kind: "channel:web" } } });
-  await player.start(ctx(1));
+  await player.start(ctx(0));
   await player.start(web(1));
-  const on = await player.media(ctx(2), { sound: "on", pictures: "off" });
-  assert.equal(on.cannot, undefined);
-  const act = (n: number, ...actions: string[]) => player.act(actions.map(action => ({ do: action })), ctx(n));
-  const first = await act(3, "say: red sails");
   const heard: string[] = [];
   const hands: Hands = {
     post: async words => void heard.push(words),
@@ -32,6 +28,15 @@ test("move radio follows the lighthouse reply on phone and browser", async t => 
   };
   const work: Promise<unknown>[] = [];
   const send = (answer: Json) => deliver({ text: "Words", ticket: ticketIn(answer), secret }, hands, job => work.push(job));
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 60_000 });
+  await send(await player.news(ctx(1)));
+  await Promise.all(work);
+  assert.deepEqual(heard.splice(0), ["Words", "sea wind"]);
+  t.mock.timers.reset();
+  const on = await player.media(ctx(2), { sound: "on", pictures: "off" });
+  assert.equal(on.cannot, undefined);
+  const act = (n: number, ...actions: string[]) => player.act(actions.map(action => ({ do: action })), ctx(n));
+  const first = await act(3, "say: red sails");
   const ticket = openTicket(ticketIn(first)!, secret)!;
   assert.equal(typeof ticket.radio?.[0], "string");
   assert.ok(!JSON.stringify(toModelOutput(first)).includes(String(ticket.radio![0])));
@@ -63,9 +68,4 @@ test("move radio follows the lighthouse reply on phone and browser", async t => 
   await send(await player.media(ctx(9), { play: true }));
   await Promise.all(work);
   assert.deepEqual(heard, ["Words", "Words", "Words", "sea wind"]);
-  await player.media(ctx(10), { sound: "some" });
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 60_000 });
-  await send(await player.news(ctx(11)));
-  await Promise.all(work);
-  assert.deepEqual(heard.slice(4), ["Words", "sea wind"]);
 });
