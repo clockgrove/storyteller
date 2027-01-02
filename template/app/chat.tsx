@@ -6,6 +6,36 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Media, ticketIn } from "./media.tsx";
 import { paragraphs } from "./paragraphs.ts";
 import { explain } from "./problem.ts";
+import { welcome } from "./welcome.ts";
+
+function useWorld() {
+  const [world, setWorld] = useState(welcome);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/world", { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) return;
+        const details: typeof welcome = await response.json();
+        if (controller.signal.aborted) return;
+        document.title = details.name;
+        setWorld(details);
+      })
+      .catch(() => {}); // The owner's welcome and the start button already work.
+    return () => controller.abort();
+  }, []);
+
+  return world;
+}
+
+function Welcome({ world, start }: { world: typeof welcome; start: () => void }) {
+  return (
+    <header>
+      <h1>{world.name}</h1>
+      <p>{world.purpose}</p>
+      <button className="play" onClick={start} type="button">Start playing</button>
+    </header>
+  );
+}
 
 const SAVED = "storyteller-session";
 
@@ -29,6 +59,7 @@ export function Chat() {
 }
 
 function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: () => void }) {
+  const world = useWorld();
   const agent = useEveAgent({
     initialSession: sessionId ? { sessionId, streamIndex: 0 } : undefined,
     resume: sessionId !== null,
@@ -73,6 +104,9 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           atEnd.current = scrollHeight - scrollTop - clientHeight < 40;
         }}
       >
+        {agent.messages.length === 0 && agent.status === "idle" ? (
+          <Welcome world={world} start={() => say("Let's play")} />
+        ) : null}
         {agent.messages.flatMap((message, index) => {
           const words = paragraphs(message.parts).map((text, n) => (
             <p className={message.role} key={`${message.id}-${n}`}>
@@ -96,11 +130,6 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
         ) : null}
         <div ref={end} />
       </div>
-      {agent.messages.length === 0 && agent.status === "idle" ? (
-        <button className="play" onClick={() => say("Let's play")} type="button">
-          Start playing
-        </button>
-      ) : null}
       <form onSubmit={submit}>
         <input aria-label="Message" autoComplete="off" disabled={agent.status === "resuming"} name="text" placeholder="Say what you want to do" />
         <button type="submit">Send</button>

@@ -37,7 +37,11 @@ export default defineEval({
       t.check(reply, satisfies((said) => !/cave\.|visitor-|guest|[0-9a-f]{16}/i.test(String(said)), "shows no id"));
     }
     t.succeeded();
-    t.calledTool("world__act", { output: (output: unknown) => ((output as { steps?: { gameOver?: string }[] }).steps ?? []).some((step) => step.gameOver === "won") });
+    // The world tells the win as one of the things that happened after the last move.
+    t.calledTool("world__act", {
+      output: (output: unknown) => ((output as { steps?: { meanwhile?: { what?: string }[] }[] }).steps ?? [])
+        .some(({ meanwhile = [] }) => meanwhile.some(({ what }) => what?.includes("You won."))),
+    });
     t.check(reply, satisfies((said) => /\bw[oi]n/i.test(String(said)), "says they won"));
   },
 });

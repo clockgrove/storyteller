@@ -172,8 +172,8 @@ importers:
   packages/storyteller:
     dependencies:
       '@clockgrove/client':
-        specifier: 0.199.0
-        version: 0.199.0
+        specifier: 0.207.0
+        version: 0.207.0
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
@@ -194,8 +194,8 @@ importers:
         specifier: ^7.1.20
         version: 7.1.21(zod@4.6.7)
       clockgrove:
-        specifier: 0.634.0
-        version: 0.634.0(wrangler@4.176.0(@types/node@26.6.12))
+        specifier: 0.717.0
+        version: 0.717.0(wrangler@4.176.0(@types/node@26.6.12))
       eve:
         specifier: 1.29.0
         version: 1.29.0(@linqapp/sdk@0.47.1)(ai@7.1.21(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -226,9 +226,15 @@ importers:
       '@clockgrove/storyteller':
         specifier: 0.4.1
         version: link:../packages/storyteller
+      '@fontsource-variable/literata':
+        specifier: ^6.0.3
+        version: 6.0.3
       '@linqapp/sdk':
         specifier: ^0.47.1
         version: 0.47.1
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
       '@resvg/resvg-wasm':
         specifier: 2.6.2
         version: 2.6.2
@@ -291,8 +297,8 @@ packages:
     resolution: {integrity: sha512-DjOYOdZ3dzi5aexmgNpea2TXVOCFqgnfpMmOovSzo8QOXwVLHI4PiG6Xm6YPL283bcPzJ/lfv1QTtdD0HnzTmg==}
     engines: {node: '>=22'}
 
-  '@clockgrove/client@0.199.0':
-    resolution: {integrity: sha512-SwRD1uWqX2YYkp2pPHD/wP+1DPpHUns9Fp4zPtZZ0XXLlF4cm8ZCSmbmDkAiluv8aIQgPGNqWE/dpHK1n60vTw==}
+  '@clockgrove/client@0.207.0':
+    resolution: {integrity: sha512-4J4r8K9ABwOevE8t9sw7UrbVWXGpjy5pfN6HUmEvon+fgUPHP+nKfCUQlpFJKlzdeLFsd2RwmFEnnOfTCvulHQ==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -513,6 +519,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource-variable/literata@6.0.3':
+    resolution: {integrity: sha512-WEN+d/U9qlnGgQKlkqvzsGt8/g597AjN5rz2zWXiFykJFkqBV3yndy9kJjsE/o7BgU6mqcikxcv9/wrtIuZJ9A==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -1346,8 +1355,8 @@ packages:
   client-only@0.0.1:
     resolution: {integrity: sha512-IV3Ou0jSMzZrd3pZ48nLkT9DA7Ag1pnPzaiQhpW7c3RbcqqzvzzVu+L8gfqMp/8IM2MQtSiqaCxrrcfu8I8rMA==}
 
-  clockgrove@0.634.0:
-    resolution: {integrity: sha512-kLWLQNgVxkEwmDAd0I1pHTYk+2xKrbIPeNKrNxYDjCnzqgYqNi5RpgvoxuB4bv4GIFFqVvFjnaU4T/RdpXNq3A==}
+  clockgrove@0.717.0:
+    resolution: {integrity: sha512-FalO4IOWCjuQ2QBtTR5DNkIzvNns/JUWmaXCUb7YRXB/CAgffsUgMmgLYazpM8HWkwIzpVUL6VM4r4Czk6V7mA==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
@@ -1911,7 +1920,7 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@clockgrove/client@0.199.0': {}
+  '@clockgrove/client@0.207.0': {}
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
 
@@ -2031,6 +2040,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
+
+  '@fontsource-variable/literata@6.0.3': {}
 
   '@img/colour@1.1.0': {}
 
@@ -2585,7 +2596,7 @@ snapshots:
 
   client-only@0.0.1: {}
 
-  clockgrove@0.634.0(wrangler@4.176.0(@types/node@26.6.12)):
+  clockgrove@0.717.0(wrangler@4.176.0(@types/node@26.6.12)):
     optionalDependencies:
       wrangler: 4.176.0(@types/node@26.6.12)
 
