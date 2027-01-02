@@ -1,4 +1,4 @@
-import { deliveryFor } from "@clockgrove/storyteller/media";
+import { deliveryFor, helpFor } from "@clockgrove/storyteller/media";
 
 import { playerFrom } from "../../../lib/access.ts";
 import { LIVE } from "../../../lib/world.ts";
@@ -15,16 +15,20 @@ export async function POST(request: Request) {
     : { authenticator: "local-dev", principalId: "local-dev" };
   const body = await request.json().catch(() => null);
   if (typeof body?.ticket !== "string" || typeof body.sessionId !== "string") return denied();
+  if (body.help === true) {
+    const words = helpFor(body.ticket, process.env.STORYTELLER_SECRET, sender, body.sessionId);
+    return words ? Response.json(words, { headers: { "Cache-Control": "private, no-store" } }) : denied();
+  }
   const deliver = deliveryFor(body.ticket, process.env.STORYTELLER_SECRET ?? "", sender, body.sessionId, LIVE);
   if (!deliver) return denied();
 
   // Each line is complete on its own. A radio play can arrive minutes after a drawing.
   const stream = new ReadableStream({
     async start(controller) {
-      const write = (words: string, file?: { bytes: Uint8Array; type: string }) => {
+      const write = (words: string, file?: { bytes: Uint8Array; type: string; caption?: string; conditions?: string }) => {
         if (!file && !words) return;
         const data = file && Buffer.from(file.bytes).toString("base64");
-        controller.enqueue(Buffer.from(JSON.stringify({ words, type: file?.type, data }) + "\n"));
+        controller.enqueue(Buffer.from(JSON.stringify({ words, type: file?.type, data, caption: file?.caption, conditions: file?.conditions }) + "\n"));
       };
       await deliver({
         post: async (text, picture) => write(picture?.alt ?? text, picture),

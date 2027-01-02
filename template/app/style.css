@@ -39,3 +39,6 @@ form { display: flex; gap: 0.5rem; }
 .waiting { color: var(--muted); }
 .messages img, .messages audio { align-self: flex-start; flex: none; max-width: 100%; }
 .messages img { height: auto; border-radius: 1rem; }
+
+.help { align-self: stretch; white-space: pre-wrap; overflow-wrap: anywhere; border: 2px solid currentColor; padding: 1rem; border-radius: .5rem; }
+.help a { color: inherit; text-decoration: underline; }

@@ -13,7 +13,7 @@
     "eval": "eve eval"
   },
   "dependencies": {
-    "@clockgrove/storyteller": "0.4.2",
+    "@clockgrove/storyteller": "0.5.0",
     "@fontsource-variable/literata": "^6.0.3",
     "@linqapp/sdk": "^0.47.1",
     "@modelcontextprotocol/client": "2.6.0",
@@ -22,6 +22,8 @@
     "ai": "^7.1.20",
     "dejavu-fonts-ttf": "2.37.3",
     "eve": "1.29.0",
+    "libphonenumber-js": "^1.13.19",
+    "linkifyjs": "^4.4.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

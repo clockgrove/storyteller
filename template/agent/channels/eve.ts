@@ -15,6 +15,7 @@ const texting = {
   shows: "Words, pictures and sound from the world.",
   media: { pictures: true, sound: true },
   group: false,
+  privateHelp: true,
   who: "sure" as const,
   // The chat page shows an invitation apart from the reply.
   invites: {},
@@ -32,6 +33,7 @@ const longForm = {
   shows: "Words, pictures and sound from the world.",
   media: { pictures: true, sound: true },
   group: false,
+  privateHelp: true,
   who: "sure" as const,
   invites: {},
 };

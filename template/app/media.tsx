@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 interface Item {
   words: string;
+  caption?: string;
+  conditions?: string;
   type?: string;
   data?: string;
 }
@@ -32,12 +34,20 @@ async function receive(sessionId: string, ticket: string, show: (item: Item) => 
 }
 
 function File({ item, onLayout }: { item: Item; onLayout: () => void }) {
+  const conditionId = useId();
   const [failed, setFailed] = useState(item.data === "");
   useLayoutEffect(onLayout, [onLayout, failed]);
   const { words, type, data } = item;
   const source = !failed && data && `data:${type};base64,${data}`;
   if (source && type?.startsWith("image/")) {
-    return <img alt={words} src={source} onLoad={onLayout} onError={() => setFailed(true)} />;
+    return (
+      <>
+        <img alt={words} src={source} onLoad={onLayout} onError={() => setFailed(true)}
+          aria-describedby={item.conditions ? conditionId : undefined} />
+        {item.caption && <small>{item.caption}</small>}
+        {item.conditions && <span hidden id={conditionId}>{item.conditions}</span>}
+      </>
+    );
   }
   if (type?.startsWith("audio/")) {
     return (
