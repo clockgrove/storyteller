@@ -113,12 +113,77 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   }, requestsPerMinute);
   await leavePhoto(world.url);
   const { site, model, log } = await app(t, world.url);
+  const viewport = { width: 390, height: 844 };
+  const sleeper = await browser.newPage({ viewport });
+  const resources: string[] = [];
+  sleeper.on("request", request => {
+    if (["font", "image"].includes(request.resourceType())) resources.push(request.url());
+  });
+  let asleep = true;
+  const wake = Promise.withResolvers<void>();
+  const methods = new Set<unknown>();
+  const discovery: NonNullable<typeof world.discovery> = ({ method, id }, res) => {
+    methods.add(method);
+    if (asleep) {
+      wake.resolve();
+      res.writeHead(503).end();
+    } else {
+      assert.equal(method, "server/discover");
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        jsonrpc: "2.0", id, result: {
+          supportedVersions: ["2026-07-28"], capabilities: { tools: {} },
+          serverInfo: { name: "clockgrove-player", title: "The Quiet Shore", version: "1" },
+          instructions: "Purpose: Find a home for your crew.\nKeep narrator notes private.",
+        },
+      }));
+    }
+    return true;
+  };
+  world.discovery = discovery;
+  const fallback = sleeper.waitForResponse("**/api/world");
+  await sleeper.goto(site);
+  await wake.promise;
+  await (await fallback).finished();
+  assert.equal(await sleeper.title(), "A World of Your Own");
+  assert.equal(await sleeper.locator("h1").innerText(), await sleeper.title());
+  assert.equal(await sleeper.locator("header p").innerText(),
+    "Explore a story by telling the storyteller what you want to do. The world changes with your choices.");
+  const start = sleeper.getByRole("button", { name: "Start playing" });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await sleeper.emulateMedia({ colorScheme });
+    assert.equal(await sleeper.evaluate(async () => {
+      await document.fonts.ready;
+      const root = document.documentElement;
+      const chat = document.querySelector(".messages")!;
+      return Array.from(document.fonts).some(font => font.family === "Literata" && font.status === "loaded") &&
+        getComputedStyle(document.body).fontFamily.startsWith("Literata") &&
+        root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight &&
+        chat.scrollWidth <= chat.clientWidth && chat.scrollHeight <= chat.clientHeight;
+    }), true);
+    for (const element of [sleeper.locator("h1"), sleeper.locator("header p"), start, sleeper.getByLabel("Message")]) {
+      const box = await element.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= viewport.height && box.x >= 0 && box.x + box.width <= viewport.width);
+    }
+  }
+  assert.ok(resources.length && resources.every(url => url.startsWith(site + "/") && url.endsWith(".woff2")));
+  assert.ok([...methods].every(method => method === "server/discover" || method === "initialize"));
+  world.discovery = undefined;
+  await start.click();
+  await sleeper.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
+  await sleeper.close();
+
   const guest = await browser.newPage();
+  asleep = false;
+  world.discovery = discovery;
   await guest.goto(site);
+  await guest.getByRole("heading", { name: "The Quiet Shore" }).waitFor();
+  assert.equal(await guest.title(), "The Quiet Shore");
+  assert.equal(await guest.locator("header p").innerText(), "Find a home for your crew.");
+  world.discovery = undefined;
   await say(guest, "Hi, I'm Ada");
   await guest.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
   await guest.close();
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport });
   const other = await browser.newPage();
   const enter = async (guest: Page) => {
     const result = await guest.request.post(site + "/api/enter", { form: { code }, maxRedirects: 0 });
@@ -139,6 +204,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
         chat.scrollWidth === chat.clientWidth && document.documentElement.scrollWidth <= innerWidth;
     }), true);
   }
+  await page.setViewportSize(viewport);
   await say(page, "do view or play photograph");
   await page.getByAltText("Red sails.").waitFor();
   const response = page.waitForResponse("**/api/media");
@@ -166,6 +232,11 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   slow.resolve();
   const clip = page.locator("audio").first();
   await clip.waitFor();
+  assert.equal(await page.evaluate(() => {
+    const chat = document.querySelector(".messages")!;
+    return chat.scrollWidth === chat.clientWidth && document.documentElement.scrollWidth <= innerWidth &&
+      Array.from(chat.querySelectorAll("img,audio")).every(file => file.clientWidth <= chat.clientWidth);
+  }), true);
   await page.getByText("Wind in the Chart gallery.", { exact: true }).waitFor();
   assert.equal(await clip.evaluate(async (element: HTMLAudioElement) => {
     const stopped = element.paused;

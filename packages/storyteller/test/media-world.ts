@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 
@@ -12,13 +12,14 @@ const uploads = { limitMicrousd: 1, allowanceMicrousd: 1000, providers: { judge:
 
 /** World dev verifies the credential and produces the guest view. Supply prepared parts at that same HTTP boundary. */
 export async function mediaWorld(t: TestContext, parts: (form: string, answer: Json) => Promise<unknown[]> | unknown[] = prepared, requestsPerMinute?: number) {
-  const backend = { calls: [] as string[], turns: [] as Json[], budget: { spent: false } };
+  const backend = { calls: [] as string[], turns: [] as Json[], budget: { spent: false }, discovery: undefined as undefined | ((body: Json, res: ServerResponse) => boolean) };
   const engine = await world(t, async () => new Response(), false, uploads, requestsPerMinute);
   const server = createServer(async (req, res) => {
     backend.calls.push(req.url!.split("?")[0]!);
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks);
+    if (backend.discovery && req.url === "/mcp" && body.length && backend.discovery(JSON.parse(body.toString()), res)) return;
     const headers = new Headers();
     for (const key of ["authorization", "content-type", "accept", "mcp-session-id"]) {
       const value = req.headers[key];
