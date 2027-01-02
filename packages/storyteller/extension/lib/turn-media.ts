@@ -18,7 +18,7 @@ const inWords = (why: string): Availability => ({ forms: [], refused: Object.fro
 export const NONE = inWords(NO_MEDIA);
 export const UNASKED = inWords("The world couldn't be asked for pictures and sound just now, so it comes in words. They can ask again in a minute.");
 
-async function visitor(at: GameAt, signal: AbortSignal) {
+async function visitor(at: GameAt, signal: AbortSignal, painting = false) {
   const scope = await scopeOf(at, signal);
   const base = new URL(".", at.mcp);
   const client = new WorldClient(base.origin, {
@@ -26,6 +26,12 @@ async function visitor(at: GameAt, signal: AbortSignal) {
       const endpoint = new URL(input instanceof Request ? input.url : input);
       if (endpoint.origin !== base.origin) throw new Error("Unexpected world address");
       endpoint.pathname = base.pathname + endpoint.pathname.slice(1);
+      // Client 0.216 rejects clip on painting replies. Use its pictures decoder
+      // (the same shape plus clip), preserving the requested form on the wire.
+      if (painting && typeof init?.body === "string") {
+        const body = JSON.parse(init.body);
+        if (body.turnMedia === "pictures") init = { ...init, body: JSON.stringify({ ...body, turnMedia: "painting" }) };
+      }
       const response = await fetch(endpoint, { ...init, redirect: "error" });
       // The SDK exposes the refusal status but drops Retry-After.
       if (response.status === 429 || response.status === 503) {
@@ -138,23 +144,27 @@ export function trackDelivery(token: string) {
   const game = active.get(token) ?? { controller: new AbortController(), deliveries: 0 };
   active.set(token, game);
   game.deliveries++;
-  return () => {
-    if (--game.deliveries === 0) active.delete(token);
+  return {
+    signal: game.controller.signal,
+    release() {
+      if (--game.deliveries === 0 && active.get(token) === game) active.delete(token);
+    },
   };
 }
 
 export function endCollection(token: string) {
-  active.get(token)?.controller.abort();
+  const game = active.get(token);
+  active.delete(token);
+  game?.controller.abort();
 }
 
-async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, thread: string, clip: string, deadline: number, form: TurnMediaForm) {
+async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, thread: string, clip: string, deadline: number, form: TurnMediaForm, ended: AbortSignal) {
   const world = at.mcp;
   const key = JSON.stringify([world, thread, clip]);
   if (clips.has(key)) return [];
   clips.add(key);
-  const ended = active.get(at.token)?.controller.signal;
   const timeout = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
-  const signal = ended ? AbortSignal.any([ended, timeout]) : timeout;
+  const signal = AbortSignal.any([ended, timeout]);
   let collected = false;
   try {
     while (!signal.aborted && Date.now() < deadline) {
@@ -166,9 +176,10 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, t
         if (result.clip === clip) continue;
         if (result.clip) break;
         if (signal.aborted || Date.now() >= deadline) break;
-        collected = result.content.some(part => part.type === (form === "pictures" ? "image" : "audio"));
+        collected = result.content.some(part => part.type === (form === "pictures" || form === "painting" ? "image" : "audio"));
         return result.content;
       } catch (error) {
+        if (signal.aborted || Date.now() >= deadline) break;
         if (!(error instanceof ApiRefusal) || (error.status !== 429 && error.status < 500)) throw error;
         if (!retryAt.has(world)) slowDown(world, null);
       }
@@ -181,25 +192,25 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, t
   }
 }
 
-export async function readMedia(at: GameAt, form: TurnMediaForm, thread = "", handle?: string, deadline = Date.now() + RADIO_WAIT): Promise<MediaParts> {
+export async function readMedia(at: GameAt, form: TurnMediaForm, thread: string, ended: AbortSignal, handle?: string, deadline = Date.now() + RADIO_WAIT): Promise<MediaParts> {
   const remaining = Math.max(0, deadline - Date.now());
   const signal = AbortSignal.timeout(form === "pictures" || form === "sound" ? Math.min(15_000, remaining) : remaining);
-  const guest = await visitor(at, signal);
-  const result = handle ? { clip: handle, content: [] } : await guest.read({ turnMedia: form });
+  const guest = await visitor(at, signal, form === "painting");
+  const result = handle ? { clip: handle, content: [] } : await guest.read({ turnMedia: form === "painting" ? "pictures" : form });
   const place = "answer" in result ? picturePlace(result.answer) : undefined;
   const { clip } = result;
   if (!clip) return parts(result.content, place);
   // Keep the scope and place from this answer. Only the first read has a short timeout.
   const pending = async () => {
     try {
-      return parts(await collect(guest, at, thread, clip, deadline, form), place);
+      return parts(await collect(guest, at, thread, clip, deadline, form, ended), place);
     } catch (error) {
       // Collection already logged a single, data-free failure. Preserve radio refusal notices.
       if (form === "radio") throw error;
       return { words: "" };
     }
   };
-  return form === "pictures" ? { place, words: "", pending } : pending();
+  return form === "pictures" || form === "painting" ? { place, words: "", pending } : pending();
 }
 
 type Guest = Awaited<ReturnType<typeof visitor>>;

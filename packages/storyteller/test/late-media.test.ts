@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 
-import { deliver } from "../extension/lib/media.ts";
+import { playerOf, seatOf } from "../extension/lib/player.ts";
+import { texter } from "./fake-world.ts";
+import { deliver, deliveryFor } from "../extension/lib/media.ts";
 import { sealTicket, type Ticket } from "../extension/lib/ticket.ts";
 import * as media from "../extension/lib/turn-media.ts";
 import { prepared, PLACE, TURN, UNPAINTED } from "./world-media.ts";
@@ -29,23 +31,34 @@ function delayed(t: TestContext, form = "pictures", id = turn) {
   const errors: string[] = [];
   t.mock.method(console, "error", (line: string) => errors.push(line));
   const work: Promise<unknown>[] = [];
-  const state = { ready: false, unavailable: false, painted: false, endOnPost: false };
-  const game = { mcp: "https://world.test/mcp", gameId: "cave", token: t.name };
+  const state = {
+    painting: Promise.resolve(), latePainting: false, holdPoll: false, withRadio: false,
+    ready: false, unavailable: false, painted: false, endOnPost: false,
+  };
+  const game = { mcp: "https://world.test/mcp?case=" + encodeURIComponent(t.name), gameId: "cave", token: t.name };
   t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     if (url.pathname.endsWith("/guest")) return Response.json({ scope });
     const { turnMedia, clip } = JSON.parse(String(init.body));
     requests.push([Date.now(), url.pathname, turnMedia, clip]);
     if (init.signal?.aborted) throw init.signal.reason;
+    if (clip && state.holdPoll) {
+      return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)));
+    }
+    if (turnMedia === "painting") {
+      await state.painting;
+      if (state.latePainting) return Response.json({ version: 1, answer, content: [], clip: id });
+      return Response.json({ version: 1, answer, content: state.painted ? prepared("painting", answer) : UNPAINTED });
+    }
+    if (state.withRadio && turnMedia === "radio" && !clip) return Response.json({ version: 1, answer, content: prepared("radio", answer) });
     const content = state.ready ? prepared(form, answer) : [];
     if (clip && state.unavailable) return Response.json({ version: 1, content: [{ type: "text", text: "Unavailable" }] });
-    if (turnMedia === "painting") return Response.json({ version: 1, answer, content: state.painted ? prepared("painting", answer) : UNPAINTED });
     return Response.json({ version: 1, ...(!clip && { answer }), ...(!state.ready && { clip: id }), content });
   });
   async function send(text: string, picture: Ticket["picture"] = form === "pictures" ? "pictures" : null) {
     const secret = "test";
     const ticket = sealTicket({
       thread: t.name, game, picture, react: false, sending: [], found: null,
-      voiced: form === "radio", clip: form === "sound" ? { asked: false } : null,
+      voiced: state.withRadio || form === "radio", clip: form === "sound" ? { asked: false } : null,
     }, secret);
     let posted = false;
     const delivery = deliver({ text, ticket, secret }, {
@@ -71,7 +84,7 @@ function delayed(t: TestContext, form = "pictures", id = turn) {
       await flush();
     }
   }
-  return { state, messages, requests, errors, send, advance, finish: () => Promise.all(work) };
+  return { game, state, messages, requests, errors, send, advance, finish: () => Promise.all(work) };
 }
 
 const drawing = "A drawing of the hall.";
@@ -180,3 +193,90 @@ test("world pace leaves words immediate and spaces retries", async t => {
   await w.finish();
   assert.deepEqual(w.requests, [[0, route, "sound", undefined], ...[1500, 3000, 4500].map(ms => [ms, route, "radio", turn])]);
 });
+
+test("terminal collection abort cannot throttle another guest", async t => {
+  const w = delayed(t);
+  w.state.holdPoll = true;
+  await w.send("First");
+  await w.advance();
+  media.endCollection(t.name);
+  await flush();
+  w.game.token = "another guest";
+  w.state.holdPoll = false;
+  await w.send("Second");
+  w.state.ready = true;
+  await w.advance();
+  assert.deepEqual(w.requests.at(-1), [3000, route, "radio", turn]);
+  await w.finish();
+  assert.deepEqual(w.messages, [["First"], ["Second"], ["", drawing]]);
+});
+
+test("terminal collection allows a same-token return during an old painting", async t => {
+  const w = delayed(t);
+  const held = Promise.withResolvers<void>();
+  w.state.painting = held.promise;
+  await w.send("Before", "painting");
+  media.endCollection(t.name);
+  await w.send("After");
+  held.resolve();
+  w.state.ready = true;
+  await w.advance();
+  await w.finish();
+  assert.deepEqual(w.messages, [["Before"], ["After"], ["", drawing]]);
+});
+
+test("place sound cannot block radio on the same ticket", async t => {
+  const w = delayed(t, "sound");
+  w.state.withRadio = true;
+  await w.send("Both");
+  const immediate = w.messages.slice();
+  w.state.ready = true;
+  await w.advance();
+  await w.finish();
+  assert.deepEqual(immediate, [["Both"], [TURN]]);
+  assert.deepEqual(w.messages, [["Both"], [TURN], [PLACE]]);
+});
+
+test("painting fallback uses the painting answer's drawing id by text", async t => {
+  const w = delayed(t);
+  w.state.latePainting = true;
+  await w.send("Look", "painting");
+  w.state.ready = true;
+  await w.advance();
+  await w.finish();
+  assert.deepEqual(w.requests, [[0, route, "painting", undefined], [1500, route, "radio", turn]]);
+  assert.deepEqual(w.messages, [["Look"], ["", drawing]]);
+});
+
+for (const painted of [false, true]) {
+  test("browser painting fallback collects during a slow " + (painted ? "success" : "refusal"), async t => {
+    const w = delayed(t);
+    const held = Promise.withResolvers<void>();
+    w.state.painting = held.promise;
+    w.state.painted = painted;
+    const sender = texter("+15551234567");
+    const secret = "a secret of the owner's own";
+    const thread = "storyteller:game:" + seatOf(playerOf(sender), secret) + ":" + t.name;
+    const ticket = sealTicket({
+      thread, game: w.game, picture: "painting", canDraw: true, react: false,
+      sending: [], found: null, voiced: false, clip: null,
+    }, secret);
+    const pictures: string[] = [];
+    const delivery = deliveryFor(ticket, secret, sender, t.name, false)!({
+      post: async (_, image) => { if (image) pictures.push(image.alt); },
+    });
+    await flush();
+    await w.advance();
+    w.state.ready = true;
+    await w.advance();
+    assert.deepEqual(pictures, []);
+    w.state.unavailable = true;
+    t.mock.timers.tick(120_000);
+    held.resolve();
+    await flush();
+    await w.advance();
+    await delivery;
+    assert.deepEqual(w.requests.slice(2), [[1500, route, "radio", turn], [3000, route, "radio", turn]]);
+    assert.deepEqual(pictures, [painted ? "Made by AI. A painting of the hall." : drawing]);
+  });
+}

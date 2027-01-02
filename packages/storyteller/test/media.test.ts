@@ -604,3 +604,43 @@ test("a missing or short secret leaves the phone in words and tells only the own
   for (const call of warnings.mock.calls) assert.match(String(call.arguments[0]), /STORYTELLER_SECRET.*16 characters/);
   assert.deepEqual(cave.mediaRequests, []);
 });
+
+test("terminal collection stops when the table learns the guest is gone", async t => {
+  const world = await fakeCave();
+  t.after(() => world.close());
+  world.media = { forms: ["pictures"], refused: {} };
+  const ada = phone({ url: world.url });
+  await ada.says(ada.start);
+  const original = globalThis.fetch;
+  const clip = "turn-" + "dc".repeat(16);
+  const reads: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    if (url.pathname !== "/v1/runtime/visitors/turn") return original(url, init);
+    const request = JSON.parse(String(init.body));
+    if (request.clip) {
+      reads.push(request.clip);
+      return Response.json({ version: 1, content: [], clip });
+    }
+    const response = await original(url, init);
+    if (request.turnMedia !== "pictures") return response;
+    return Response.json({ ...await response.json(), content: [], clip });
+  });
+  const errors: string[] = [];
+  t.mock.method(console, "error", (line: string) => errors.push(line));
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  await ada.text(ada.act("go mouth"));
+  const poll = async () => {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(1500);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  };
+  await poll();
+  assert.deepEqual(reads, [clip]);
+  world.games.at(-1)!.visitors.length = 0;
+  assert.equal((await ada.text(ada.chat)).error, "guest-gone");
+  await poll();
+  assert.deepEqual(reads, [clip]);
+  await Promise.all(ada.late);
+  assert.deepEqual(errors.filter(line => line.startsWith("The storyteller")), ["The storyteller could not collect pending turn media."]);
+  assert.deepEqual(ada.sent.filter(item => item.words), [{ words: "Words." }, { words: "Words." }]);
+});
