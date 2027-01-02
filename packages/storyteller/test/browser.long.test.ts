@@ -332,9 +332,16 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await say(page, "how does it sound?");
   await asked.promise;
   await say(page, "stop pictures please");
+  const reading = page.getByText("how does it sound?", { exact: true });
+  const line = await reading.evaluate(node => node.getBoundingClientRect().top);
   slow.resolve();
   const clip = page.locator("audio").first();
   await clip.waitFor();
+  await clip.evaluate(async (audio: HTMLAudioElement) => {
+    if (!audio.readyState) await new Promise(resolve => audio.addEventListener("loadedmetadata", resolve, { once: true }));
+    await new Promise(requestAnimationFrame);
+  });
+  assert.equal(await reading.evaluate(node => node.getBoundingClientRect().top), line);
   assert.equal(await page.evaluate(() => {
     const chat = document.querySelector(".messages")!;
     return chat.scrollWidth === chat.clientWidth && document.documentElement.scrollWidth <= innerWidth &&

@@ -68,12 +68,13 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     },
   });
   const pane = useRef<HTMLDivElement>(null);
+  const latestPlayer = useRef<HTMLParagraphElement>(null);
   const following = useRef(true);
   const placed = useRef(0);
   useLayoutEffect(() => {
     const chat = pane.current;
     if (!chat || !following.current) return;
-    const player = Array.from(chat.querySelectorAll(".user")).at(-1);
+    const player = latestPlayer.current;
     // The browser clamps the first bubble's position to the end for a short reply.
     const start = player?.nextElementSibling ?? player ?? chat.firstElementChild;
     if (!start) return;
@@ -87,6 +88,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     following.current = true;
     void agent.send(text, { metadata: { page } }).catch(() => {});
   };
+  const playerIndex = agent.messages.findLastIndex(message => message.role === "user");
   const tickets = new Map<string, string>();
   for (const message of agent.messages) {
     const turn = message.metadata?.turnId;
@@ -117,7 +119,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
         ) : null}
         {agent.messages.flatMap((message, index) => {
           const words = paragraphs(message.parts).map((text, n) => (
-            <p className={message.role} key={`${message.id}-${n}`}>
+            <p className={message.role} key={`${message.id}-${n}`} ref={index === playerIndex ? latestPlayer : undefined}>
               {text}
             </p>
           ));
