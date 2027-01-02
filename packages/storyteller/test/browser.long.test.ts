@@ -99,7 +99,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const slow = Promise.withResolvers<void>();
   const asked = Promise.withResolvers<void>();
   let fail = false;
-  // All five guests share one loopback quota and can make 119 requests in under a minute.
+  // The guests share one loopback quota and can make over 100 requests in under a minute.
   const requestsPerMinute = 240;
   const world = await mediaWorld(t, async (form, answer) => {
     if (form === "sound") {
@@ -130,7 +130,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
         jsonrpc: "2.0", id, result: {
           supportedVersions: ["2026-07-28"], capabilities: { tools: {} },
-          serverInfo: { name: "clockgrove-player", title: "The Quiet Shore", version: "1" },
+          _meta: { "io.modelcontextprotocol/serverInfo": { name: "clockgrove-player", title: "The Quiet Shore", version: "1" } },
           instructions: "Purpose: Find a home for your crew.\nKeep narrator notes private.",
         },
       }));
@@ -175,7 +175,9 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const guest = await browser.newPage();
   asleep = false;
   world.discovery = discovery;
+  const ready = guest.waitForResponse("**/api/world");
   await guest.goto(site);
+  assert.deepEqual(await (await ready).json(), { name: "The Quiet Shore", purpose: "Find a home for your crew." });
   await guest.getByRole("heading", { name: "The Quiet Shore" }).waitFor();
   assert.equal(await guest.title(), "The Quiet Shore");
   assert.equal(await guest.locator("header p").innerText(), "Find a home for your crew.");

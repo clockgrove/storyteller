@@ -9,6 +9,12 @@ function short(text: string | undefined, limit: number) {
   return value && value.length <= limit && !/[\r\n]/.test(value) ? value : undefined;
 }
 
+function introduction(text?: string) {
+  if (!text) return;
+  const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
+  return short(Array.from(sentences, part => part.segment).slice(0, 2).join(""), 240);
+}
+
 async function discover() {
   const client = new Client({ name: "storyteller", version: "0.1.0" }, { versionNegotiation: { mode: "auto" } });
   try {
@@ -23,7 +29,7 @@ async function discover() {
     const rules = client.getInstructions() ?? "";
     const name = short(info?.title, 80) ?? short(rules.match(/^World(?: name)?:[ \t]*(.+)$/im)?.[1], 80)
       ?? (service ? undefined : short(info?.name, 80));
-    const purpose = short(info?.description, 240) ?? short(rules.match(/^Purpose:[ \t]*(.+)$/im)?.[1], 240);
+    const purpose = introduction(info?.description) ?? introduction(rules.match(/^Purpose:[ \t]*(.+)$/im)?.[1]);
     return { name: name ?? welcome.name, purpose: purpose ?? welcome.purpose };
   } finally {
     await client.close();
