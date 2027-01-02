@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const engine = import.meta.resolve("clockgrove/clockgrove");
 
-function pack(directory: string, race: boolean, media: boolean) {
+function pack(directory: string, race: boolean, media: boolean, automatic: boolean) {
   // Reuse the released lighthouse and its seed. Only the clock and visitor rules differ.
   cpSync(new URL("../examples/fixture/", engine), directory, { recursive: true });
   const manifestPath = join(directory, "manifest.json");
@@ -52,12 +52,13 @@ function pack(directory: string, race: boolean, media: boolean) {
       },
     }),
     games: [{
-      id: "race", name: "Race", about: "Race to the gallery.", players: { min: 2, max: 2 }, start: { on: "players" },
+      id: "race", name: "Race", about: "Race to the gallery.",
+      players: { min: automatic ? 1 : 2, max: 2 }, start: { on: automatic ? "world" : "players" },
       endings: [{
         id: "lit", name: "Lit", how: race ? "Reach the gallery." : "Climb the tower.", says: "Lit!",
         when: { is: "player-in", space: race ? "beacon.upper" : "beacon.tower" }, result: "win",
       }],
-      turns: race ? undefined : {
+      turns: race || automatic ? undefined : {
         acts: ["move"], pieces: ["beacon.lamp"], leaveOnExit: false,
         phases: [{
           id: "sail", rule: "sealed", from: "everyone", conflicts: "none", missing: "hold",
@@ -95,7 +96,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, uploads?: object, requestsPerMinute?: number) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, uploads?: object, requestsPerMinute?: number, automatic = false) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -114,7 +115,7 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
   if (uploads) passEveryUpload(dir);
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads)),
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads), automatic),
     ...(requestsPerMinute === undefined ? [] : ["--requests-per-minute", String(requestsPerMinute)]),
     "--port", "0", "--client-origin", callback], {
     cwd: dir,

@@ -8,7 +8,7 @@ import { missingPostgres, world } from "./local-world.ts";
 test("private and live starts show only the public game introduction", {
   skip: !process.env.CI && missingPostgres && "PostgreSQL is not installed",
 }, async t => {
-  const { url } = await world(t, async () => new Response());
+  const { url } = await world(t, async () => new Response(), false, undefined, undefined, true);
   for (const live of [false, true]) {
     const players = table(() => ({ url, live }), savedState());
     const reply = await players.start(from(slack("ANN"), 0));
