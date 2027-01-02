@@ -20,7 +20,7 @@ When you arrive, you hear where you are, what you’re there to do and who can t
 
 ## Compatibility
 
-Use **eve 1.29.0** with **Node.js 24 or later** and a world running **Clockgrove 0.634.0 or later**. The template uses Node.js 26.x. If your agent uses another version of eve, switch to 1.29.0 before installing Storyteller.
+Use **eve 1.29.0** with **Node.js 24 or later** and a world running **Clockgrove 0.717.0 or later**. The template uses Node.js 26.x. If your agent uses another version of eve, switch to 1.29.0 before installing Storyteller.
 
 No agent yet? [Deploy the browser app](https://github.com/clockgrove/storyteller/blob/main/README.md#quick-start).
 
