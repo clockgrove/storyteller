@@ -33,6 +33,7 @@ export interface FakeCave {
   turns: { form: string }[];
   failures: Record<string, number>;
   painting: Promise<void>;
+  onRadio?: () => void;
   /** Paintings fail their check. */
   unpainted?: boolean;
   redirect?: string;
@@ -297,6 +298,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       const reason = cave.media.refused.voice as keyof typeof MEDIA_REFUSAL_SENTENCES;
       if (reason) content.push({ type: "text", text: "Radio play unavailable. " + MEDIA_REFUSAL_SENTENCES[reason] });
       else if ((cave.media.forms ?? forms).includes("radio") && !cave.failures.radio) {
+        cave.onRadio?.();
         const place = (value.look as Json).place as Json;
         const [caption, audio] = prepared("radio", { look: place });
         content.push({ type: "text", text: "Clip transcript: " + (caption as Json).text }, audio);

@@ -180,22 +180,34 @@ async function explainSilence(thread: string, sentence: string, hands: Hands): P
 const sounds = new Map<string, Promise<void>>();
 
 function queueSound(token: string, action: boolean, run: (deadline: number) => Promise<void>) {
-  const deadline = Date.now() + RADIO_WAIT;
   const previous = sounds.get(token);
   // Independent look requests still share the existing per-world polling pace.
-  if (!previous && !action) return run(deadline);
-  const start = () => run(deadline);
-  // Channel uploads and silence notices may never settle. Include them and
-  // time spent behind earlier jobs in this ticket's existing sound budget.
+  if (!previous && !action) return run(Date.now() + RADIO_WAIT);
+
   const expired = Promise.withResolvers<void>();
-  const timer = setTimeout(expired.resolve, RADIO_WAIT).unref();
-  const job = previous ? previous.then(start, start) : start();
-  const work = Promise.race([job, expired.promise]);
-  sounds.set(token, work);
-  return work.finally(() => {
+  let timedOut = false;
+  const expire = () => {
+    timedOut = true;
+    expired.resolve();
+  };
+  let timer = previous ? setTimeout(expire, RADIO_WAIT).unref() : undefined;
+  const start = async () => {
+    if (timedOut) return;
+    // Collection and channel uploads get a full window after queueing.
     clearTimeout(timer);
-    if (sounds.get(token) === work) sounds.delete(token);
-  });
+    timer = setTimeout(expire, RADIO_WAIT).unref();
+    return Promise.race([run(Date.now() + RADIO_WAIT), expired.promise]);
+  };
+  // A queued ticket may expire before its predecessor finishes. Keep its
+  // place in the chain so later messages cannot bypass the active upload.
+  const tail = previous ? previous.then(start, start) : start();
+  sounds.set(token, tail);
+  const cleanup = () => {
+    clearTimeout(timer);
+    if (sounds.get(token) === tail) sounds.delete(token);
+  };
+  void tail.then(cleanup, cleanup);
+  return Promise.race([tail, expired.promise]);
 }
 
 async function readClip(ticket: Ticket, form: "sound" | "radio", hands: Hands, deadline: number, move?: Radio): Promise<Clip | undefined> {

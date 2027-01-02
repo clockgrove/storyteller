@@ -207,6 +207,9 @@ test("a stalled upload releases the next move at the sound deadline", async t =>
   let finished = false;
   ada.late[0]!.then(() => { finished = true; });
   ada.hands.voice = voice;
+  // The next render takes longer than the gap between the two messages.
+  cave.onRadio = () => t.mock.timers.tick(5_000);
+  t.after(() => { delete cave.onRadio; });
   t.mock.timers.tick(1_000);
   await ada.text(ada.act("go stairs"));
   assert.equal(finished, false);
