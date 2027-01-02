@@ -364,6 +364,18 @@ function takeHelp(slot: Slot, value: Json) {
 }
 
 type Receipt = Pick<PendingAct, "key" | "retry" | "reason">;
+function forgotten(value: Json): boolean {
+  const invalid = (code: unknown) => code === "invalid-retry" || code === "unknown-retry";
+  return invalid(value.error) || (isJson(value.outcome) && invalid(value.outcome.code));
+}
+
+function settlesTurn(value: Json): boolean {
+  if (unknown(value) || forgotten(value)) return true;
+  // Only these refusals are stored against the move key. A rejected call can leave the move running.
+  if (failed(value)) return value.ok === false && (value.status === 400 || value.status === 422);
+  return isJson(value.outcome) && Boolean(text(value.outcome.status));
+}
+
 type Sent = { value: Json } | { pending: true; repeated: boolean; waiting?: Receipt };
 
 /** A pending follow-up and a transport retry share the first two attempts. Later messages ask once. */
@@ -385,7 +397,7 @@ async function send(slot: Slot, url: string, token: string, action: Json, signal
         request = { retry };
       }
     } else {
-      if (waiting && !failed(reply.value) && !isJson(outcome)) break;
+      if (waiting && !settlesTurn(reply.value)) break;
       radio?.(successful(reply.value) ? { key, action } : undefined);
       return { value: reply.value };
     }
@@ -423,7 +435,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   }
   const { value } = sent;
   if (slot.get().pendingAct) slot.update(thread => ({ ...thread, pendingAct: undefined }));
-  if (value.error === "unknown-retry" || (isJson(value.outcome) && value.outcome.code === "unknown-retry")) {
+  if (forgotten(value)) {
     slot.update(thread => ({ ...thread, resultLost: true, scene: null, recoverNews: true }));
     return { told: refuse("result-lost", `The world no longer knows the turn, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
   }
@@ -554,14 +566,23 @@ export async function resume(url: string, slot: Slot, request?: "look" | Wish[],
   const wishes = Array.isArray(request) ? request : [];
   const left = wishes.map(item => item.do);
   const recent: Recent = { since: [] };
-  let told: Json = underway(pendingAct);
+  const steps: Json[] = [];
   let lost: Json | undefined;
   if (slot.turn === undefined || checkedIn !== slot.turn) {
     const step = await one(url, slot, game, wish, call, signal, opens, scene ? recent : undefined, radio);
-    told = step.told;
+    steps.push(step.told);
     lost = step.lost;
+    // Finish the original request to leave a file here, without starting any new wishes.
+    const arrived = slot.get().scene;
+    if (step.drop && !step.stop && arrived) {
+      const drop = { do: "drop " + step.drop };
+      const result = await one(url, slot, game, drop, callFor(arrived, drop.do), signal, opens, undefined, radio);
+      steps.push(result.told);
+      lost = result.lost;
+    }
+  } else {
+    steps.push(underway(pendingAct));
   }
-  const steps = [told];
   const full = request === "look" || Boolean(left[0] && (!scene || lookAt(scene, left[0])));
   if (slot.get().resultLost || (full && slot.get().pendingAct)) {
     const now = await arrive(url, slot, game, signal, full);
@@ -654,7 +675,6 @@ const questions = { recap: "play_recap", games: "play_games", hint: "play_hint",
 /** Only this guest's current question may be answered. Never accept an undo id from the model. */
 export async function ask(url: string, slot: Slot, tool: string, args: Json, signal?: AbortSignal): Promise<Json> {
   if (tool === "look") return lookLive(url, slot, signal);
-  if (slot.get().pendingAct) return resume(url, slot, undefined, signal);
   const { game, known: { names }, undoId } = slot.get();
   if (!game) return NOT_IN;
   if (tool === "return") {

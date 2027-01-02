@@ -118,3 +118,42 @@ test("confirming a new game discards a still pending turn", async () => {
   assert.deepEqual(world.calls.map(call => call.name), ["play_look"]);
   assert.equal(world.calls[0]!.arguments.token, world.guests[1]!.token);
 });
+
+test("rate limits on the repeat and the next message preserve the same retry", async () => {
+  const seat = player();
+  await seat.start(message(0));
+  const limited = { tool: "play_act", what: "limited" } as const;
+  world.next.push(waiting, limited, limited);
+  for (const turn of [1, 2]) {
+    const [step] = steps(await seat.act([{ do: "wait" }], message(turn)));
+    assert.equal(step!.pending, "wait");
+    assert.equal(step!.reason, waiting.reason);
+    assert.equal(step!.refused, undefined);
+  }
+  assert.equal(steps(await seat.news(message(3)))[0]!.did, "wait");
+  assert.deepEqual(moves().slice(1), Array(3).fill({ token: world.guests[0]!.token, retry: "eyJ.retry" }));
+});
+
+test("an invalid retry recovers by looking before acting", async () => {
+  const { seat } = await start();
+  world.calls.length = 0;
+  world.next.push({ tool: "play_act", what: "expired" });
+  const answer = await seat.act([{ do: "wait" }], message(2));
+  assert.equal(steps(answer)[0]!.error, "result-lost");
+  assert.deepEqual(world.calls.slice(0, 2).map(call => call.name), ["play_act", "play_look"]);
+  assert.equal(moves().length, 1);
+  assert.equal(steps(await seat.act([{ do: "go north" }], message(3)))[0]!.did, "go north");
+});
+
+test("questions run after checking a pending or settled turn", async () => {
+  const { seat } = await start();
+  world.next.push(waiting);
+  for (const turn of [2, 3]) {
+    world.calls.length = 0;
+    const answer = await seat.call("hint", {}, message(turn));
+    assert.equal(steps(answer.earlier as Json)[0]![turn === 2 ? "pending" : "did"], "wait");
+    assert.equal(world.calls[0]!.name, "play_act");
+    assert.equal(world.calls.at(-1)!.name, "play_hint");
+    assert.equal(moves().length, 1);
+  }
+});

@@ -26,6 +26,8 @@ export interface FakeCave {
   games: Game[];
   /** The next answer to this tool is lost on its way, after the world has done its part. */
   lose: string | null;
+  /** How many times to report the next act as still underway before returning its answer. */
+  pendingReplies?: number;
   /** Private settings, or a refusal. This cave has no shared guests. */
   media: { worldId?: string; forms?: string[]; refused: Record<string, string> } | null;
   settingsStatus?: number;
@@ -138,6 +140,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
   const no = (status: number, error: string, reason: string): Json => ({ ok: false, status, error, reason });
   const receipts = new Map<string, Json>();
   const seen = new Map<Visitor, number>();
+  let held: { token: unknown; answer: Json } | undefined;
   const play = (name: string, args: Json): Json => {
     const entering = name === "play_start" || name === "play_join";
     const seat = entering ? run(name === "play_start" ? "start_game" : "join_game", {
@@ -294,7 +297,15 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
     if (method === "tools/list") return send({ result: { tools: ["play_look", "play_act", "play_recap", ...(cave.files ? ["play_media"] : [])].map((name) => ({ name, inputSchema: { type: "object" } })) } });
     if (method !== "tools/call") return send({ error: { code: -32601, message: "Method not found" } });
     cave.calls.push(params);
-    const value = params.name.startsWith("play_") ? play(params.name, params.arguments) : no(404, "unknown-tool", "Guest play only.");
+    const act = params.name === "play_act";
+    const { token, retry } = params.arguments;
+    let value = act && retry === "held" && held && held.token === token ? held.answer
+      : params.name.startsWith("play_") ? play(params.name, params.arguments) : no(404, "unknown-tool", "Guest play only.");
+    if (act && cave.pendingReplies) {
+      cave.pendingReplies--;
+      held = { token, answer: value };
+      value = { outcome: { status: "pending", retry: "held" } };
+    }
     if (cave.lose === params.name) {
       cave.lose = null;
       return void request.socket.destroy();

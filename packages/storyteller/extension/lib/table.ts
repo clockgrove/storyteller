@@ -189,7 +189,7 @@ export function table(config: () => TableConfig, saved: Saved) {
    * won't open is refused rather than played as none, unless the call starts a new game (`fresh`).
    * In a shared game, every answer begins with what the others did that this player perceived.
    */
-  const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, mode?: "fresh" | "listen" | "look" | Wish[]): Promise<Json> =>
+  const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, mode?: "fresh" | "listen" | "look" | "news" | Wish[]): Promise<Json> =>
     inOrder(ctx.session.id, async () => {
       let ran = false;
       let help: Json = {};
@@ -242,8 +242,8 @@ export function table(config: () => TableConfig, saved: Saved) {
           const at = gameAt(slot);
           const theirs = takes && at ? await refresh(at, slot, turn, ctx.abortSignal) : {};
           const played = !earlier ? await run(slot, seat)
-            : mode === "fresh" ? { earlier, ...await run(slot, seat) }
-            : earlier;
+            : mode === "news" || mode === "look" || Array.isArray(mode) ? earlier
+            : { earlier, ...await run(slot, seat) };
           // After the call, which may have begun the game that the file is for.
           const taken = takes ? await takeIn(gameAt(slot), slot, turn, filesOf(ctx.session.auth.current, secret()), ctx.abortSignal) : {};
           const ofFiles = [played.files, taken.files].filter((said) => typeof said === "string").join(" ");
@@ -541,7 +541,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       play(ctx, (slot) => actLive(config().url, slot, wishes, ctx.abortSignal, opensIn(slot, ctx), radioIn(slot, ctx)), wishes),
     call: (tool: string, args: Json, ctx: TurnContext) =>
       play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal), tool === "look" ? "look" : undefined),
-    news: (ctx: TurnContext) => play(ctx, (slot) => newsLive(config().url, slot, ctx.abortSignal)),
+    news: (ctx: TurnContext) => play(ctx, (slot) => newsLive(config().url, slot, ctx.abortSignal), "news"),
     away: (ctx: TurnContext, choice: Choice): Promise<Json> => inOrder(ctx.session.id, async () => {
       const { live, away, url } = config();
       if (live && away && (choice.action === "stop" || !steered(ctx))) {

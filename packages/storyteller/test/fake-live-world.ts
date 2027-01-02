@@ -34,7 +34,7 @@ export interface LiveWorld {
   /** Moves someone, telling those who can see it. */
   move(who: Body, to: Spot | null): void;
   /** Changes what happens to the next call of a tool: its answer is lost after it was done, or the world fails at once. */
-  next: { tool: string; what: "lose-answer" | "pending" | "forget" | "pending-talk" | "unobserved" | "before"; retry?: string; reason?: string; then?: () => void }[];
+  next: { tool: string; what: "lose-answer" | "pending" | "limited" | "expired" | "forget" | "pending-talk" | "unobserved" | "before"; retry?: string; reason?: string; then?: () => void }[];
   /** Whether the world lets guests in, and whether one taken out of the place may come back. */
   open: boolean;
   readmits: boolean;
@@ -191,7 +191,9 @@ export async function liveWorld(referrals: (Json | null)[] = [], guestToken = ()
     const planned = world.next[0]?.tool === params.name ? world.next.shift() : undefined;
     planned?.then?.();
     if (planned?.what === "forget") pending.delete(params.arguments.token);
-    const value = { ...answer(params.name, params.arguments ?? {}) };
+    const value = planned?.what === "limited" ? refused(429, "rate-limited")
+      : planned?.what === "expired" ? refused(422, "invalid-retry")
+      : { ...answer(params.name, params.arguments ?? {}) };
     if (planned?.what === "lose-answer") return void request.socket.destroy();
     if (planned?.what === "pending-talk") {
       value.outcome = { status: "pending", code: "talk-unanswered", talkId: "keyed-talk" };

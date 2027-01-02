@@ -318,3 +318,26 @@ test("a photo sent to a game the world no longer has isn't told that the world t
   assert.match(String(told.files), /game is over.*send it again once they have started a new one/);
   assert.deepEqual([then, files.received, ada.linq.log], [[], [], []]);
 });
+
+test("a pending bring finishes the drop before any unrelated wishes", async () => {
+  const ada = await agreed();
+  cave.pendingReplies = 2;
+  const first = await ada.says([], [ada.act("leave your photo here")]);
+  assert.equal((first.told.steps as Json[])[0]!.pending, "leave your photo here");
+  const next = await ada.says([], [ada.act("go north")]);
+  assert.deepEqual((next.told.steps as Json[]).map(step => step.did), ["leave your photo here", "drop photograph"]);
+  assert.deepEqual(next.told.notDone, ["go north"]);
+  assert.equal(files.lying(cave.games.at(-1)!.visitors[0]!).length, 1);
+});
+
+test("picture settings work while a turn is pending and when it settles", async () => {
+  const ada = await agreed();
+  cave.pendingReplies = 3;
+  await ada.says([], [ada.act("leave your photo here")]);
+  const waiting = await ada.says([], [ada.pictures("off")]);
+  assert.equal(waiting.told.pictures, "off");
+  assert.equal(((waiting.told.earlier as Json).steps as Json[])[0]!.pending, "leave your photo here");
+  const settled = await ada.says([], [ada.pictures("on")]);
+  assert.equal(settled.told.pictures, "on");
+  assert.equal(((settled.told.earlier as Json).steps as Json[])[1]!.did, "drop photograph");
+});
