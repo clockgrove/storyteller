@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, type Page, type Route } from "playwright";
+import { chromium, type Page } from "playwright";
 
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
 import { deliver, FILES_ATTRIBUTE, sealFiles, ticketIn } from "../extension/lib/media.ts";
@@ -195,15 +195,18 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   };
   await enter(page);
   // Hold the discovery response until the first turn has replaced the welcome.
-  const pending = Promise.withResolvers<Route>();
-  await page.route("**/api/world", route => pending.resolve(route), { times: 1 });
+  const turn = Promise.withResolvers<void>();
+  await page.route("**/api/world", async route => {
+    await turn.promise;
+    await route.fulfill({ json: details });
+  });
   await page.goto(site);
-  const delayed = await pending.promise;
   await say(page, "Hi, I'm Ada");
   const painting = page.getByAltText("Made by AI. A painting of the Lighthouse hall.");
   await painting.waitFor();
-  await delayed.fulfill({ json: details });
+  turn.resolve();
   await page.waitForFunction(() => document.title === "The Quiet Shore");
+  await page.unroute("**/api/world");
   assert.match(await page.locator(".messages").innerText(), /Lighthouse hall/);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
