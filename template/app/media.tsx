@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 interface Item {
   words: string;
@@ -31,17 +31,18 @@ async function receive(sessionId: string, ticket: string, show: (item: Item) => 
   }
 }
 
-function File({ item, onShown }: { item: Item; onShown: () => void }) {
+function File({ item, onLayout }: { item: Item; onLayout: () => void }) {
   const [failed, setFailed] = useState(item.data === "");
+  useLayoutEffect(onLayout, [onLayout, failed]);
   const { words, type, data } = item;
   const source = !failed && data && `data:${type};base64,${data}`;
   if (source && type?.startsWith("image/")) {
-    return <img alt={words} src={source} onError={() => setFailed(true)} onLoad={onShown} />;
+    return <img alt={words} src={source} onLoad={onLayout} onError={() => setFailed(true)} />;
   }
   if (type?.startsWith("audio/")) {
     return (
       <>
-        {source && <audio controls preload="metadata" src={source} onError={() => setFailed(true)} onLoadedMetadata={onShown} />}
+        {source && <audio controls preload="metadata" src={source} onError={() => setFailed(true)} />}
         {words && (
           <details open={failed}>
             <summary>Transcript</summary>
@@ -59,11 +60,10 @@ interface Props {
   turn: string;
   ticket: string;
   live: boolean;
-  /** A file has its size on the page. */
-  onShown: () => void;
+  onLayout: () => void;
 }
 
-export function Media({ sessionId, turn, ticket, live, onShown }: Props) {
+export function Media({ sessionId, turn, ticket, live, onLayout }: Props) {
   const key = `storyteller-words:${sessionId}:${turn}`;
   const [items, setItems] = useState<Item[]>(() => {
     try {
@@ -93,5 +93,5 @@ export function Media({ sessionId, turn, ticket, live, onShown }: Props) {
       }
     }).catch(() => {});
   }, [live, key, sessionId, ticket]);
-  return items.map((item, index) => <File item={item} key={index} onShown={onShown} />);
+  return items.map((item, index) => <File item={item} key={index} onLayout={onLayout} />);
 }

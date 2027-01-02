@@ -89,13 +89,133 @@ async function leavePhoto(url: string) {
   await player.act([{ do: "leave your photo here" }], ctx());
 }
 
-test("browser guests see and hear only their own turns", { timeout: 300_000 }, async t => {
+async function launch(t: TestContext) {
   const browser = await chromium.launch().catch(async error => {
     if (!process.env.CI || !String(error).includes("Executable doesn't exist")) throw error;
     execFileSync(process.execPath, [fileURLToPath(new URL("./cli.js", import.meta.resolve("playwright"))), "install", "--with-deps", "--only-shell", "chromium"]);
     return chromium.launch();
   });
   t.after(() => browser.close());
+  return browser;
+}
+
+test("reading from the first line across a late picture, reload and another turn", async t => {
+  const browser = await launch(t);
+  const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>
+    part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part));
+  const { site } = await app(t, world.url);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(site);
+  const picture = Promise.withResolvers<void>();
+  await page.route("**/api/media", async route => {
+    await picture.promise;
+    await route.continue();
+  });
+  await say(page, "I'm Ada, tell me a long story");
+  const story = page.locator(".messages .assistant").first();
+  const position = () => story.evaluate(node => {
+    const pane = node.parentElement!;
+    const rect = node.getBoundingClientRect();
+    return { top: rect.top - pane.getBoundingClientRect().top, tall: rect.height > pane.clientHeight };
+  });
+  const first = await position();
+  assert.ok(first.tall && Math.abs(first.top) < 1, JSON.stringify(first));
+  assert.equal(await page.locator("img").count(), 0);
+  picture.resolve();
+  await page.locator(".messages img").first().evaluate((img: HTMLImageElement) => img.decode());
+  assert.deepEqual(await position(), first);
+
+  await page.reload();
+  await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
+  assert.deepEqual(await position(), first);
+
+  const pane = page.locator(".messages");
+  const send = Promise.withResolvers<void>();
+  await page.route("**/*", async route => {
+    if (route.request().method() === "POST") await send.promise;
+    await route.continue();
+  });
+  const pending = say(page, "Tell me more");
+  await page.locator(".waiting").waitFor();
+  const visible = () => pane.evaluate(chat => {
+    const bounds = chat.getBoundingClientRect();
+    return Array.from(chat.querySelectorAll(".user, .assistant")).slice(-2).every(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.top >= bounds.top && rect.bottom <= bounds.bottom + 1;
+    });
+  });
+  assert.ok(await visible());
+  await pane.evaluate(chat => new Promise<void>(resolve => {
+    chat.addEventListener("scroll", () => resolve(), { once: true });
+    chat.scrollTop = 0;
+  }));
+  send.resolve();
+  await pending;
+  assert.equal(await pane.evaluate(chat => chat.scrollTop), 0);
+  await say(page, "Tell me more");
+  assert.ok(await visible());
+});
+
+test("older media preserves the current turn and following while waiting", async t => {
+  const browser = await launch(t);
+  const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>
+    part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part));
+  const { site } = await app(t, world.url);
+  for (const scenario of ["complete", "waiting", "clamped"]) {
+    const waiting = scenario !== "complete";
+    const clamped = scenario === "clamped";
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(site);
+    const picture = Promise.withResolvers<void>();
+    await page.route("**/api/media", async route => {
+      await picture.promise;
+      await route.continue();
+    }, { times: 1 });
+    const requested = page.waitForRequest("**/api/media");
+    await say(page, clamped ? "I'm Ada, tell me a short story" : "I'm Ada, tell me a long story");
+    await requested;
+    if (!clamped) await say(page, waiting ? "Another long story" : "Tell me more");
+
+    const send = Promise.withResolvers<void>();
+    if (waiting) {
+      await page.route("**/*", async route => {
+        if (route.request().method() === "POST") await send.promise;
+        await route.continue();
+      });
+    }
+    const pending = waiting ? say(page, "Another long story") : undefined;
+    if (waiting) await page.locator(".waiting").waitFor();
+    const player = page.locator(".messages .user").last();
+    const position = () => player.evaluate(node => node.getBoundingClientRect().top);
+    if (clamped) {
+      // Leave less space below the indicator than the incoming picture and caption need.
+      const slack = await page.locator(".waiting").evaluate(node =>
+        node.parentElement!.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom);
+      await page.setViewportSize({ width: 390, height: Math.round(844 - slack + 24) });
+      assert.equal(await player.evaluate(node => node.parentElement!.scrollTop), 0);
+    }
+    const before = await position();
+    picture.resolve();
+    await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const after = await position();
+    send.resolve();
+    await pending;
+    if (clamped) assert.ok(Math.abs(after - before - 24) < 1, JSON.stringify({ before, after }));
+    else assert.ok(Math.abs(after - before) < 1, JSON.stringify({ before, after }));
+    const reply = await page.locator(".messages .assistant").last().evaluate(node => {
+      const bounds = node.parentElement!.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      return { top: rect.top - bounds.top, bottom: rect.bottom - bounds.bottom };
+    });
+    if (waiting) assert.ok(Math.abs(reply.top) < 1, JSON.stringify(reply));
+    else assert.ok(reply.top >= 0 && reply.bottom <= 1, JSON.stringify(reply));
+    await page.close();
+  }
+});
+
+test("browser guests see and hear only their own turns", { timeout: 300_000 }, async t => {
+  const browser = await launch(t);
   const slow = Promise.withResolvers<void>();
   const asked = Promise.withResolvers<void>();
   let fail = false;
@@ -240,16 +360,24 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await page.setViewportSize(viewport);
   await say(page, "do view or play photograph");
   await page.getByAltText("Red sails.").waitFor();
+  const drawing = Promise.withResolvers<void>();
+  await page.route("**/api/media", async route => {
+    await drawing.promise;
+    await route.continue();
+  }, { times: 1 });
   const response = page.waitForResponse("**/api/media");
   await say(page, "do go north");
+  const reply = page.locator(".messages p.assistant").last();
+  const top = await reply.evaluate(node => node.getBoundingClientRect().top);
+  drawing.resolve();
   const file = await response;
   assert.equal(file.status(), 200);
   assert.match(file.headers()["cache-control"]!, /private, no-store/);
-  await page.getByAltText("A drawing of the Chart gallery.").waitFor();
-  await page.waitForFunction(() => {
-    const chat = document.querySelector(".messages")!;
-    return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2;
+  await page.getByAltText("A drawing of the Chart gallery.").evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    await new Promise(requestAnimationFrame);
   });
+  assert.equal(await reply.evaluate(node => node.getBoundingClientRect().top), top);
   const data = file.request().postDataJSON();
   const refused = async () => {
     const copy = await other.request.post(file.url(), { data });
@@ -262,9 +390,21 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await say(page, "how does it sound?");
   await asked.promise;
   await say(page, "stop pictures please");
+  const reading = page.locator(".messages p.assistant").nth(-2);
+  // Read the earlier reply while its own clip is pending.
+  await reading.evaluate(node => new Promise<void>(resolve => {
+    node.parentElement!.addEventListener("scroll", () => resolve(), { once: true });
+    node.scrollIntoView({ block: "center" });
+  }));
+  const line = await reading.evaluate(node => node.getBoundingClientRect().top);
   slow.resolve();
   const clip = page.locator("audio").first();
   await clip.waitFor();
+  await clip.evaluate(async (audio: HTMLAudioElement) => {
+    if (!audio.readyState) await new Promise(resolve => audio.addEventListener("loadedmetadata", resolve, { once: true }));
+    await new Promise(requestAnimationFrame);
+  });
+  assert.equal(await reading.evaluate(node => node.getBoundingClientRect().top), line);
   assert.equal(await page.evaluate(() => {
     const chat = document.querySelector(".messages")!;
     return chat.scrollWidth === chat.clientWidth && document.documentElement.scrollWidth <= innerWidth &&
