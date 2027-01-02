@@ -329,7 +329,11 @@ export function table(config: () => TableConfig, saved: Saved) {
     const voiced = want.voiced && (radio ? radio.length > 0 : forms.includes("radio"));
     const silent = want.voiced && !voiced ? media?.voiceNotice : undefined;
     const react = want.react && !found && !showing.availability?.refused.picture;
-    return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, place: picture ? picturePlace(turn.answer) : undefined, react, clip, voiced, radio, silent });
+    return pack({
+      ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture,
+      ...(picture === "painting" && forms.includes("pictures") && { canDraw: true }),
+      place: picture ? picturePlace(turn.answer) : undefined, react, clip, voiced, radio, silent,
+    });
   }
 
   /** Turns the player's pictures or sound off or on, or plays the place once, and says what they will get. */
