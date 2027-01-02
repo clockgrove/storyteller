@@ -1,14 +1,18 @@
 import { defineAgent } from "eve";
 
-import { loop } from "../lib/loop.ts";
+import { loopFor } from "../lib/loop.ts";
 import { BACKSTOP } from "../lib/spend.ts";
 
-export default defineAgent({
+const selection = {
   // Any gateway model that can use tools works here.
   model: "openai/gpt-6.1-terra-fast",
+};
+
+export default defineAgent({
+  ...selection,
   reasoning: "low",
   defaultTools: false,
-  experimental: { harness: loop },
+  experimental: { harness: loopFor(selection.model) },
   limits: {
     // The spending limits per chat and per person are in lib/spend.ts. This one ends a chat and its game,
     // so it sits above them as a backstop.
