@@ -10,7 +10,7 @@ import { mediaEvents } from "../../lib/media.ts";
 
 export const card = {
   write: { length: "Short.", first: "Short.", format: "Plain text." },
-  pace: "Quick.", turn: "One message.", shows: "Text only.", group: false, who: "sure" as const,
+  pace: "Quick.", turn: "One message.", shows: "Text only.", group: false, privateHelp: true, who: "sure" as const,
   invites: { to: "+1 555 010 0199", door: true },
   media: { pictures: true, sound: true }, files: true,
 };
@@ -21,7 +21,7 @@ const start = (bytes: Uint8Array) => Buffer.from(bytes.slice(0, 24)).toString("l
 export default defineChannel({
   turnPolicy: "queue",
   state: { phone: "" } as { phone: string; media?: unknown },
-  context: (state: { phone: string; media?: unknown }) => ({ state, thread: { post: async (text: string) => send(state.phone, text) } }),
+  context: (state: { phone: string; media?: unknown }) => ({ state, thread: { isDM: true, post: async (text: string) => send(state.phone, text) } }),
   routes: [
     POST("/eve/v1/phone", async (request, { from }) => {
       const { phone, text, files = [] } = await request.json();

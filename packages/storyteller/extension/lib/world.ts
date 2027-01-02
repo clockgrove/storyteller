@@ -128,7 +128,7 @@ function replyFailure(name: string, args: Json, value: Json, isError: boolean): 
 }
 
 function textField(value: unknown) {
-  return typeof value === "string" && value.length > 0;
+  return typeof value === "string" && value !== "";
 }
 
 export async function callTool(url: string, name: string, args: Json, signal?: AbortSignal, attempts = { remaining: 2 }): Promise<WorldReply> {

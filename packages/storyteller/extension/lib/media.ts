@@ -10,6 +10,7 @@ import { actionRadio, RADIO_WAIT, readMedia, type Radio } from "./turn-media.ts"
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
 
+export { guidance as helpGuidance, helpFor } from "./referral.ts";
 export { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, ticketIn };
 export type { FileHands, FileKind, Upload };
 

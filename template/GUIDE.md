@@ -52,11 +52,13 @@ At first each game is kept with its chat, which needs nothing from you. To keep 
 2. Add `WORLD_URL` with your world's address. It ends in `/mcp`.
 3. Redeploy.
 
-Your world must be on the public internet, run Clockgrove 0.717.0 or later, and let guests start a private game.
+Your world must be on the public internet, run Clockgrove 0.739.0 or later, and let guests start a private game.
+
+When the world sends crisis help, the player sees its exact words and contact details privately before the story. In the browser the help stays in the chat after a reload, with tappable links and phone numbers.
 
 ### Enter a live world
 
-A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.717.0 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
+A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.739.0 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
 
 Each player comes in as a guest. The world keeps going between their messages, and each reply begins with what they missed. The storyteller doesn't message them on its own. What happens to a player who goes quiet is up to the world.
 
@@ -191,6 +193,7 @@ export const card = {
   media: { pictures: true, sound: true },
   files: true,
   group: false,
+  privateHelp: true,
   who: "sure" as const,
   // This channel posts invitations as messages of their own, and a friend writes to this number.
   // `door` says WHO_CAN_PLAY applies here, so a player hears when you must add their friend to PLAYERS first.
@@ -279,9 +282,10 @@ Get the code onto your computer as above, then:
 npx eve add channel/slack
 ```
 
-Choose **Vercel Connect**. It creates a Slack app and asks you to install it in your workspace. It also writes `agent/channels/slack.ts`. Add one line to that file, after `credentials`:
+Choose **Vercel Connect**. It creates a Slack app and asks you to install it in your workspace. It also writes `agent/channels/slack.ts`. Import `{ inviteEvents }` from `"../../lib/invite.ts"` in that file. It sends crisis help privately to the player, even in a shared thread. After `credentials`, add
 
 ```ts
+  events: inviteEvents,
   turnPolicy: "queue",
 ```
 
@@ -299,6 +303,7 @@ export const card = {
   turn: "A message that mentions you is one turn. Messages in between don't reach you.",
   shows: "Text and emoji.",
   group: true,
+  privateHelp: true,
   who: "sure" as const,
 };
 ```
@@ -311,7 +316,7 @@ Mention the app in a channel to start a game. Each person in a thread has their 
 
 Anyone in your Slack workspace can play, and so can outside people in shared channels. `WHO_CAN_PLAY` doesn't apply to Slack. You pay.
 
-To let players bring friends into one game from Slack, add `events: inviteEvents`, from `lib/invite.ts`, to the channel, and `invites: {}` to its card. The invitation is posted in the same thread.
+To let players bring friends into one game from Slack, add `invites: {}` to its card. The invitation is posted in the same thread.
 
 **Without Vercel Connect:** choose **Use portable credentials** and make the Slack app yourself. The [eve Slack page](https://eve.dev/docs/channels/slack) lists the permissions and events. Use `https://<your site>/eve/v1/slack` as the request address. Set `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET` in your Vercel project, then deploy.
 

@@ -1,4 +1,4 @@
-import { invitationIn } from "../lib/invite.ts";
+import { invitationIn } from "../lib/invitation.ts";
 
 interface Part {
   readonly type: string;

@@ -351,14 +351,25 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
   }, met);
 }
 
+// Take private help out before any story filtering, catch-up or later failure.
+function takeHelp(slot: Slot, value: Json) {
+  if (!isJson(value.outcome) || !("referral" in value.outcome)) return;
+  const { referral, ...story } = value.outcome;
+  value.outcome = story;
+  if (!isJson(referral)) return;
+  const words = [referral.text, referral.resource].filter(part => typeof part === "string" && part).join("\n\n");
+  if (words) slot.help?.(words);
+}
+
 /** A pending follow-up and a transport retry share the same two attempts. */
-async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<{ value: Json } | { pending: true; repeated: boolean }> {
+async function send(slot: Slot, url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<{ value: Json } | { pending: true; repeated: boolean }> {
   const key = randomUUID();
   let request: Json = { key, ...(tool === "play_act" ? { action } : action) };
   const attempts = { remaining: 2 };
   while (attempts.remaining && !signal?.aborted) {
     const reply = await callGuest(url, tool, { token, ...request }, signal, attempts);
     if (!reply.reached) break;
+    takeHelp(slot, reply.value);
     const outcome = reply.value.outcome;
     if (!failed(reply.value) && isJson(outcome) && outcome.status === "pending") {
       if (tool === "play_act" && typeof outcome.retry === "string") request = { retry: outcome.retry };
@@ -383,7 +394,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   }
   if ("unclear" in call) return { told: { unmatched: wish.do, note: "Ask which choice the player means before acting." }, stop: true };
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
-  const sent = await send(url, game.token, { kind: call.kind, ...call.args }, signal, "play_act", radio);
+  const sent = await send(slot, url, game.token, { kind: call.kind, ...call.args }, signal, "play_act", radio);
   if ("pending" in sent) {
     slot.update(({ showing, ...thread }) => ({
       ...thread, resultLost: true, scene: null, recoverNews: thread.recoverNews || Boolean(catchUp),
@@ -590,7 +601,7 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
     if (answering && (!undoId || undoId !== slot.get().undoId)) {
       return { ...before, ...refuse("question-changed", "Ask about the current question before answering.") };
     }
-    const sent = await send(url, token, answering ? { answer: args.answer, undoId } : {}, signal, "play_undo");
+    const sent = await send(slot, url, token, answering ? { answer: args.answer, undoId } : {}, signal, "play_undo");
     if ("pending" in sent) {
       slot.update(thread => ({ ...thread, resultLost: true, scene: null }));
       if (!sent.repeated) return { ...before, ...LOOK_FIRST };
@@ -608,6 +619,7 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
       }, signal) : null;
   if (!reply?.reached) return { ...before, ...UNREACHABLE };
   const value = reply.value;
+  takeHelp(slot, value);
   if (tool === "leave" && isJson(value.outcome) && value.outcome.status === "committed") {
     slot.update(thread => ({ ...thread, left: true, scene: null, known: { ...thread.known, found: undefined }, undoId: undefined }));
   }

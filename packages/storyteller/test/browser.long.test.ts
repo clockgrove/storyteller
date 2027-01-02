@@ -8,6 +8,8 @@ import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
 
+import { liveWorld } from "./fake-live-world.ts";
+import { eveApp } from "./eve-app.ts";
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
 import { deliver, FILES_ATTRIBUTE, sealFiles, ticketIn } from "../extension/lib/media.ts";
 import { table } from "../extension/lib/table.ts";
@@ -524,4 +526,48 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.match(await plain.locator(".messages").innerText(), /Lighthouse hall/);
   assert.equal(await plain.locator("img,audio").count(), 0);
   assert.ok(/Set STORYTELLER_SECRET to at least 16 characters/.test(short.log()));
+});
+
+test("private help comes before the scripted reply by text and in the browser, even on reload", async t => {
+  const text = "  Words for you.\nOnly you.  ";
+  const resource = [
+    "Call or text 988 (24/7). Call 988. 24 hours a day. Samaritans 116 123 (24 hours)",
+    "Call 911 1-800-273-8255 or 1-800-273-TALK (8255). Text HOME to 741741.",
+    "Call +44 (0)20 7946 0958 Mon-Fri 0900-1700 from 2027-01-02. Lifeline 13 11 14 or text us on 85258.",
+    "In 2026, 1234567890123456. Call 116 123 free of charge or +44 20 7946 0958. 988lifeline.org www.findahelpline.com https://example.org/help.",
+  ].join("\n");
+  const expected = text + "\n\n" + resource;
+  const phone = "+15551234567";
+  const appByText = await eveApp(t, await liveWorld([null, { text, resource }]), { PLAYERS: phone, WORLD_LIVE: "true" });
+  await appByText.says(phone, "I'm Ada");
+  const replies = await appByText.says(phone, "do wait, say: hello", 2);
+  assert.equal(replies[0], expected);
+  assert.match(replies[1]!, /already been given/);
+  assert.doesNotMatch(JSON.stringify(appByText.lines("model.jsonl")), /Only you|example\.org\/help/);
+
+  const world = await liveWorld([{ text, resource }]);
+  t.after(world.close);
+  const { site, model, log } = await app(t, world.url);
+  const page = await (await launch(t)).newPage({ viewport: { width: 390, height: 500 } });
+  await page.goto(site);
+  await say(page, "I'm Ada, tell me a long story");
+  await say(page, "do wait");
+  const help = page.locator(".messages aside.help");
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await help.waitFor();
+    assert.deepEqual(await help.allTextContents(), [expected]);
+    assert.deepEqual(await help.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href"))), [
+      "tel:988", "tel:988", "tel:116123", "tel:911", "tel:18002738255", "tel:18002738255", "sms:741741",
+      "tel:+442079460958", "tel:131114", "sms:85258",
+      "tel:116123", "tel:+442079460958", "https://988lifeline.org", "https://www.findahelpline.com", "https://example.org/help",
+    ]);
+    assert.ok(await help.evaluate(el => {
+      const pane = el.closest(".messages")!.getBoundingClientRect();
+      const top = el.getBoundingClientRect().top;
+      return top >= pane.top - 1 && top < pane.bottom - 40;
+    }), "the beginning of help is in view");
+    assert.match(await page.locator("aside.help + p.assistant").innerText(), /already been given/);
+  }
+  assert.doesNotMatch(model() + log() + await (await page.request.get(site + "/api/world")).text(), /Only you|example\.org\/help/);
 });

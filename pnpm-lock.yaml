@@ -172,8 +172,8 @@ importers:
   packages/storyteller:
     dependencies:
       '@clockgrove/client':
-        specifier: 0.207.0
-        version: 0.207.0
+        specifier: 0.216.0
+        version: 0.216.0
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
@@ -194,8 +194,8 @@ importers:
         specifier: ^7.1.20
         version: 7.1.21(zod@4.6.7)
       clockgrove:
-        specifier: 0.717.0
-        version: 0.717.0(wrangler@4.176.0(@types/node@26.6.12))
+        specifier: 0.739.0
+        version: 0.739.0(wrangler@4.176.0(@types/node@26.6.12))
       eve:
         specifier: 1.29.0
         version: 1.29.0(@linqapp/sdk@0.47.1)(ai@7.1.21(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -250,6 +250,12 @@ importers:
       eve:
         specifier: 1.29.0
         version: 1.29.0(@linqapp/sdk@0.47.1)(ai@7.1.21(zod@4.6.7))(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      libphonenumber-js:
+        specifier: ^1.13.19
+        version: 1.13.19
+      linkifyjs:
+        specifier: ^4.4.0
+        version: 4.4.0
       next:
         specifier: 16.5.1
         version: 16.5.1(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -297,8 +303,8 @@ packages:
     resolution: {integrity: sha512-DjOYOdZ3dzi5aexmgNpea2TXVOCFqgnfpMmOovSzo8QOXwVLHI4PiG6Xm6YPL283bcPzJ/lfv1QTtdD0HnzTmg==}
     engines: {node: '>=22'}
 
-  '@clockgrove/client@0.207.0':
-    resolution: {integrity: sha512-4J4r8K9ABwOevE8t9sw7UrbVWXGpjy5pfN6HUmEvon+fgUPHP+nKfCUQlpFJKlzdeLFsd2RwmFEnnOfTCvulHQ==}
+  '@clockgrove/client@0.216.0':
+    resolution: {integrity: sha512-N+2ONaWkFENUMsTFMO/73ZiEYQXPesQeaTJMKcqYfDxo59GRDwb8woeAseUPiptoQ0dhz7iWU+mht9QxyE8K9Q==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -1355,8 +1361,8 @@ packages:
   client-only@0.0.1:
     resolution: {integrity: sha512-IV3Ou0jSMzZrd3pZ48nLkT9DA7Ag1pnPzaiQhpW7c3RbcqqzvzzVu+L8gfqMp/8IM2MQtSiqaCxrrcfu8I8rMA==}
 
-  clockgrove@0.717.0:
-    resolution: {integrity: sha512-FalO4IOWCjuQ2QBtTR5DNkIzvNns/JUWmaXCUb7YRXB/CAgffsUgMmgLYazpM8HWkwIzpVUL6VM4r4Czk6V7mA==}
+  clockgrove@0.739.0:
+    resolution: {integrity: sha512-p2mLI/WISxhX1T/xETgUFluYbjJtI/tuqSOabvGig2xBaWLwY1ZrksfVOpKeHC3o36WvofjWbS+UtDYiLcg0Fg==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
@@ -1593,6 +1599,12 @@ packages:
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
+
+  libphonenumber-js@1.13.19:
+    resolution: {integrity: sha512-8M4x3urCocM+QsOy5jX4GQkWFBMCBQEw9GUO8ydnWmeiZhRV9cRLFAnDR/dkwEnlJWNGfe8sBL2/xaAiOf4yNw==}
+
+  linkifyjs@4.4.0:
+    resolution: {integrity: sha512-InTexvtbai+2c+dEVGcc6O6P2DMVIiwD9a/i4zFroazOIYLOS6FSVmAJ7kFeumnCMx6/gQqNAkbUvgMubV4+MA==}
 
   marked@18.4.4:
     resolution: {integrity: sha512-ckL5Z3LCJOwBqkBvc8CyXeLTQEuudO3UPs7aqAt//ffRQX8vsX/T5aIHmyl4ppMXUwQbZCRzGCQVtlYRgPbGkA==}
@@ -1920,7 +1932,7 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@clockgrove/client@0.207.0': {}
+  '@clockgrove/client@0.216.0': {}
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
 
@@ -2596,7 +2608,7 @@ snapshots:
 
   client-only@0.0.1: {}
 
-  clockgrove@0.717.0(wrangler@4.176.0(@types/node@26.6.12)):
+  clockgrove@0.739.0(wrangler@4.176.0(@types/node@26.6.12)):
     optionalDependencies:
       wrangler: 4.176.0(@types/node@26.6.12)
 
@@ -2806,6 +2818,10 @@ snapshots:
   json-schema@0.4.0: {}
 
   kleur@4.1.5: {}
+
+  libphonenumber-js@1.13.19: {}
+
+  linkifyjs@4.4.0: {}
 
   marked@18.4.4: {}
 

@@ -3,6 +3,7 @@
 import { useEveAgent } from "eve/react";
 import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Help, helpIn } from "./help.tsx";
 import { Media, ticketIn } from "./media.tsx";
 import { paragraphs } from "./paragraphs.ts";
 import { explain } from "./problem.ts";
@@ -85,7 +86,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     // The pane may have less overflow than the correction requires.
     anchor.top = anchor.player.getBoundingClientRect().top - paneTop;
   }, []);
-  useLayoutEffect(() => {
+  const placeTurn = useCallback(() => {
     const chat = pane.current;
     if (!chat || !following.current) return;
     const player = latestPlayer.current;
@@ -100,7 +101,8 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     const bottom = last.getBoundingClientRect().bottom - bounds.bottom;
     chat.scrollTop += Math.min(top, bottom);
     placed.current = player ? { player, top: player.getBoundingClientRect().top - bounds.top } : null;
-  }, [agent.messages, agent.status]);
+  }, []);
+  useLayoutEffect(placeTurn, [placeTurn, agent.messages, agent.status]);
 
   // crypto.randomUUID is missing on a plain http address, such as a phone opening `next dev`.
   const [page] = useState(() => String(Math.random()));
@@ -109,9 +111,12 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     void agent.send(text, { metadata: { page } }).catch(() => {});
   };
   const playerIndex = agent.messages.findLastIndex(message => message.role === "user");
+  const help = new Map<string, string>();
   const tickets = new Map<string, string>();
   for (const message of agent.messages) {
     const turn = message.metadata?.turnId;
+    const referral = message.role === "assistant" && helpIn(message.parts);
+    if (turn && referral && !help.has(turn)) help.set(turn, referral);
     const ticket = message.role === "assistant" && ticketIn(message.parts);
     if (turn && ticket) tickets.set(turn, ticket);
   }
@@ -151,6 +156,11 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           if (turn && ticket && agent.session && message.role === "assistant" && message.metadata?.status === "complete") {
             const live = index === agent.messages.length - 1 && message.metadata.turnMetadata?.page === page;
             words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} onLayout={preserveTurn} />);
+          }
+          if (turn && message.role === "assistant" && help.has(turn) && agent.session) {
+            const referral = help.get(turn)!;
+            help.delete(turn);
+            return [<Help onLayout={index > playerIndex ? placeTurn : preserveTurn} key={referral} ticket={referral} sessionId={agent.session.sessionId}>{words}</Help>];
           }
           return words;
         })}

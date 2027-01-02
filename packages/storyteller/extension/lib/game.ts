@@ -20,6 +20,7 @@ export interface Thread {
   pendingStart?: { token: string; key: string };
   /** Start or the digest of the invitation they were asked to confirm. */
   replacement?: string;
+  helpedInTurn?: number;
   askedInTurn: number | null;
   /** The last question this guest was actually shown. */
   undoId?: string;
@@ -58,6 +59,7 @@ export const newThread = (): Thread => ({
 /** The part of an eve state handle this file needs. */
 export interface Slot {
   get(): Thread;
+  help?(words: string): void;
   /** Persist a start before the world can create the game. */
   checkpoint?(thread: Thread): Promise<void>;
   update(change: (thread: Thread) => Thread): void;

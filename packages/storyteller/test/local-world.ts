@@ -85,7 +85,10 @@ function localFactory(directory: string) {
     const frame = await buffer(process.stdin);
     const end = frame.indexOf(10);
     const job = JSON.parse(frame.subarray(0, end));
-    if (job.kind === "play" || job.kind === "clip") {
+    if (process.argv[2] === "validate-assets") {
+      // The local factory synthesizes its output and needs no external assets.
+      console.log(JSON.stringify({ valid: true }));
+    } else if (job.kind === "play" || job.kind === "clip") {
       const words = job.kind === "clip" ? "sea wind" : job.world.lines.map(line => line.text).join(" ") || job.world.place.name;
       if (words.includes("broken mast")) process.exit(1);
       if (words.includes("red sails")) {

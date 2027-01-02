@@ -52,12 +52,13 @@ test("the template's eve channel exports the texting card, and the long-form car
   const texting = await eveCard(undefined);
   const media = { pictures: true, sound: true };
   const shows = "Words, pictures and sound from the world.";
-  assert.deepEqual(texting, { ...DEFAULT_CARD, invites: {}, media, shows });
+  assert.deepEqual(texting, { ...DEFAULT_CARD, invites: {}, media, shows, privateHelp: true });
   assert.match(showCard(texting), /at most 3 short sentences, about 300 characters/);
   assert.match(showCard(texting), /Plain text for a phone/);
 
   const longForm = await eveCard("long-form");
   assert.deepEqual(longForm.media, media);
+  assert.equal(longForm.privateHelp, true);
   assert.equal(longForm.shows, shows);
   const told = showCard(longForm);
   assert.match(told, /several moves/);

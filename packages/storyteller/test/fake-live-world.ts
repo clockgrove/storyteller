@@ -41,7 +41,7 @@ export interface LiveWorld {
   close(): void;
 }
 
-export async function liveWorld(): Promise<LiveWorld> {
+export async function liveWorld(referrals: (Json | null)[] = [], guestToken = () => `eyJ.${randomUUID()}.sig`): Promise<LiveWorld> {
   const bodies: Body[] = [];
   const done = new Map<string, Json>();
   let events = 0;
@@ -56,7 +56,7 @@ export async function liveWorld(): Promise<LiveWorld> {
   };
   const add = (name: string, at: Spot, prefix: string): Body => {
     const id = `${prefix}${randomUUID().replaceAll("-", "")}`;
-    const body: Body = { id, name: name || `Guest ${id.slice(prefix.length, prefix.length + 6)}`, at, token: `eyJ.${randomUUID()}.sig`, unread: [], missed: false, quietFor: 0 };
+    const body: Body = { id, name: name || `Guest ${id.slice(prefix.length, prefix.length + 6)}`, at, token: guestToken(), unread: [], missed: false, quietFor: 0 };
     bodies.push(body);
     return body;
   };
@@ -129,6 +129,8 @@ export async function liveWorld(): Promise<LiveWorld> {
     if (typeof key === "string" && done.has(key)) return done.get(key)!;
     const action = args.action as Json;
     const outcome = act(me, String(action.kind), action);
+    const referral = referrals.shift();
+    if (referral) outcome.referral = referral;
     if (outcome.ok === false) return outcome;
     const result = { outcome, ...look(me), ...(outcome.status === "refused" ? {} : unread(me)) };
     if (typeof key === "string") done.set(key, result);
