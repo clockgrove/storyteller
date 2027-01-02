@@ -172,7 +172,7 @@ test("older media preserves the current turn and following while waiting", async
       await route.continue();
     }, { times: 1 });
     const requested = page.waitForRequest("**/api/media");
-    await say(page, clamped ? "I'm Ada" : "I'm Ada, tell me a long story");
+    await say(page, clamped ? "I'm Ada, tell me a short story" : "I'm Ada, tell me a long story");
     await requested;
     if (!clamped) await say(page, waiting ? "Another long story" : "Tell me more");
 
