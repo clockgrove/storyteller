@@ -16,6 +16,8 @@
 
 From a [recorded lighthouse game](https://github.com/clockgrove/storyteller/blob/main/docs/lighthouse.json).
 
+When you arrive, you hear where you are, what you’re there to do and who can tell you more. If there’s no goal, you get a starting point instead. The storyteller names what’s in reach without spoiling puzzles, then introduces itself as your AI narrator and explains in one sentence how to play.
+
 ## Compatibility
 
 Use **eve 1.29.0** with **Node.js 24 or later** and a world running **Clockgrove 0.634.0 or later**. The template uses Node.js 26.x. If your agent uses another version of eve, switch to 1.29.0 before installing Storyteller.

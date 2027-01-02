@@ -2,6 +2,8 @@
 
 [Deploy the app](README.md#deploy-it) to play a Clockgrove world in your browser. A world remembers what people do.
 
+The welcome starts with where you are, what you’re trying to do and who can tell you more. If the world gives no goal, you hear who or what to start with instead. You hear the name of everything in reach and each way out, unless that would spoil a puzzle. Then the storyteller introduces itself as your AI narrator and explains in one sentence how to play.
+
 Try “go north and wait”, “take that back”, “what did I miss?”, “why did that happen?”, “give me a hint” or “how does the game stand?”. If someone asks to undo something that affects you, answer yes or no. Say “leave” and later “come back” to return as yourself. To start over, ask and then confirm in your next message.
 
 ## Who can play
@@ -28,7 +30,7 @@ Ask in your own words, such as "can my friend Bo play too?". The storyteller ans
 
 Forward it only to someone you trust. Your friend sends it to the same number, or pastes it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
 
-You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
+When you join, you also hear that an AI runs the game, who else is in it or might be, and what they can see of you. You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
 
 Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
 
@@ -321,7 +323,7 @@ npm run dev
 
 Open the address it prints. No access code is needed there. Set `WORLD_URL` in `.env.local` to play a world on your own machine. Set `STORYTELLER_SECRET` there too for [pictures and sound](#pictures-sound-and-files).
 
-`npm run eval` plays the whole cave with a real model, and costs about 2 cents. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
+`npm run eval` plays the whole cave and separately checks the welcome. A model compares the first reply with the starting scene for order, items in reach and accuracy. When the world supplies a game, the opening must convey its purpose before the controls. Each judgment must score at least 0.60. Both play and judging use paid model calls. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
 
 ## How it is made
 
