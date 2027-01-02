@@ -99,7 +99,7 @@ test("remembered moves use one request, keep prior news and recover without repl
   calls.length = 0;
   const recovered = await lookLive(url, player);
   assert.deepEqual((recovered.since as Json[]).filter(item => item.words).map(item => item.words), ["before loss", "after loss"]);
-  assert.deepEqual(calls.splice(0), ["play_look", "play_recap"]);
+  assert.deepEqual(calls.splice(0), ["play_look", "play_view_perceptions"]);
   assert.deepEqual((await lookLive(url, player)).since, []);
 
   // Even a continuing outage for actions must not block a look or carry out the move later.
@@ -112,7 +112,7 @@ test("remembered moves use one request, keep prior news and recover without repl
     const observed = await lookLive(url, player);
     assert.equal((observed.now as Json).place, "Chart gallery");
     assert.deepEqual(observed.since, []);
-    assert.deepEqual(calls.splice(0), ["play_look", "play_recap"]);
+    assert.deepEqual(calls.splice(0), ["play_look", "play_view_perceptions"]);
   }
   offline = false;
 
@@ -125,6 +125,6 @@ test("remembered moves use one request, keep prior news and recover without repl
   const after = await lookLive(url, player);
   assert.equal((after.now as Json).place, "Lighthouse hall");
   assert.deepEqual((after.since as Json[]).filter(item => item.words).map(item => item.words), ["before interruption"]);
-  assert.deepEqual(calls, ["play_act", "play_look", "play_recap"]);
+  assert.deepEqual(calls, ["play_act", "play_look", "play_view_perceptions"]);
   assert.deepEqual((await lookLive(url, player)).since, []);
 });

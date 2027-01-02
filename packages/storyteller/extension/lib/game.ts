@@ -26,7 +26,8 @@ export interface Thread {
   left?: boolean;
   /** An action was sent and its result was lost. */
   resultLost: boolean;
-  /** Last delivered perception, retained across empty looks to locate gaps in a recap. */
+  /** Position in this guest’s perception stream and the last delivered item. */
+  newsPosition?: number;
   lastNews?: string | undefined;
   /** A lost direct action may have consumed unread news. */
   recoverNews?: boolean | undefined;

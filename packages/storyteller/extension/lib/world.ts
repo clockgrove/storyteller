@@ -44,7 +44,7 @@ export async function once<T>(url: string, ask: (client: Client, timeout: { time
 /** All MCP calls made during play, including subscriptions requested by town guests. */
 export const guestTools = [
   "news", "play_act", "play_games", "play_hint", "play_invite", "play_join", "play_leave",
-  "play_look", "play_recap", "play_start", "play_undo", "play_why",
+  "play_look", "play_recap", "play_start", "play_undo", "play_view_perceptions", "play_why",
 ] as const;
 
 export function callGuest(url: string, name: typeof guestTools[number], args: Json, signal?: AbortSignal): Promise<WorldReply> {

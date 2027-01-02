@@ -62,8 +62,9 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
   const items = readNews(answer, scene, before.names);
   const journal = list(answer.items);
   const last = journal.at(-1);
-  // A recap can also see an event arriving just after an empty look.
-  const overlap = journal.findIndex(item => Array.isArray(item.eventIds) && newsMark(item) === slot.get().lastNews);
+  // The perception stream can also see an event arriving just after an empty look.
+  const { lastNews } = slot.get();
+  const overlap = journal.findIndex(item => Array.isArray(item.eventIds) && newsMark(item) === lastNews);
   if (overlap >= 0) {
     items.news.splice(0, overlap + 1);
     if (first) first.boundary = Math.max(0, first.boundary - overlap - 1);
@@ -92,6 +93,7 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
   slot.update(thread => ({
     ...thread, undoId, met: game?.gameId ? [...new Set([...thread.met, ...visitors])] : [],
     scene: problem ? null : scene, known, resultLost: false, over: false,
+    newsPosition: (thread.newsPosition ?? 0) + journal.length - (overlap + 1),
     lastNews: last ? newsMark(last) : thread.lastNews, recoverNews: undefined,
   }));
   return { recent, problem };
@@ -183,7 +185,7 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
   if (slot.get().left) {
     return { refused: refuse("left-world", "The player left this world. Ask if they want to come back. If they do, use the return tool to bring them back as the same guest.") };
   }
-  const { recoverNews, lastNews, known } = slot.get();
+  const { recoverNews, newsPosition = 0, lastNews, known } = slot.get();
   const reply = await callGuest(url, "play_look", { token: game.token }, signal);
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(reply.value)) {
@@ -199,16 +201,19 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
   const { recent, problem } = takeIn(slot, reply.value.look, reply.value, undefined, full);
   if (recoverNews) {
     // A key cannot tell us if the action reached the world. Only read the journal.
-    const recap = await callGuest(url, "play_recap", { token: game.token }, signal);
-    if (recap.reached && Array.isArray(recap.value.latest)) {
-      const history = list(recap.value.latest);
+    const stream = await callGuest(url, "play_view_perceptions", { token: game.token, after: newsPosition }, signal);
+    if (stream.reached && Array.isArray(stream.value.items)) {
+      const history = list(stream.value.items);
       const fresh = list(reply.value.items)[0];
-      const end = fresh ? history.findIndex(item => newsMark(item) === newsMark(fresh)) : history.length;
-      // A fresh batch larger than the recap already covers the whole page.
-      const page = history.slice(0, Math.max(0, end));
+      const boundary = fresh && newsMark(fresh);
+      const end = boundary && history.findIndex(item => newsMark(item) === boundary);
+      const page = typeof end === "number" && end >= 0 ? history.slice(0, end) : history;
       const items = page.slice(page.findLastIndex(item => newsMark(item) === lastNews) + 1);
       const last = items.at(-1);
-      if (last && !fresh) slot.update(thread => ({ ...thread, lastNews: newsMark(last) }));
+      if (last) slot.update(thread => ({
+        ...thread, newsPosition: (thread.newsPosition ?? 0) + page.length,
+        lastNews: fresh ? thread.lastNews : newsMark(last),
+      }));
       const earlier = shorten(readNews({ items }, slot.get().scene ?? undefined, known.names));
       Object.assign(recent, together(earlier, recent));
     } else {
