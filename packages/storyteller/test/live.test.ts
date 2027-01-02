@@ -273,6 +273,36 @@ test("unobserved actions preserve news and completed steps and explain why play 
   assert.equal(step(await player.act("wait")).did, "wait");
 });
 
+test("a slow pending turn finishes with the retry token after 20 seconds", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const player = chat();
+  await player.start();
+  world.next.push({ tool: "play_act", what: "pending", then: () => t.mock.timers.tick(20_000) });
+  assert.equal(step(await player.act("go north")).did, "go north");
+  const moves = world.calls.filter(({ name }) => name === "play_act");
+  assert.equal(moves.length, 2);
+  assert.equal(typeof moves[0]!.arguments.key, "string");
+  assert.deepEqual(moves[1]!.arguments, { token: moves[0]!.arguments.token, retry: "eyJ.retry" });
+});
+
+test("two expired replies leave the result unknown until a look", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const player = chat();
+  await player.start();
+  for (let i = 0; i < 2; i++) {
+    world.next.push({ tool: "play_act", what: "before", then: () => t.mock.timers.tick(45_001) });
+  }
+  const lost = await player.act("wait", "go north");
+  assert.equal(step(lost).error, "result-lost");
+  assert.deepEqual(lost.notDone, ["go north"]);
+  assert.equal((await player.act("wait")).error, "look-first");
+  const moves = world.calls.filter(({ name }) => name === "play_act");
+  assert.equal(moves.length, 2);
+  assert.deepEqual(moves[1], moves[0]);
+  await player.look();
+  assert.equal(step(await player.act("wait")).did, "wait");
+});
+
 test("a pending answer and a dropped socket share one repeat in either order", async () => {
   for (const order of [["pending-talk", "lose-answer"], ["lose-answer", "pending-talk"]] as const) {
     const player = chat();

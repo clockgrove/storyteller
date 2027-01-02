@@ -16,7 +16,7 @@ function capture(t: TestContext) {
 }
 
 // Exercise the real SDK and HTTP transport, including a dropped socket after receipt.
-async function endpoint(t: TestContext, ...answers: (number | Json | (() => void) | "drop" | "timeout")[]) {
+async function endpoint(t: TestContext, ...answers: (number | Json | (() => void) | "drop" | "timeout" | "slow-look")[]) {
   const calls: string[] = [];
   const requests: Json[] = [];
   const server = createServer(async (request, response) => {
@@ -37,7 +37,10 @@ async function endpoint(t: TestContext, ...answers: (number | Json | (() => void
     const answer = answers.shift() ?? 500;
     if (typeof answer === "function") return answer();
     if (answer === "drop") return void request.socket.destroy();
-    if (answer === "timeout") return t.mock.timers.tick(20_001);
+    if (answer === "timeout" || answer === "slow-look") {
+      t.mock.timers.tick(answer === "timeout" ? 45_001 : 44_999);
+      return send({ content: [], structuredContent: { look: { place: "here" }, outcome: { status: "committed" } } });
+    }
     if (typeof answer === "number") return void response.writeHead(answer).end("private response");
     send({ content: [], structuredContent: answer });
   });
@@ -195,18 +198,28 @@ test("report a world timeout without repeating a keyed move", async t => {
   assert.deepEqual(lines, ["World call failed tool=play_undo world status=504 code=timeout"]);
 });
 
-test("log an SDK timeout without repeating a keyed move", async t => {
+test("SDK deadlines replay keyed moves once with identical arguments", async t => {
   const lines = capture(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { url, calls } = await endpoint(t, "timeout");
-  assert.deepEqual(await callGuest(url, "play_act", { key: "private" }), { reached: false });
-  assert.deepEqual(calls, ["play_act"]);
-  assert.deepEqual(lines, ["World call failed tool=play_act timeout"]);
+  const ok = { outcome: { status: "committed" } };
+  for (const name of ["play_act", "play_undo"] as const) {
+    const { url, calls, requests } = await endpoint(t, "timeout", ok);
+    const move = name === "play_act" ? { action: { kind: "wait" } } : { answer: "agree", undoId: "question" };
+    const args = { token: "private", key: "one", ...move };
+    assert.deepEqual(await callGuest(url, name, args), { reached: true, value: ok });
+    assert.deepEqual(calls, [name, name]);
+    assert.deepEqual(requests, [args, args]);
+    assert.deepEqual(lines.splice(0), [`World call failed tool=${name} timeout`]);
+  }
 });
 
-test("entry5 the SDK deadline ends a look without another request", async t => {
+test("entry5 a slow look succeeds before the SDK deadline and expires without another request after it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { url, calls } = await endpoint(t, "timeout");
-  assert.deepEqual(await callGuest(url, "play_look", {}), { reached: false });
+  const { url, calls } = await endpoint(t, "slow-look", "timeout");
+  const reply = await callGuest(url, "play_look", {});
+  assert.equal(reply.reached, true);
+  assert.deepEqual(reply.value?.look, { place: "here" });
   assert.deepEqual(calls, ["play_look"]);
+  assert.deepEqual(await callGuest(url, "play_look", {}), { reached: false });
+  assert.deepEqual(calls, ["play_look", "play_look"]);
 });

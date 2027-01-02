@@ -9,6 +9,8 @@ export type Json = Record<string, unknown>;
 export type WorldReply = { reached: true; value: Json } | { reached: false; value?: Json };
 
 const TIMEOUT_MS = 20_000;
+// A world can hold a turn for 40 seconds before sending its answer.
+const GUEST_TIMEOUT_MS = 45_000;
 const START_TIMEOUT_MS = 60_000;
 
 /** One connection to each world. It holds no game: every call carries its own game and token. */
@@ -28,7 +30,7 @@ function connect(url: string): Promise<Client> {
   return connected;
 }
 
-type Failure = { reason: string; retry?: "repeatable" | "any" };
+type Failure = { reason: string; retry?: "repeatable" | "keyed" | "any" };
 
 const unsent = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAI_FAIL"]);
 const network = new Set(["ECONNRESET", "ECONNABORTED", "EPIPE", "UND_ERR_SOCKET", "ENETRESET", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN"]);
@@ -41,9 +43,9 @@ function failure(error: unknown, signal?: AbortSignal): Failure {
   for (let depth = 0; depth < 6 && isJson(error); depth++) {
     const code = typeof error.code === "string" ? error.code : "";
     // The SDK also reports caller cancellation as RequestTimeout.
-    if (code === SdkErrorCode.RequestTimeout) return { reason: signal?.aborted ? "aborted" : "timeout" };
-    if (timeouts.has(code)) return { reason: `timeout network=${code}` };
-    if (error.name === "TimeoutError") return { reason: "timeout" };
+    if (code === SdkErrorCode.RequestTimeout && signal?.aborted) return { reason: "aborted" };
+    if (code === SdkErrorCode.RequestTimeout || error.name === "TimeoutError") return { reason: "timeout", retry: "keyed" };
+    if (timeouts.has(code)) return { reason: `timeout network=${code}`, retry: "keyed" };
     if (error.name === "AbortError") return { reason: "aborted" };
     if (error instanceof SdkHttpError && error.status !== undefined) {
       const status = error.status;
@@ -139,7 +141,7 @@ export async function callTool(url: string, name: string, args: Json, signal?: A
     attempts.remaining--;
     const started = performance.now();
     const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, {
-      timeout: name === "play_start" ? START_TIMEOUT_MS : timeout.timeout, ...(signal ? { signal } : {}),
+      timeout: name === "play_start" ? START_TIMEOUT_MS : tool === "unknown" ? timeout.timeout : GUEST_TIMEOUT_MS, ...(signal ? { signal } : {}),
     }), tool, signal);
     let problem: Failure | undefined;
     let result: WorldReply;
@@ -166,9 +168,10 @@ export async function callTool(url: string, name: string, args: Json, signal?: A
       result = typeof value.status === "number" && value.status >= 500 ? { reached: false, value } : { reached: true, value };
     }
     if (uncertainMove && problem) return { reached: false };
-    const retry = problem?.retry === "any" || (problem?.retry === "repeatable" && (name === "play_look" || keyedMove));
+    const replayMove = keyedMove && (problem?.retry === "repeatable" || problem?.retry === "keyed");
+    const retry = problem?.retry === "any" || replayMove || (problem?.retry === "repeatable" && name === "play_look");
     if (!retry || !attempts.remaining || signal?.aborted) return result;
-    uncertainMove = keyedMove && problem?.retry === "repeatable";
+    uncertainMove = replayMove;
   }
   return { reached: false };
 }

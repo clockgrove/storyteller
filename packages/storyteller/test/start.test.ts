@@ -147,7 +147,7 @@ test("entry5 a rejected start gets one fresh welcome in the same turn", async t 
   assert.equal(games.size, 2);
 });
 
-test("entry6 invitation and live admission and other tools keep 20 seconds", async t => {
+test("entry6 invitation and live admission and other tools get 45 seconds", async t => {
   const world = await fakeWorld();
   t.after(() => world.close());
   const calls = t.mock.method(Client.prototype, "callTool");
@@ -163,5 +163,5 @@ test("entry6 invitation and live admission and other tools keep 20 seconds", asy
     { name: "play_join", arguments: {} },
   ]);
   assert.equal(calls.mock.calls.length, guestTools.length);
-  for (const call of calls.mock.calls) assert.equal(call.arguments[1]?.timeout, 20_000);
+  for (const call of calls.mock.calls) assert.equal(call.arguments[1]?.timeout, 45_000);
 });
