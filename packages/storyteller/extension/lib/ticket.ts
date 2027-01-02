@@ -13,6 +13,7 @@ import type { Found, GameAt } from "./world-files.ts";
 export interface Ticket {
   /** Whose thread this is. A later ticket for it makes this one old. */
   thread: string;
+  place?: string | undefined;
   picture: "pictures" | "painting" | null;
   react: boolean;
   clip: { asked: boolean } | null;

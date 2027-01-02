@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, mock, test } from "node:test";
 
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
-import { deliver, ticketIn, type Clip, type Picture } from "../extension/lib/media.ts";
+import { deliver, deliveryFor, ticketIn, type Clip, type Picture } from "../extension/lib/media.ts";
 import { due, newShowing, opened, saw, visibleTurn } from "../extension/lib/showing.ts";
 import { table, type TableConfig } from "../extension/lib/table.ts";
 import { toModelOutput } from "../extension/lib/ticket.ts";
@@ -407,6 +407,47 @@ test("a painting that comes after the player's next message is dropped", async (
 
   cave.failures.painting = 409;
   assert.deepEqual((await ada.says(ada.look)).then, [], "nor a drawing in its place when the world says so");
+});
+
+test("a stale browser painting cannot retry after an action before the next media request", async t => {
+  const chat = "same-room";
+  const ada = phone({}, chat);
+  const ctx = (turn: number) => ({ ...from(sender, turn, chat), conversation: { channel: { kind: "channel:phone" } } });
+  const first = await ada.start(ctx(1));
+  const held = Promise.withResolvers<void>();
+  cave.painting = held.promise;
+  cave.unpainted = true;
+  const pending = deliveryFor(ticketIn(first)!, SECRET, sender, chat, false)!(ada.hands);
+  await t.waitFor(() => cave.turns.some(turn => turn.form === "painting"));
+  await ada.act("light lantern")(ctx(2));
+  held.resolve();
+  await pending;
+  assert.equal(cave.games.at(-1)!.lit, true);
+  assert.deepEqual(cave.turns.map(turn => turn.form), ["painting"]);
+  assert.deepEqual(ada.sent.flatMap(item => item.picture ?? []), []);
+});
+
+test("a stale painting cannot request a substitute or show a later place", async t => {
+  const chat = "late-picture";
+  const ada = phone({}, chat);
+  const browser = (told: Json) => deliveryFor(ticketIn(told)!, SECRET, sender, chat, false)!(ada.hands);
+  const ctx = (turn: number) => ({ ...from(sender, turn, chat), conversation: { channel: { kind: "channel:phone" } } });
+  const first = await ada.start(ctx(1));
+  const held = Promise.withResolvers<void>();
+  cave.painting = held.promise;
+  cave.unpainted = true;
+  const pending = browser(first);
+  await t.waitFor(() => cave.turns.some(turn => turn.form === "painting"));
+  const move = await ada.act("go mouth")(ctx(2));
+  await browser(move);
+  held.resolve();
+  await pending;
+  // Even the first request can reach the world after the move.
+  await browser(first);
+  assert.deepEqual(cave.turns.map(turn => turn.form), ["painting", "pictures", "painting"]);
+  cave.unpainted = false;
+  await browser(first);
+  assert.deepEqual(ada.sent.flatMap(item => item.picture?.alt ?? []), ["A drawing of the mouth."]);
 });
 
 test("a painting that fails its check gives way to the world's drawing", async () => {

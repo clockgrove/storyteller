@@ -56,7 +56,9 @@ const NO_SOUND = "No sound came from the world just now.";
 const NAMES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "audio/mpeg": "mp3", "audio/mp4": "m4a" };
 const nameOf = (what: string, type: string) => `${what}.${NAMES[type] ?? type.split("/")[1]}`;
 
-/** The newest turn in each thread with work still going, so a painting that comes after the next message is dropped. */
+type Channel = "text" | "browser";
+
+/** The latest text delivery in each thread while its work is pending. */
 const newest = new Map<string, Ticket>();
 /** Threads told why their clips don't come, until one comes again. */
 const told = new Set<string>();
@@ -78,7 +80,7 @@ const quietly = async <T>(what: string, run: () => Promise<T>): Promise<T | null
 export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Hands, later: (work: Promise<unknown>) => void): Promise<void> {
   const ticket = sealed && secret ? await quietly("read its own ticket", async () => openTicket(sealed, secret)) : null;
   if (!ticket) return void (await hands.post(text));
-  return send(ticket, text, hands, later);
+  return send(ticket, text, hands, later, "text");
 }
 
 /** Check the sealed thread before asking the world for anything. The sender comes from the app's own authentication. */
@@ -94,17 +96,17 @@ export function deliveryFor(sealed: string, secret: string, sender: Sender, sess
   if (!ticket || ticket.thread !== `storyteller:game:${live ? "live-" : ""}${seat}:${sessionId}`) return null;
   return async (hands: Hands) => {
     const work: Promise<unknown>[] = [];
-    await send(ticket, "", hands, job => work.push(job));
+    await send(ticket, "", hands, job => work.push(job), "browser");
     await Promise.all(work);
   };
 }
 
-async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Promise<unknown>) => void) {
-  newest.set(ticket.thread, ticket);
+async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Promise<unknown>) => void, channel: Channel) {
+  if (channel === "text") newest.set(ticket.thread, ticket);
   const reaction = ticket.react && hands.react ? quietly("react", () => hands.react!()) : null;
   // The world opens a found file only until the player's next action, so it is asked for before anything else.
   const found = ticket.found && (await quietly("open what the player found", () => foundIn(ticket)));
-  const drawn = found?.picture ?? (ticket.picture === "pictures" ? await quietly("draw a picture", () => pictureFor(ticket)) : null);
+  const drawn = found?.picture ?? (ticket.picture === "pictures" ? await quietly("draw a picture", () => pictureFor(ticket, channel)) : null);
   // The words go out alone when the app won't take the picture.
   if (!drawn || (await quietly("send a picture", async () => ((await hands.post(text, drawn)), true))) === null) await hands.post(text);
   await reaction;
@@ -112,8 +114,10 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   const work: Promise<unknown>[] = [];
   if (ticket.picture === "painting") {
     work.push(quietly("send a painting", async () => {
-      const painting = await pictureFor(ticket);
-      if (painting && newest.get(ticket.thread) === ticket) await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
+      const painting = await pictureFor(ticket, channel);
+      // The browser attaches this stream to its original reply. A text would land at the end.
+      if (!painting || (channel === "text" && newest.get(ticket.thread) !== ticket)) return;
+      await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
     }));
   }
   const voice = hands.voice?.bind(hands);
@@ -159,13 +163,24 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
     : { recording: { bytes, type, name: nameOf("recording", type), transcript: found.words } };
 }
 
-async function pictureFor({ game, picture }: Ticket): Promise<Picture | null> {
+async function pictureFor(ticket: Ticket, channel: Channel): Promise<Picture | null> {
+  const { game, picture } = ticket;
   if (!game || !picture) return null;
-  const painting = picture === "painting" ? await readMedia(game, picture) : null;
-  // The world gives no painting when one fails its check. Its drawing of the place always tells the truth.
-  const { image, words } = painting?.image ? painting : await readMedia(game, "pictures");
+  let form = picture;
+  let result = await readMedia(game, form);
+  const wrongPlace = (place?: string) => ticket.place && place && ticket.place !== place;
+  if (wrongPlace(result.place)) return null;
+  if (!result.image && form === "painting") {
+    // A browser action can change the scene before its media request, even on another server.
+    // Only use images from the original response there. Text keeps its existing drawing fallback.
+    if (channel === "browser" || newest.get(ticket.thread) !== ticket) return null;
+    form = "pictures";
+    result = await readMedia(game, form);
+    if (wrongPlace(result.place)) return null;
+  }
+  const { image, words } = result;
   if (!image) return null;
-  const name = nameOf(painting?.image ? "painting" : "place", image.mimeType);
+  const name = nameOf(form === "painting" ? "painting" : "place", image.mimeType);
   return { bytes: Buffer.from(image.data, "base64"), type: image.mimeType, alt: words, name };
 }
 

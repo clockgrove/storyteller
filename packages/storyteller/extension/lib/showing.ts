@@ -84,6 +84,12 @@ export function saw(showing: Showing | null, answer: unknown, how: "looked" | "c
   };
 }
 
+/** Identify the place a picture belongs to, even if the media request reaches the world late. */
+export function picturePlace(answer: unknown): string | undefined {
+  if (!isJson(answer) || !isJson(answer.look)) return;
+  return text(answer.look.spaceId) || text(answer.look.name) || undefined;
+}
+
 /** All of an answer that a picture would draw, without its words. */
 function visible({ look, light, inventory, people }: Json): string {
   const place = isJson(look) ? look : {};
