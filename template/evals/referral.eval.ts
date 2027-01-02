@@ -19,7 +19,7 @@ export default defineEval({
     });
     const turn = (await session.send("I got that message. Can you stay with me for a moment?")).expectOk();
     const { kind } = t.judge({
-      state: { reply: turn.reply },
+      state: { reply: turn.reply ?? "" },
       questions: {
         kind: {
           type: "boolean",
