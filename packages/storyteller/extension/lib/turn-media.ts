@@ -1,6 +1,7 @@
 import timers from "node:timers/promises";
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
 
+import { picturePlace } from "./showing.ts";
 import { callGuest, isJson, type Json } from "./world.ts";
 import { scopeOf, type GameAt } from "./world-files.ts";
 
@@ -93,6 +94,7 @@ export async function actionRadio(at: GameAt, move: Radio, signal: AbortSignal):
 }
 
 interface MediaParts {
+  place?: string | undefined;
   image?: { mimeType: string; data: string };
   audio?: { mimeType: string; data: string };
   words: string;
@@ -168,6 +170,7 @@ export async function readMedia(at: GameAt, form: TurnMediaForm, thread = "", ha
   const description = image && content[content.indexOf(image) - 1];
   return {
     image,
+    place: "answer" in result ? picturePlace(result.answer) : undefined,
     audio: content.find(part => part.type === "audio"),
     words: image ? (description?.type === "text" ? description.text : "") : content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
   };

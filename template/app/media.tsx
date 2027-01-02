@@ -75,15 +75,13 @@ export function Media({ sessionId, turn, ticket, live, onLayout }: Props) {
     }
   });
   const requested = useRef(false);
-  const current = useRef(live);
   useEffect(() => {
-    current.current = live;
     // Turn routes describe the place NOW. Never redeem a replayed ticket.
     if (!live || requested.current) return;
     requested.current = true;
     const received: Item[] = [];
     void receive(sessionId, ticket, item => {
-      received.push(!current.current && item.type?.startsWith("image/") ? { words: item.words } : item);
+      received.push(item);
       setItems([...received]);
       try {
         const saved = received.map(file => file.type?.startsWith("audio/") ? { words: file.words, type: file.type } : file.words);

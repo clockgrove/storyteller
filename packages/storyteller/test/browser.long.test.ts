@@ -161,8 +161,16 @@ test("reading from the first line across a late picture, reload and another turn
 
 test("older media preserves the current turn and following while waiting", async t => {
   const browser = await launch(t);
-  const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>
-    part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part));
+  const painting = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const world = await mediaWorld(t, async (form, answer) => {
+    if (form === "painting") {
+      started.resolve();
+      await painting.promise;
+    }
+    return prepared(form, answer).map(part =>
+      part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part);
+  });
   const { site } = await app(t, world.url);
   for (const scenario of ["complete", "waiting", "clamped"]) {
     const waiting = scenario !== "complete";
@@ -170,14 +178,27 @@ test("older media preserves the current turn and following while waiting", async
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.goto(site);
     const picture = Promise.withResolvers<void>();
-    await page.route("**/api/media", async route => {
-      await picture.promise;
-      await route.continue();
-    }, { times: 1 });
-    const requested = page.waitForRequest("**/api/media");
+    const ready = Promise.withResolvers<void>();
+    if (waiting) {
+      // The server has finished the picture, but the page hasn't received it yet.
+      await page.route("**/api/media", async route => {
+        const response = await route.fetch();
+        ready.resolve();
+        await picture.promise;
+        await route.fulfill({ response });
+      }, { times: 1 });
+    }
     await say(page, clamped ? "I'm Ada, tell me a short story" : "I'm Ada, tell me a long story");
-    await requested;
-    if (!clamped) await say(page, waiting ? "Another long story" : "Tell me more");
+    if (waiting) {
+      await ready.promise;
+      if (!clamped) await say(page, "Another long story");
+    } else {
+      // Keep the first painting inside the world until the next ticket has been served.
+      await started.promise;
+      await say(page, "do go north");
+      await page.getByAltText("A drawing of the Chart gallery.").waitFor();
+      await say(page, "Tell me more");
+    }
 
     const send = Promise.withResolvers<void>();
     if (waiting) {
@@ -198,8 +219,17 @@ test("older media preserves the current turn and following while waiting", async
       assert.equal(await player.evaluate(node => node.parentElement!.scrollTop), 0);
     }
     const before = await position();
+    const alt = "Made by AI. A painting of the Lighthouse hall.";
+    assert.equal(await page.getByAltText(alt).count(), 0);
+    painting.resolve();
     picture.resolve();
-    await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
+    const late = page.getByAltText(alt, { exact: true });
+    await late.evaluate((img: HTMLImageElement) => img.decode());
+    assert.equal(await page.getByText(alt, { exact: true }).count(), 0);
+    assert.deepEqual(await late.evaluate(img => {
+      const messages = Array.from(img.parentElement!.children);
+      return messages.slice(0, messages.indexOf(img)).filter(node => node.matches(".user, .assistant")).map(node => node.className);
+    }), ["user", "assistant"]);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const after = await position();
     send.resolve();
