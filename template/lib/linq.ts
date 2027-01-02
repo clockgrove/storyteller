@@ -65,6 +65,10 @@ export function linqHands({ apiKey }: LinqChannelCredentials, { thread, state }:
     async voice(clip) {
       if (!thread) return;
       await sendVoice(await api(), (thread.adapter.decodeThreadId(thread.id) as { chatId: string }).chatId, clip);
+      if (clip.transcript) {
+        const filename = clip.name.replace(/\.[^.]+$/, "") + "-transcript.txt";
+        await thread.post({ raw: "", files: [{ data: Buffer.from(clip.transcript), filename, mimeType: "text/plain" }] });
+      }
     },
     react: async () => thread && state.latestMessageId && thread.adapter.addReaction(thread.id, state.latestMessageId, "thumbs_up"),
     files: {

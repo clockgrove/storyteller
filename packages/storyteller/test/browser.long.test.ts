@@ -175,11 +175,17 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const transcript = page.getByText("Wind in the Chart gallery.", { exact: true }).first();
   const summary = page.locator(".messages summary").first();
   assert.equal(await transcript.isVisible(), false);
-  assert.match(await summary.ariaSnapshot(), /Transcript.*expanded=false/);
+  const session = await page.context().newCDPSession(page);
+  const expanded = async () => {
+    const { nodes } = await session.send("Accessibility.getFullAXTree");
+    const control = nodes.find(node => node.role?.value === "DisclosureTriangle" && node.name?.value === "Transcript");
+    return control?.properties?.find(property => property.name === "expanded")?.value.value;
+  };
+  assert.equal(await expanded(), false);
   await summary.focus();
   await page.keyboard.press("Enter");
   await transcript.waitFor();
-  assert.match(await summary.ariaSnapshot(), /Transcript.*expanded=true/);
+  assert.equal(await expanded(), true);
   assert.equal(await clip.evaluate(async (element: HTMLAudioElement) => {
     const stopped = element.paused;
     await element.play();
