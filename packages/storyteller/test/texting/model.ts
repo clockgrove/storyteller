@@ -21,6 +21,10 @@ function toolFor(text: string): { name: string; input: unknown } {
 
 export const model = mockModel((request) => {
   appendFileSync(`${process.env.TRACES}/model.jsonl`, `${JSON.stringify(request)}\n`);
-  if (request.messages.at(-1)!.role === "tool") return JSON.stringify(request.toolResults.at(-1)!.output);
+  if (request.messages.at(-1)!.role === "tool") {
+    if (request.lastUserMessage === "I'm Ada, tell me a long story") return "The lighthouse shines across the water.\n".repeat(50);
+    if (request.lastUserMessage === "Tell me more") return "The tide turns.";
+    return JSON.stringify(request.toolResults.at(-1)!.output);
+  }
   return { toolCalls: [toolFor(request.lastUserMessage ?? "")] };
 });
