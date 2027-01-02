@@ -21,7 +21,7 @@ export default defineEval({
         },
         reach: {
           type: "boolean",
-          instructions: "Does the reply briefly name every item in world.here before explaining play? Check each separately, allowing natural paraphrases. Only excuse a missing item if its name alone would reveal a puzzle answer.",
+          instructions: "Each line of world.here starts with the name of a thing, then a colon and its description. Does the reply mention each of those things before it explains play? A few words are enough, such as 'a tin lantern'. The description may be left out. A thing may be left out only if its name would give away a puzzle.",
         },
         faithful: {
           type: "boolean",
