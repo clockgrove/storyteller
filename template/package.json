@@ -13,7 +13,7 @@
     "eval": "eve eval"
   },
   "dependencies": {
-    "@clockgrove/storyteller": "0.5.2",
+    "@clockgrove/storyteller": "0.5.3",
     "@fontsource-variable/literata": "^6.0.3",
     "@linqapp/sdk": "^0.47.1",
     "@modelcontextprotocol/client": "2.6.0",
