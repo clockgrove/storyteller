@@ -6,6 +6,7 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import { seal, unseal } from "./seal.ts";
+import type { Radio } from "./turn-media.ts";
 import type { Upload } from "./files.ts";
 import type { Found, GameAt } from "./world-files.ts";
 
@@ -16,6 +17,7 @@ export interface Ticket {
   react: boolean;
   clip: { asked: boolean } | null;
   voiced: boolean;
+  radio?: Radio[] | undefined;
   silent?: string | undefined;
   game: GameAt | null;
   /** The player's own files, to pass on after the reply. */

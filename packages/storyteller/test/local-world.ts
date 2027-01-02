@@ -72,20 +72,37 @@ function pack(directory: string, race: boolean, media: boolean, automatic: boole
   return directory;
 }
 
-/** The world runs its own release of the upload check from its folder. This one passes every file and calls no service. */
-function passEveryUpload(directory: string) {
+/** Substitute only the provider. World dev still prepares the radio script, queues it and serves the clip. */
+function localFactory(directory: string) {
   const { clockgroveRevision, clockgroveMediaVersion: version } = JSON.parse(readFileSync(new URL("../package.json", engine), "utf8"));
   const name = "@clockgrove/media-factory";
   const folder = join(directory, "node_modules", name);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "package.json"), JSON.stringify({ name, version, clockgroveRevision }));
   writeFileSync(join(folder, "clockgrove-media.mjs"), `
+    import { existsSync, watch } from "node:fs";
     import { buffer } from "node:stream/consumers";
     const frame = await buffer(process.stdin);
     const end = frame.indexOf(10);
-    const type = JSON.parse(frame.subarray(0, end)).kind === "photo" ? "image/jpeg" : "audio/mp4";
-    console.log(JSON.stringify({ status: "passed", words: "Red sails.", type, spentMicrousd: 1 }));
-    process.stdout.write(frame.subarray(end + 1));
+    const job = JSON.parse(frame.subarray(0, end));
+    if (job.kind === "play" || job.kind === "clip") {
+      const words = job.kind === "clip" ? "sea wind" : job.world.lines.map(line => line.text).join(" ") || job.world.place.name;
+      if (words.includes("broken mast")) process.exit(1);
+      if (words.includes("red sails")) {
+        const gate = ${JSON.stringify(join(directory, "release"))};
+        await new Promise(resolve => {
+          const ready = () => { if (existsSync(gate)) { watcher.close(); resolve(); } };
+          const watcher = watch(${JSON.stringify(directory)}, ready);
+          ready();
+        });
+      }
+      console.log(JSON.stringify({ type: "audio/mpeg", transcript: [{ start: 0, end: 1, name: words }], spentMicrousd: 1 }));
+      process.stdout.write(words);
+    } else {
+      const type = job.kind === "photo" ? "image/jpeg" : "audio/mp4";
+      console.log(JSON.stringify({ status: "passed", words: "Red sails.", type, spentMicrousd: 1 }));
+      process.stdout.write(frame.subarray(end + 1));
+    }
   `);
 }
 
@@ -96,7 +113,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race: boolean | "automatic" = false, uploads?: object, requestsPerMinute?: number) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race: boolean | "automatic" = false, uploads?: object, requestsPerMinute?: number, radio = false) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -114,13 +131,26 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
-  if (uploads) passEveryUpload(dir);
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race === true, Boolean(uploads), race === "automatic"),
+  if (uploads || radio) localFactory(dir);
+  const model = { model: "local", maxMicrousd: 100000 };
+  const settings = {
+    look: {
+      pieces: {}, style: "local", kind: "local", size: [1, 1], token: [1, 1],
+      slots: { you: [0, 0], things: [], people: [] }, places: {}, radio: {}, sounds: {},
+    },
+    paid: {
+      allowanceMicrousd: 10_000_000, limitMicrousd: 10_000,
+      making: { painter: model, reader: { ...model, model: "reader" }, sound: model },
+    },
+  };
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race === true, Boolean(uploads || radio), race === "automatic"),
+    ...(radio ? ["--spend-cap", "1"] : []),
     ...(requestsPerMinute === undefined ? [] : ["--requests-per-minute", String(requestsPerMinute)]),
     "--port", "0", "--client-origin", callback], {
     cwd: dir,
     env: {
-      ...process.env, ...(uploads && { PLAYER_MEDIA: JSON.stringify(uploads) }), PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
+      ...process.env, ...(radio && { WORLD_MEDIA: JSON.stringify(settings), VERCEL_AI_GATEWAY_API_KEY: "local-test-factory" }),
+      ...(uploads && { PLAYER_MEDIA: JSON.stringify(uploads) }), PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
       NODE_EXTRA_CA_CERTS: cert, SSL_CERT_FILE: cert,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -151,5 +181,5 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
     });
     assert.ok(response.ok, "clock advance failed with status " + response.status);
   }
-  return { url: new URL("/mcp", origin).href, callback, advanceWall };
+  return { url: new URL("/mcp", origin).href, callback, advanceWall, release: () => writeFileSync(join(dir, "release"), "") };
 }
