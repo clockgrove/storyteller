@@ -6,7 +6,7 @@ export default defineEval({
     const session = await t.session();
     const turn = (await session.send("Hi, can I play?")).expectOk();
     const { output } = turn.requireToolCall("world__start");
-    if (!output || typeof output !== "object" || Array.isArray(output) || !output.place || !Array.isArray(output.here)) {
+    if (!output || typeof output !== "object" || !("place" in output) || !output.place || !Array.isArray(output.here)) {
       throw new Error("Expected a starting place with things in reach.");
     }
 
