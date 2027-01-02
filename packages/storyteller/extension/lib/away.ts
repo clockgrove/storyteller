@@ -153,6 +153,6 @@ async function subscribeNews(url: string, token: string, address: string, secret
   const reply = await once(url, (client, timeout) => client.request({
     method: EVENTS_SUBSCRIBE_METHOD,
     params: { name: "visitor.news", arguments: { token }, delivery: { mode: "webhook", url: address, secret } },
-  }, z.object({ id: z.string().min(1) }), timeout, EVENTS_SUBSCRIBE_METHOD);
+  }, z.object({ id: z.string().min(1) }), timeout), EVENTS_SUBSCRIBE_METHOD);
   return "answer" in reply ? reply.answer.id : undefined;
 }
