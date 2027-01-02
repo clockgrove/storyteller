@@ -60,7 +60,7 @@ export async function eveApp(t: TestContext, cave: FakeCave, env: Record<string,
   cpSync(join(texting, "phone.ts"), join(app, "agent/channels/phone.ts"));
   const agent = join(app, "agent/agent.ts");
   writeFileSync(agent, readFileSync(agent, "utf8").replace(/model: "[^"]+"/, "model").replace(/\n\s*reasoning: "[^"]+",/, ""));
-  change(agent, 'import { loop }', 'import { model } from "../lib/model.ts";\nimport { loop }');
+  change(agent, 'import { loopFor }', 'import { model } from "../lib/model.ts";\nimport { loopFor }');
   change(join(app, "agent/extensions/world.ts"), "cards: { eve }", "cards: { eve, phone }");
   change(join(app, "agent/extensions/world.ts"), "import { card as eve }", 'import { card as phone } from "../channels/phone.ts";\nimport { card as eve }');
 
