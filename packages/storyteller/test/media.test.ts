@@ -200,7 +200,7 @@ test("a stalled upload releases the next move at the sound deadline", async t =>
   const voice = ada.hands.voice;
   ada.hands.voice = async () => {
     started.resolve();
-    return new Promise<void>(() => {});
+    return new Promise<never>(() => {});
   };
   await ada.text(ada.act("go mouth"));
   await started.promise;
