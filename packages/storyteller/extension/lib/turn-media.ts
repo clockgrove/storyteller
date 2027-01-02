@@ -66,6 +66,8 @@ export async function available(at: GameAt, signal: AbortSignal): Promise<Availa
   }
 }
 
+export type Radio = string | { audio: { mimeType: string; data: string }; words: string };
+
 interface MediaParts {
   image?: { mimeType: string; data: string };
   audio?: { mimeType: string; data: string };
@@ -131,11 +133,11 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, world: string
   }
 }
 
-export async function readMedia(at: GameAt, form: TurnMediaForm, thread = ""): Promise<MediaParts> {
+export async function readMedia(at: GameAt, form: TurnMediaForm, thread = "", handle?: string): Promise<MediaParts> {
   const deadline = Date.now() + RADIO_WAIT;
   const signal = AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : RADIO_WAIT);
   const guest = await visitor(at, signal);
-  const result = await guest.read({ turnMedia: form });
+  const result = handle ? { clip: handle, content: [] } : await guest.read({ turnMedia: form });
   const content = result.clip ? await collect(guest, at.mcp, thread, result.clip, deadline, signal) : result.content;
   return {
     image: content.find(part => part.type === "image"),

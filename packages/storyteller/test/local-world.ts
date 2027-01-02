@@ -82,9 +82,17 @@ function passEveryUpload(directory: string) {
     import { buffer } from "node:stream/consumers";
     const frame = await buffer(process.stdin);
     const end = frame.indexOf(10);
-    const type = JSON.parse(frame.subarray(0, end)).kind === "photo" ? "image/jpeg" : "audio/mp4";
+    const job = JSON.parse(frame.subarray(0, end));
+    if (job.kind === "play" || job.kind === "clip") {
+      const words = job.kind === "clip" ? "sea wind" : job.world.lines.map(line => line.text).join(" ") || job.world.place.name;
+      console.log(JSON.stringify({ type: "audio/mpeg", transcript: [{ start: 0, end: 1, name: words }], spentMicrousd: 1 }));
+      process.stdout.write(words);
+      process.exitCode = 0;
+    } else {
+    const type = job.kind === "photo" ? "image/jpeg" : "audio/mp4";
     console.log(JSON.stringify({ status: "passed", words: "Red sails.", type, spentMicrousd: 1 }));
     process.stdout.write(frame.subarray(end + 1));
+    }
   `);
 }
 
@@ -95,7 +103,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, uploads?: object, requestsPerMinute?: number) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, uploads?: object, requestsPerMinute?: number, radio = false) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -113,13 +121,18 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
-  if (uploads) passEveryUpload(dir);
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads)),
+  if (uploads || radio) passEveryUpload(dir);
+  const model = { model: "local", maxMicrousd: 100000 };
+  const settings = { look: { radio: {}, sounds: {} }, paid: { allowanceMicrousd: 10000000, limitMicrousd: 1000000,
+    making: { painter: model, reader: { ...model, model: "reader" }, sound: model } } };
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads || radio)),
+    ...(radio ? ["--spend-cap", "1"] : []),
     ...(requestsPerMinute === undefined ? [] : ["--requests-per-minute", String(requestsPerMinute)]),
     "--port", "0", "--client-origin", callback], {
     cwd: dir,
     env: {
-      ...process.env, ...(uploads && { PLAYER_MEDIA: JSON.stringify(uploads) }), PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
+      ...process.env, ...(radio && { WORLD_MEDIA: JSON.stringify(settings), VERCEL_AI_GATEWAY_API_KEY: "local-test-factory" }),
+      ...(uploads && { PLAYER_MEDIA: JSON.stringify(uploads) }), PATH: postgresPath(), HOME: dir, XDG_STATE_HOME: dir, WRANGLER_SEND_METRICS: "false",
       NODE_EXTRA_CA_CERTS: cert, SSL_CERT_FILE: cert,
     },
     stdio: ["ignore", "pipe", "pipe"],

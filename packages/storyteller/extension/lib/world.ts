@@ -57,6 +57,15 @@ export async function callTool(url: string, name: string, args: Json, signal?: A
   if (!reply) return { reached: false };
   if ("refused" in reply) return { reached: true, value: { ok: false, error: "world-refused-call" } };
   const value = readAnswer(reply.answer as Json);
+  // The last audio block is the radio play. An opened recording can precede it.
+  if (name === "play_act" && args.turnMedia === "radio" && !value.clip) {
+    const blocks = reply.answer.content;
+    const last = blocks.at(-1);
+    const caption = blocks.at(-2);
+    if (last?.type === "audio" && caption?.type === "text" && caption.text.startsWith("Clip transcript: ")) {
+      value.radio = { audio: { mimeType: last.mimeType, data: last.data }, words: caption.text };
+    }
+  }
   return typeof value.status === "number" && value.status >= 500 ? { reached: false, value } : { reached: true, value };
 }
 

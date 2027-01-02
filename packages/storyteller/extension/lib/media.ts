@@ -5,7 +5,7 @@ import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
-import { readMedia } from "./turn-media.ts";
+import { readMedia, type Radio } from "./turn-media.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
 
@@ -123,7 +123,13 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, "sound", hands, voice)));
   const reason = ticket.silent;
   if (voice && reason) work.push(quietly("explain missing sound", () => explainSilence(ticket.thread, reason, hands)));
-  if (voice && ticket.voiced) work.push(quietly("send a turn's clip", () => clip(ticket, "radio", hands, voice)));
+  if (voice && ticket.voiced) {
+    work.push((async () => {
+      for (const move of new Set(ticket.radio ?? [undefined])) {
+        await quietly("send a turn's clip", () => clip(ticket, "radio", hands, voice, move));
+      }
+    })());
+  }
   if (work.length === 0) {
     if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
     return;
@@ -159,9 +165,9 @@ async function explainSilence(thread: string, sentence: string, hands: Hands): P
   await hands.post(sentence);
 }
 
-async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
+async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice: NonNullable<Hands["voice"]>, move?: Radio): Promise<void> {
   if (!ticket.game) return;
-  const result = await readMedia(ticket.game, form, ticket.thread).catch(async error => {
+  const result = typeof move === "object" ? move : await readMedia(ticket.game, form, ticket.thread, move).catch(async error => {
     if (form === "radio" && error instanceof ApiRefusal && error.reason && Object.hasOwn(MEDIA_REFUSAL_SENTENCES, error.reason)) {
       const sentence = MEDIA_REFUSAL_SENTENCES[error.reason as keyof typeof MEDIA_REFUSAL_SENTENCES];
       await explainSilence(ticket.thread, sentence, hands);
