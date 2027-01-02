@@ -45,7 +45,9 @@ function newsMark(item: Json): string {
 
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
 function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = true, first?: { catchUp: Recent; boundary: number }): { recent: Recent; problem?: Json } {
-  const { known: before, game } = slot.get();
+  const { known: before, game, recoverNews } = slot.get();
+  // While history is offline, leave newer items in the journal for ordered delivery.
+  if (recoverNews) answer = { ...answer, items: [] };
   const { scene, known } = readPlace(look, answer.may, before, game?.guestId ?? null);
   const { files, showing, scene: previous } = slot.get();
   if (previous && !outcome) rememberFloor(previous, scene);
@@ -95,7 +97,7 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
     scene: problem ? null : scene, known, resultLost: false, over: false,
     // An empty answer cannot establish a starting point for an older save.
     ...(last && { newsPosition: (thread.newsPosition ?? 0) + journal.length - (overlap + 1) }),
-    lastNews: last ? newsMark(last) : thread.lastNews, recoverNews: undefined,
+    lastNews: last ? newsMark(last) : thread.lastNews,
   }));
   return { recent, problem };
 }
@@ -203,15 +205,12 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
   const stream = recoverNews && newsPosition !== undefined
     ? await callGuest(url, "play_view_perceptions", { token: game.token, after: newsPosition }, signal)
     : undefined;
-  if (stream && (!stream.reached || !Array.isArray(stream.value.items))) {
-    // The look consumed newer events. Deliver them with the gap, in order, on the next read.
-    const { recent, problem } = takeIn(slot, reply.value.look, { ...reply.value, items: [] }, undefined, full);
-    slot.update(thread => ({ ...thread, resultLost: true, recoverNews: true }));
-    recent.missed = ["The world could not recover news from the lost answer. Look again.", ...recent.missed ?? []];
-    return problem ? { refused: { ...recent, ...problem } } : { recent };
-  }
+  const pending = stream && (!stream.reached || !Array.isArray(stream.value.items));
+  if (recoverNews && !pending) slot.update(thread => ({ ...thread, recoverNews: undefined }));
   const { recent, problem } = takeIn(slot, reply.value.look, reply.value, undefined, full);
-  if (recoverNews && newsPosition === undefined) {
+  if (pending) {
+    recent.missed = ["The world could not recover news from the lost answer. Look again.", ...recent.missed ?? []];
+  } else if (recoverNews && newsPosition === undefined) {
     recent.missed = ["This saved game has no news position. Some news from the lost answer may be missing.", ...recent.missed ?? []];
   } else if (stream?.reached && newsPosition !== undefined) {
     const history = list(stream.value.items);
@@ -275,7 +274,7 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
  * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
 export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void): Promise<Json> {
-  const { game, resultLost, scene: remembered, over, left: departed, known: { names } } = slot.get();
+  const { game, resultLost, recoverNews, scene: remembered, over, left: departed, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
   const full = wishes.some(wish => /^look around$/i.test(wish.do.trim()));
@@ -288,7 +287,7 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
   // so speech during the first step can stop the next one.
   const checkSpeech = !game.gameId && (wishes.length > 1 ||
     (first && "kind" in first && first.kind === "wait" && remembered?.people.length));
-  const direct = first && "kind" in first && !checkFloor && !checkSpeech ? first : null;
+  const direct = !recoverNews && first && "kind" in first && !checkFloor && !checkSpeech ? first : null;
   const now = direct ? { recent: { since: [] } } : await arrive(url, slot, game, signal, full);
   if ("refused" in now) return clean(slot, { ...now.refused, notDone: wishes.map((wish) => wish.do) }, names);
   const steps: Json[] = [];
@@ -380,7 +379,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const sent = await send(url, game.token, { kind: call.kind, ...call.args }, signal);
   if ("pending" in sent) {
     slot.update(({ showing, ...thread }) => ({
-      ...thread, resultLost: true, scene: null, recoverNews: Boolean(catchUp),
+      ...thread, resultLost: true, scene: null, recoverNews: thread.recoverNews || Boolean(catchUp),
       showing: showing && { ...showing, turn: { ...showing.turn, lostAnswer: true } },
     }));
     return { told: refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
