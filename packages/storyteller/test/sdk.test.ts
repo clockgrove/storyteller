@@ -12,9 +12,11 @@ after(() => world.close());
 test("the storyteller calls the world through the official MCP SDK and nothing hand-written", async () => {
   const source = readFileSync(new URL("../extension/lib/world.ts", import.meta.url), "utf8");
   const imports = [...source.matchAll(/^import\s+(.+?)\s+from\s+"([^"]+)"/gms)].map(([, names, from]) => [from, names]);
-  assert.deepEqual(imports.map(([from]) => from), ["@modelcontextprotocol/client"]);
+  assert.equal(imports[0]?.[0], "@modelcontextprotocol/client");
+  assert.deepEqual(imports.slice(1), [["@clockgrove/client", "{ livingRefusalCodes }"]]);
   assert.match(imports[0]![1]!, /\bClient\b/);
   assert.match(imports[0]![1]!, /\bStreamableHTTPClientTransport\b/);
+  assert.doesNotMatch(source, /^import\s*["']/m, "no side-effect imports");
   assert.doesNotMatch(source, /\bfetch\(|jsonrpc/, "no request of its own");
 
   assert.deepEqual(await listTools(world.url), ["look", "act", "recap"]);

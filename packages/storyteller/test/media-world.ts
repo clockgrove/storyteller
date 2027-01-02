@@ -16,7 +16,7 @@ export async function mediaWorld(t: TestContext, parts: (form: string, answer: J
   const server = createServer();
   // After hooks run in registration order. Drain the proxy while its world is still listening.
   t.after(() => server.listening ? server[Symbol.asyncDispose]() : undefined);
-  const engine = await world(t, async () => new Response(), false, uploads, requestsPerMinute);
+  const engine = await world(t, async () => new Response(), false, uploads, requestsPerMinute, true);
   server.on("request", async (req, res) => {
     backend.calls.push(req.url!.split("?")[0]!);
     const chunks: Buffer[] = [];

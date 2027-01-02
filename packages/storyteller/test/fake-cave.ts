@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { prepared, forms, UNPAINTED } from "./world-media.ts";
-import { MEDIA_KINDS } from "@clockgrove/client";
+import { MEDIA_KINDS, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 
 import type { Json } from "../extension/lib/world.ts";
 import type { FakeFiles } from "./fake-files.ts";
@@ -33,6 +33,7 @@ export interface FakeCave {
   turns: { form: string }[];
   failures: Record<string, number>;
   painting: Promise<void>;
+  onRadio?: () => void;
   /** Paintings fail their check. */
   unpainted?: boolean;
   redirect?: string;
@@ -291,7 +292,19 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       cave.lose = null;
       return void request.socket.destroy();
     }
-    send({ result: { content: [{ type: "text", text: JSON.stringify(value) }], ...(value.ok === false ? { isError: true } : {}) } });
+    const content: unknown[] = [{ type: "text", text: JSON.stringify(value) }];
+    if (params.name === "play_act" && params.arguments.turnMedia === "radio" && params.arguments.presents === "sound"
+      && (value.outcome as Json)?.status === "committed" && cave.media) {
+      const reason = cave.media.refused.voice as keyof typeof MEDIA_REFUSAL_SENTENCES;
+      if (reason) content.push({ type: "text", text: "Radio play unavailable. " + MEDIA_REFUSAL_SENTENCES[reason] });
+      else if ((cave.media.forms ?? forms).includes("radio") && !cave.failures.radio) {
+        cave.onRadio?.();
+        const place = (value.look as Json).place as Json;
+        const [caption, audio] = prepared("radio", { look: place });
+        content.push({ type: "text", text: "Clip transcript: " + (caption as Json).text }, audio);
+      }
+    }
+    send({ result: { content, ...(value.ok === false ? { isError: true } : {}) } });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return Object.assign(cave, {

@@ -1,6 +1,7 @@
 import timers from "node:timers/promises";
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
 
+import { callGuest, isJson, type Json } from "./world.ts";
 import { scopeOf, type GameAt } from "./world-files.ts";
 
 const KINDS = ["picture", "ambient_sound", "voice"] as const;
@@ -66,13 +67,38 @@ export async function available(at: GameAt, signal: AbortSignal): Promise<Availa
   }
 }
 
+export interface Radio {
+  key: string;
+  action: Json;
+}
+
+export function successful(value: Json) {
+  return value.ok !== false && isJson(value.outcome) && ["committed", "waiting", "waited"].includes(String(value.outcome.status));
+}
+
+// Replay the exact keyed request. The world returns its receipt without acting again.
+export async function actionRadio(at: GameAt, move: Radio, signal: AbortSignal): Promise<{ clip?: string | MediaParts; notice?: string }> {
+  if (!move.key || !isJson(move.action)) return {};
+  const { value } = await callGuest(at.mcp, "play_act", {
+    token: at.token, key: move.key, action: move.action, turnMedia: "radio", presents: "sound",
+  }, signal);
+  if (!value || !successful(value)) return {};
+  if (typeof value.clip === "string" && value.clip) return { clip: value.clip };
+  if (isJson(value.radio) && isJson(value.radio.audio) && typeof value.radio.words === "string") {
+    const { data, mimeType } = value.radio.audio;
+    if (typeof data === "string" && typeof mimeType === "string") return { clip: { audio: { data, mimeType }, words: value.radio.words } };
+  }
+  const notice = Object.values(MEDIA_REFUSAL_SENTENCES).find(sentence => value.message === "Radio play unavailable. " + sentence);
+  return { notice };
+}
+
 interface MediaParts {
   image?: { mimeType: string; data: string };
   audio?: { mimeType: string; data: string };
   words: string;
 }
 
-const RADIO_WAIT = 180_000;
+export const RADIO_WAIT = 180_000;
 const POLL_INTERVAL = 1_500;
 const clips = new Set<string>();
 const queues = new Map<string, Promise<void>>();
@@ -131,11 +157,10 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, world: string
   }
 }
 
-export async function readMedia(at: GameAt, form: TurnMediaForm, thread = ""): Promise<MediaParts> {
-  const deadline = Date.now() + RADIO_WAIT;
-  const signal = AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : RADIO_WAIT);
+export async function readMedia(at: GameAt, form: TurnMediaForm, thread = "", handle?: string, deadline = Date.now() + RADIO_WAIT): Promise<MediaParts> {
+  const signal = AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : Math.max(0, deadline - Date.now()));
   const guest = await visitor(at, signal);
-  const result = await guest.read({ turnMedia: form });
+  const result = handle ? { clip: handle, content: [] } : await guest.read({ turnMedia: form });
   const content = result.clip ? await collect(guest, at.mcp, thread, result.clip, deadline, signal) : result.content;
   // The world pairs a description with the following image. A fallback drawing
   // can have a separate status before that pair, even within a painting reply.

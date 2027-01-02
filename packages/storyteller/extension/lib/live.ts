@@ -9,10 +9,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
 import { callFor, leftBehind, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { newFiles } from "./files.ts";
+import { successful, type Radio } from "./turn-media.ts";
 import { restarted, saw, visibleTurn } from "./showing.ts";
 import type { Found } from "./world-files.ts";
 import { list, lookAt, NO_RULE, text, wayTo, type Scene } from "./view.ts";
 import { callGuest, isJson, type Json } from "./world.ts";
+
+type KeepRadio = (result?: Radio) => void;
 
 const NOT_IN = refuse("not-in-yet", "The player is not in this world yet. Let them in with the start tool.");
 const GONE = refuse("guest-gone", "The world no longer knows this guest. Tell the player, and offer to let them in as a new guest.");
@@ -177,7 +180,7 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
  * Tells what went on since the last call, then does the wishes in order in the place as it is now. It
  * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
-export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void): Promise<Json> {
+export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: KeepRadio): Promise<Json> {
   const { game, resultLost, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
@@ -217,7 +220,7 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
     }
     // Even in the dark, the world can judge a direction the look did not show.
     const direction = !call && /^go\s+(up|down|(?:north|south)(?:east|west)?|east|west)$/i.exec(wish.do.trim())?.[1]?.toLowerCase();
-    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens);
+    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens, radio);
     const after = slot.get().scene;
     if (after && step.told.place) {
       const stayed = leftBehind(scene, known, after, relevant);
@@ -238,25 +241,27 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
   }, met);
 }
 
-/**
- * Sends one action. An answer that was lost is asked for once more under the same key, which the world
- * answers without acting twice. Null when it is still not known whether it happened.
- */
-async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act"): Promise<Json | null> {
+/** Follow up only on an explicit pending outcome. A lost reply may hide a completed action. */
+async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<Json | null> {
   const key = randomUUID();
   let args: Json = { token, key, ...(tool === "play_act" ? { action } : action) };
   for (let tries = 0; tries < 2 && !signal?.aborted; tries++) {
     const reply = await callGuest(url, tool, args, signal);
-    const outcome = reply.value?.outcome;
-    if (isJson(outcome) && outcome.status === "pending") {
+    if (!reply.reached) break;
+    const outcome = reply.value.outcome;
+    if (!failed(reply.value) && isJson(outcome) && outcome.status === "pending") {
       if (tool === "play_act" && typeof outcome.retry === "string") args = { token, retry: outcome.retry };
-    } else if (reply.reached) return reply.value;
+    } else {
+      radio?.(successful(reply.value) ? { key, action } : undefined);
+      return reply.value;
+    }
   }
+  radio?.();
   return null;
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
+async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, radio?: KeepRadio): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
   const { scene, known: { names } } = slot.get();
   if (!call) {
     const seen = lookAt(scene!, wish.do);
@@ -267,7 +272,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   }
   if ("unclear" in call) return { told: { unmatched: wish.do, note: "Ask which choice the player means before acting." }, stop: true };
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
-  const value = await send(url, game.token, { kind: call.kind, ...call.args }, signal);
+  const value = await send(url, game.token, { kind: call.kind, ...call.args }, signal, "play_act", radio);
   if (!value) {
     slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
     return { told: refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
@@ -332,7 +337,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     if ("recent" in after) recent = after.recent;
     else lost = after.refused;
   }
-  const refused = !["committed", "waiting", "waited"].includes(text(outcome.status));
+  const refused = !successful(value);
   const after = slot.get().scene;
   // A separate look after an action may have had no previous scene in the slot.
   const dropped = outcome.status === "committed" && call.kind === "carry" && call.args.act === "drop";
