@@ -41,7 +41,7 @@ export interface LiveWorld {
   close(): void;
 }
 
-export async function liveWorld(referrals: (Json | null)[] = []): Promise<LiveWorld> {
+export async function liveWorld(referrals: (Json | null)[] = [], guestToken = () => `eyJ.${randomUUID()}.sig`): Promise<LiveWorld> {
   const bodies: Body[] = [];
   const done = new Map<string, Json>();
   let events = 0;
@@ -56,7 +56,7 @@ export async function liveWorld(referrals: (Json | null)[] = []): Promise<LiveWo
   };
   const add = (name: string, at: Spot, prefix: string): Body => {
     const id = `${prefix}${randomUUID().replaceAll("-", "")}`;
-    const body: Body = { id, name: name || `Guest ${id.slice(prefix.length, prefix.length + 6)}`, at, token: `cgg_${randomUUID().replaceAll("-", "")}`, unread: [], missed: false, quietFor: 0 };
+    const body: Body = { id, name: name || `Guest ${id.slice(prefix.length, prefix.length + 6)}`, at, token: guestToken(), unread: [], missed: false, quietFor: 0 };
     bodies.push(body);
     return body;
   };

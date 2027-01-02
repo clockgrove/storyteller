@@ -1,11 +1,11 @@
 import { helpFor } from "@clockgrove/storyteller/media";
 import type { ChannelEventContext } from "eve/channels";
-
-import { invitationIn } from "./invitation.ts";
-export { invitationIn } from "./invitation.ts";
 import { call, type SessionView } from "eve/events";
 
+import { invitationIn } from "./invitation.ts";
 import { troubleEvents } from "./trouble.ts";
+
+export { invitationIn };
 
 interface Settled {
   readonly data: { readonly callId: string };
