@@ -112,7 +112,7 @@ There are three limits:
 
 Change the first two amounts in `lib/spend.ts`. A chat that somehow reaches $2 stops for good, with its game: "This chat has reached its limit". Change that backstop there too.
 
-You can choose another model in `agent/agent.ts`. If it hasn't started to answer after 4 seconds, a second model takes over for the next 5 minutes. That one is named in `lib/loop.ts`. Some models need credits you have bought.
+You can choose another model in `agent/agent.ts`. If it hasn't started to answer after 4 seconds, the backup in `lib/loop.ts` tries too. The first to answer wins and the other call is cancelled. If the backup wins, it goes first for up to 5 minutes under the same rule. Some models need credits you have bought.
 
 ## Add iMessage
 
