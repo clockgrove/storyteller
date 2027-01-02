@@ -13,10 +13,20 @@ export interface Game {
   narrator: unknown;
 }
 
+export interface PendingAct {
+  key: string;
+  retry: string;
+  reason: string;
+  wish: Wish;
+  call: { kind: string; args: Json };
+  checkedIn: number | undefined;
+}
+
 /** One player's game in one thread. Every player has their own, so nobody else's message touches it. */
 export interface Thread {
   game: Game | null;
   /** The token in the starting world, distinct from the one in the new game. */
+  pendingAct?: PendingAct | undefined;
   pendingStart?: { token: string; key: string };
   /** Start or the digest of the invitation they were asked to confirm. */
   replacement?: string;
@@ -58,6 +68,7 @@ export const newThread = (): Thread => ({
 
 /** The part of an eve state handle this file needs. */
 export interface Slot {
+  turn?: number;
   get(): Thread;
   help?(words: string): void;
   /** Persist a start before the world can create the game. */

@@ -17,7 +17,9 @@ export default defineTool({
   execute: async ({ because }, ctx) => {
     // A live world went on while the player was writing, and so did friends in a shared game.
     const told = await news(ctx);
-    const reply = extension.config.live
+    const reply = told.steps
+      ? "Tell the player first what steps says about their earlier request, including any pending reason. Then reply."
+      : extension.config.live
       ? "Now reply. They did nothing just now. Tell only what these answers say went on."
       : told.since
         ? "Now reply, and lead with `since`. Nothing else happened, so tell of no other sight, sound or result."
