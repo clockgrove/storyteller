@@ -80,7 +80,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     if (!start) return;
     // Once words arrive, exclude the temporary indicator. Otherwise removing it clamps the
     // scroll position and the browser can restore that extra distance when a file arrives.
-    const last = waiting.current?.previousElementSibling ?? chat.lastElementChild;
+    const last = start === waiting.current ? start : waiting.current?.previousElementSibling ?? chat.lastElementChild;
     if (!last) return;
     const bounds = chat.getBoundingClientRect();
     const top = start.getBoundingClientRect().top - bounds.top;
