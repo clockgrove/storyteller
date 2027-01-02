@@ -78,8 +78,12 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     const chat = pane.current;
     const anchor = placed.current;
     if (!chat || !following.current || !anchor || anchor.player !== latestPlayer.current) return;
-    const top = anchor.player.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    const paneTop = chat.getBoundingClientRect().top;
+    const top = anchor.player.getBoundingClientRect().top - paneTop;
+    if (top === anchor.top) return;
     chat.scrollTop += top - anchor.top;
+    // The pane may have less overflow than the correction requires.
+    anchor.top = anchor.player.getBoundingClientRect().top - paneTop;
   }, []);
   useLayoutEffect(() => {
     const chat = pane.current;
