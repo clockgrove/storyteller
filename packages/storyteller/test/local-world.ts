@@ -96,7 +96,7 @@ function postgresPath() {
 
 export const missingPostgres = (spawnSync("initdb", ["--version"], { env: { ...process.env, PATH: postgresPath() } }).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race = false, uploads?: object, requestsPerMinute?: number, automatic = false) {
+export async function world(t: TestContext, receive: (request: Request) => Promise<Response>, race: boolean | "automatic" = false, uploads?: object, requestsPerMinute?: number) {
   const dir = mkdtempSync(join(tmpdir(), "race-"));
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
@@ -115,7 +115,7 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
   if (uploads) passEveryUpload(dir);
-  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads), automatic),
+  const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race === true, Boolean(uploads), race === "automatic"),
     ...(requestsPerMinute === undefined ? [] : ["--requests-per-minute", String(requestsPerMinute)]),
     "--port", "0", "--client-origin", callback], {
     cwd: dir,
