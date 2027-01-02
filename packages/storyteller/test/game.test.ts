@@ -103,7 +103,7 @@ test("things of one name are told apart, and only what the world accepts is offe
 test("Free attempts preserve the player's words across verbs and languages", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
-  const words = ["listen", "smell the air", "Knock twice!", "  Écouter le vent  ", "敲门"];
+  const words = ["listen", "smell the air", "Knock twice!", "pass", "  Écouter le vent  ", "敲门"];
   await act(url, thread, words.map(text => ({ do: text })));
   assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
     words.map(text => ({ kind: "attempt", text })));
@@ -111,11 +111,14 @@ test("Free attempts preserve the player's words across verbs and languages", asy
 
 test("Scene inspections spend a turn only when the answer is missing", async () => {
   const thread = slot();
-  respond = name => envelope({ ...place, place: { ...place.place, description: "A yard with a gate." } },
+  respond = name => envelope({
+    ...place, place: { ...place.place, description: "A yard with a gate." },
+    things: [...place.things, { id: "yard.letter", name: "letter" }],
+  },
     name === "play_act" ? { outcome: { status: "committed" } } : {});
   await startGame(url, thread, 0);
   const local = ["look at the rock", "search rock", "read rock", "examine the gate"];
-  const missing = ["look at the bell", "search cellar", "read letter", "examine the far wall"];
+  const missing = ["look at the bell", "search cellar", "read letter", "read the yardstick", "examine the far wall"];
   const result = await act(url, thread, [...local, ...missing].map(words => ({ do: words })));
   assert.deepEqual((result.steps as Json[]).slice(0, local.length).map(s => s.looks ?? s.description),
     ["Grey.", "Grey.", "Grey.", "A yard with a gate."]);

@@ -389,7 +389,9 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     const seen = lookAt(scene!, wish.do);
     if (seen) return { told: { did: wish.do, ...seen }, stop: false };
     const attempt = scene!.actions.attempt;
-    call = !attempt ? { unmatched: true } : attempt.ambiguous ? { unclear: true } : { kind: "attempt", args: { ...attempt.args as Json, text: wish.do } };
+    if (!attempt) call = { unmatched: true };
+    else if (attempt.ambiguous) call = { unclear: true };
+    else call = { kind: "attempt", args: { ...attempt.args as Json, text: wish.do } };
   }
   if ("unmatched" in call) return { told: { unmatched: wish.do, at: scene!.place }, stop: true };
   if ("notInSight" in call) {

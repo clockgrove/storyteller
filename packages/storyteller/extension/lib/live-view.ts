@@ -355,14 +355,13 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     const form = scene.actions[label];
     if (form?.input) return fill(form, wanted.slice(colon + 1).trim());
   }
-  if (/^(harm-agreement|invite|whisper|give|play|carry|vote|show|pass)$/i.test(wanted.trim())) return { unclear: true };
   const speech = /^\s*(say|whisper|talk)\s+to\s+([^:]+?)\s*(?::\s*(.*))?$/is.exec(wanted);
   if (speech) {
     const [, how = "", to = "", words = ""] = speech;
     const said = words.trim() || (about?.trim() ?? "");
     const person = scene.people.find(({ name }) => same(name, to));
     if (!person) {
-      if (scene.things.some(({ name }) => same(name, to))) return null;
+      if (how.toLowerCase() === "talk" && scene.things.some(({ name }) => same(name, to))) return null;
       // "talk to Ann about the well" names someone who is here, without the words to say.
       const named = scene.people.some(({ name }) => to.trim().toLowerCase().startsWith(`${name.toLowerCase()} `));
       return named ? { wordless: true } : { notInSight: to.trim() };
@@ -392,6 +391,12 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     if (action.ambiguous) return { unclear: true };
     return said ? { kind: text(action.kind), args: { ...action.args as Json, text: said } } : { wordless: true };
   }
+  // A bare action can need a target or choice, but only if the world offers it.
+  const bare = wanted.trim().toLowerCase();
+  if (/^\S+$/.test(bare) && Object.entries(scene.actions).some(([label, action]) =>
+    !(isJson(action.args) && filledWords(action.args)) &&
+    (action.kind === bare || label.toLowerCase().startsWith(bare + " "))
+  )) return { unclear: true };
   return null;
 }
 
