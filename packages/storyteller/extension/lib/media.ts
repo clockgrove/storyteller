@@ -114,7 +114,8 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
     work.push(quietly("send a painting", async () => {
       const painting = await pictureFor(ticket);
       // The browser attaches this stream to its original reply. A text would land at the end.
-      if (painting && (channel === "browser" || newest.get(ticket.thread) === ticket)) await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
+      if (!painting || (channel === "text" && newest.get(ticket.thread) !== ticket)) return;
+      await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
     }));
   }
   const voice = hands.voice?.bind(hands);
@@ -163,12 +164,20 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
 async function pictureFor(ticket: Ticket): Promise<Picture | null> {
   const { game, picture } = ticket;
   if (!game || !picture) return null;
-  const painting = picture === "painting" ? await readMedia(game, picture) : null;
-  // A second request draws the place as it is now, which may belong to a newer turn.
-  if (!painting?.image && newest.get(ticket.thread) !== ticket) return null;
-  const { image, words, place } = painting?.image ? painting : await readMedia(game, "pictures");
-  if (!image || (ticket.place && place && ticket.place !== place)) return null;
-  const name = nameOf(painting?.image ? "painting" : "place", image.mimeType);
+  let form = picture;
+  let result = await readMedia(game, form);
+  const wrongPlace = (place?: string) => ticket.place && place && ticket.place !== place;
+  if (wrongPlace(result.place)) return null;
+  if (!result.image && form === "painting") {
+    // A second request draws the place as it is now, which may belong to a newer turn.
+    if (newest.get(ticket.thread) !== ticket) return null;
+    form = "pictures";
+    result = await readMedia(game, form);
+    if (wrongPlace(result.place)) return null;
+  }
+  const { image, words } = result;
+  if (!image) return null;
+  const name = nameOf(form === "painting" ? "painting" : "place", image.mimeType);
   return { bytes: Buffer.from(image.data, "base64"), type: image.mimeType, alt: words, name };
 }
 

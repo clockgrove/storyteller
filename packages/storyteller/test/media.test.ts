@@ -424,7 +424,9 @@ test("a stale painting cannot request a substitute or show a later place", async
   await browser(move);
   held.resolve();
   await pending;
-  assert.deepEqual(cave.turns.filter(turn => turn.form === "pictures"), [{ form: "pictures" }]);
+  // Even the first request can reach the world after the move.
+  await browser(first);
+  assert.deepEqual(cave.turns.map(turn => turn.form), ["painting", "pictures", "painting"]);
   cave.unpainted = false;
   await browser(first);
   assert.deepEqual(ada.sent.flatMap(item => item.picture?.alt ?? []), ["A drawing of the mouth."]);

@@ -170,7 +170,7 @@ export async function readMedia(at: GameAt, form: TurnMediaForm, thread = "", ha
   const description = image && content[content.indexOf(image) - 1];
   return {
     image,
-    place: image && "answer" in result ? picturePlace(result.answer) : undefined,
+    place: "answer" in result ? picturePlace(result.answer) : undefined,
     audio: content.find(part => part.type === "audio"),
     words: image ? (description?.type === "text" ? description.text : "") : content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
   };
