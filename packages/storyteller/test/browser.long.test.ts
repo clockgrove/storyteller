@@ -103,9 +103,9 @@ test("reading from the first line across a late picture, reload and another turn
   const browser = await launch(t);
   const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>
     part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part));
-  const { site, log } = await app(t, world.url);
+  const { site } = await app(t, world.url);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await page.goto(site).catch(error => { throw new Error(log().slice(-1400), { cause: error }); });
+  await page.goto(site);
   const picture = Promise.withResolvers<void>();
   await page.route("**/api/media", async route => {
     await picture.promise;
@@ -302,16 +302,24 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await page.setViewportSize(viewport);
   await say(page, "do view or play photograph");
   await page.getByAltText("Red sails.").waitFor();
+  const drawing = Promise.withResolvers<void>();
+  await page.route("**/api/media", async route => {
+    await drawing.promise;
+    await route.continue();
+  }, { times: 1 });
   const response = page.waitForResponse("**/api/media");
   await say(page, "do go north");
+  const reply = page.locator(".messages p.assistant").last();
+  const top = await reply.evaluate(node => node.getBoundingClientRect().top);
+  drawing.resolve();
   const file = await response;
   assert.equal(file.status(), 200);
   assert.match(file.headers()["cache-control"]!, /private, no-store/);
-  await page.getByAltText("A drawing of the Chart gallery.").waitFor();
-  await page.waitForFunction(() => {
-    const chat = document.querySelector(".messages")!;
-    return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 2;
+  await page.getByAltText("A drawing of the Chart gallery.").evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    await new Promise(requestAnimationFrame);
   });
+  assert.equal(await reply.evaluate(node => node.getBoundingClientRect().top), top);
   const data = file.request().postDataJSON();
   const refused = async () => {
     const copy = await other.request.post(file.url(), { data });
