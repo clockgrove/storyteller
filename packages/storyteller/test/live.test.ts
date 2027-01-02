@@ -116,7 +116,7 @@ test("people who live there answer, and what the world refuses is told in its wo
   await player.start();
   const told = await player.act("go north", "talk to Marta: Is the river road open?");
   assert.deepEqual(step(told, 1), { did: "talk to Marta: Is the river road open?", said: [{ who: "Marta", words: "The river road is shut." }] });
-  assert.deepEqual(await player.act("go up").then(step), { unmatched: "go up", at: "The Heron" });
+  assert.deepEqual(await player.act("go up").then(step), { tried: "go up", refused: "There is no way through there." });
   assert.deepEqual(await player.act("go south", "try: pick up the coin").then((back) => step(back, 1)), { did: "try: pick up the coin", told: "The coin is stuck fast." });
   assert.match(String(step(await player.act("try: fly")).impossible), /more than can be done/);
   assert.match(String(step(await player.act("examine fountain")).looks), /coin/);

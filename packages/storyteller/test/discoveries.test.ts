@@ -10,7 +10,7 @@ import type { Json } from "../extension/lib/world.ts";
 const stone = { id: "visitor-object-3", name: "humming stone" };
 
 /** Stand-in MCP world. Even after a discovery the dark look lists nothing. */
-async function cave(t: TestContext, outcome: (action: Json) => Json) {
+async function cave(t: TestContext, outcome: (action: Json) => Json, things: Json[] = [], offers: Json[] = []) {
   const actions: Json[] = [];
   const place = { id: "cave.shingle", name: "Shingle", description: "It is dark." };
   const inventory: string[] = [];
@@ -28,8 +28,8 @@ async function cave(t: TestContext, outcome: (action: Json) => Json) {
       return send({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "cave", version: "1" } });
     }
     const value: Json = {
-      token: "guest-pass", personaId: "guest-one", look: { place, things: [], inventory },
-      may: { act: [{ kind: "listen" }, { kind: "search" }, { kind: "wait" }, { kind: "attempt" }], inputs: [{ kind: "carry" }] },
+      token: "guest-pass", personaId: "guest-one", look: { place, things, inventory },
+      may: { act: [...offers, { kind: "listen" }, { kind: "search" }, { kind: "wait" }, { kind: "attempt" }], inputs: [{ kind: "carry" }] },
     };
     if (params.name === "play_act") {
       const action = params.arguments.action;
@@ -106,4 +106,27 @@ test("act feedback includes the world's words and save result without private ha
     : { status: "refused", reason: "Try later.", confirm: "private", confirmation: "private", correction: "private", undoId: "private" });
   assert.deepEqual((await world.act("wait")).steps, [{ did: "wait", told: "A bell rings.", reason: "The tide turned.", saved: false }]);
   assert.deepEqual((await world.act("listen")).steps, [{ tried: "listen", refused: "Try later." }]);
+});
+
+test("Invented action reaches play_act with every field intact", async t => {
+  const offer = { kind: "glimmerize", target: stone.id, intensity: 3, options: { echo: false } };
+  const world = await cave(t, () => ({ status: "committed" }), [stone], [offer]);
+  const shown = await world.look();
+  const label = ((shown.now as Json).canDo as string[]).find(choice => choice === "glimmerize humming stone");
+  assert.ok(label);
+  const answer = await world.act(label);
+  assert.deepEqual(world.actions, [offer]);
+  assert.deepEqual(answer.steps, [{ did: label }]);
+  assert.doesNotMatch(JSON.stringify([shown, answer]), /visitor-object/);
+});
+
+test("Unseen descent lets the dark world explain why the way cannot be taken", async t => {
+  const world = await cave(t, action => ({
+    status: "refused", code: "no-exit",
+    reason: action.exit === "down" ? "It is too dark to see." : "There is no way through there.",
+  }));
+  const answer = await world.act("go down");
+  assert.deepEqual(world.actions, [{ kind: "go", exit: "down" }]);
+  assert.deepEqual(answer.steps, [{ tried: "go down", refused: "It is too dark to see." }]);
+  assert.doesNotMatch(JSON.stringify(answer), /no way/i);
 });

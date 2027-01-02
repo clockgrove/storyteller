@@ -181,7 +181,9 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
       if (way.length === 0) steps.push({ note: `The player is already there: ${scene.place}.` });
       continue;
     }
-    const step = await one(url, slot, game, wish, call, signal, opens);
+    // Even in the dark, the world can judge a direction the look did not show.
+    const direction = !call && /^go\s+(?!to\s|back\s+to\s)(.+)$/i.exec(wish.do.trim())?.[1];
+    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens);
     steps.push(step.told);
     left.shift();
     lost = step.lost;
