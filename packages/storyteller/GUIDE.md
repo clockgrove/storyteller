@@ -131,7 +131,7 @@ A live world is a shared place that runs on its own clock, where people meet, ta
 export default world({ url: "https://town.example/mcp", live: true });
 ```
 
-The world must run Clockgrove 0.736.0 or later and let guests into its shared space: `sharedGuests: true` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md).
+The world must run Clockgrove 0.737.0 or later and let guests into its shared space: `sharedGuests: true` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md).
 
 When a world sends crisis help, the player gets the exact message and contact details privately before the story. The browser keeps them separate from the story after a reload.
 
@@ -147,7 +147,7 @@ Without `live`, the package uses `play_start` for a private world. A friend ente
 
 ### Away news
 
-For live guests on Clockgrove 0.736.0 or later with news enabled, list the app's HTTPS origin with the world operator. Give the channel a private way to post to the verified sender. Use the same setup in the agent and its HTTP handler.
+For live guests on Clockgrove 0.737.0 or later with news enabled, list the app's HTTPS origin with the world operator. Give the channel a private way to post to the verified sender. Use the same setup in the agent and its HTTP handler.
 
 ```ts
 import { awayNews } from "@clockgrove/storyteller/away";
