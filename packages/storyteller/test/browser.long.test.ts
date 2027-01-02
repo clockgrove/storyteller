@@ -208,12 +208,15 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await say(page, "look");
   await (await failed).finished();
   assert.equal(await page.locator("img").count(), 4);
+  const transcripts = page.locator(".messages details p");
+  const spoken = await transcripts.allTextContents();
   const words = await page.locator(".messages p").allTextContents();
   const before = world.turns.length;
   await page.reload();
   await page.getByText("A drawing of the Chart gallery.", { exact: true }).waitFor();
   await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
   assert.equal(await page.locator("img,audio").count(), 0);
+  assert.deepEqual(await transcripts.allTextContents(), spoken);
   assert.equal(await page.locator("details[open]").count(), 0);
   assert.equal(await transcript.isVisible(), false);
   await summary.press("Space");

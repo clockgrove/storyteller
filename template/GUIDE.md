@@ -154,7 +154,7 @@ To remove a guest, set `WHO_CAN_PLAY` to `listed`.
 
 ### Pictures, sound and files
 
-Some worlds have pictures and sound. Others tell the story in words. In private games and towns alike, everything comes from the world at `WORLD_URL`. For words only, leave `media` and `files` off the channel card. The browser shows pictures and lets you play clips. Open Transcript beside a clip with a click, Enter or Space. It opens automatically if playback fails. It can open photos and recordings you find, but takes no uploads. Films stay in words. After a reload the chat shows descriptions in place of files and keeps transcripts folded.
+Some worlds have pictures and sound. Others tell the story in words. In private games and towns alike, everything comes from the world at `WORLD_URL`. For words only, leave `media` and `files` off the channel card. The browser shows pictures and lets you play clips. Open Transcript beside a clip with a click, Enter or Space. It opens automatically if playback fails. The browser can open photos and recordings you find, but takes no uploads. Films stay in words. After a reload the chat shows descriptions in place of files and keeps transcripts folded.
 
 For browser pictures and sound or media by text, set `STORYTELLER_SECRET` to a stable random value of at least 16 characters. It protects the game token as the storyteller hands the reply to the channel. If it is missing or too short, play continues in words. If you set up a store without a usable secret, the storyteller warns you and keeps games and spending in the chat. Only listed players can get in under `invited` until you set the secret.
 

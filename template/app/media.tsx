@@ -32,7 +32,7 @@ async function receive(sessionId: string, ticket: string, show: (item: Item) => 
 }
 
 function File({ item, onShown }: { item: Item; onShown: () => void }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(item.data === "");
   const { words, type, data } = item;
   const source = !failed && data && `data:${type};base64,${data}`;
   if (source && type?.startsWith("image/")) {
@@ -68,8 +68,8 @@ export function Media({ sessionId, turn, ticket, live, onShown }: Props) {
   const [items, setItems] = useState<Item[]>(() => {
     try {
       // Older entries stored just strings. Never restore media bytes or playback state.
-      const saved: (string | { transcript: string })[] = JSON.parse(localStorage.getItem(key) ?? "[]");
-      return saved.map(item => typeof item === "string" ? { words: item } : { words: item.transcript, type: "audio/replay" });
+      const saved: (string | { words: string; type: string })[] = JSON.parse(localStorage.getItem(key) ?? "[]");
+      return saved.map(item => typeof item === "string" ? { words: item } : { words: item.words, type: item.type });
     } catch {
       return [];
     }
@@ -86,7 +86,7 @@ export function Media({ sessionId, turn, ticket, live, onShown }: Props) {
       received.push(!current.current && item.type?.startsWith("image/") ? { words: item.words } : item);
       setItems([...received]);
       try {
-        const saved = received.map(file => file.type?.startsWith("audio/") ? { transcript: file.words } : file.words);
+        const saved = received.map(file => file.type?.startsWith("audio/") ? { words: file.words, type: file.type } : file.words);
         localStorage.setItem(key, JSON.stringify(saved));
       } catch {
         // A full browser store needn't cost the player this turn's files.
