@@ -253,7 +253,7 @@ function parts(content: Awaited<ReturnType<Guest["read"]>>["content"], place?: s
   const before = content[index - 1];
   const after = image && content[index + 1];
   // Older drawings pair a leading description with the image. A painting
-  // can instead carry its description on the following text block.
+  // can put it after the image. The SDK’s _meta.alt summarizes facts.
   const description = before?.type === "text" ? before : undefined;
   const following = after?.type === "text" ? after : undefined;
   const metadata = following?._meta && "alt" in following._meta ? following._meta : description?._meta;
@@ -263,6 +263,6 @@ function parts(content: Awaited<ReturnType<Guest["read"]>>["content"], place?: s
     facts: meta?.facts,
     place,
     audio: content.find(part => part.type === "audio"),
-    words: image ? (description?.text || meta?.alt || following?.text || "") : content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
+    words: image ? (description?.text || following?.text || "") : content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
   };
 }

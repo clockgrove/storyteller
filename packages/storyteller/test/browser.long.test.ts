@@ -106,10 +106,10 @@ async function launch(t: TestContext) {
 
 const paintingAlt = "Made by AI. A painting of the Lighthouse hall.";
 const emptyFacts = { carried: [], conditions: [], changes: [], compared: true };
-function paintingWith(facts: unknown, alt = paintingAlt) {
+function paintingWith(facts: unknown, alt = "You carry: nothing. Since your last look: nothing changed.", text = paintingAlt) {
   return [
     { type: "image", mimeType: "image/png", data: image },
-    { type: "text", text: "Made by AI.", _meta: { alt, facts } },
+    { type: "text", text, _meta: { alt, facts } },
   ];
 }
 
@@ -126,7 +126,7 @@ test("painting captions stay with the delayed turn and leave with the image on r
     return [{ type: "text", text: paintingAlt }, ...paintingWith({
       carried: [name, "rope (wet)"], conditions: ["You are cold."],
       lightLeft: { name: "torch", left: 0, capacity: 6 }, changes: ["you took rope"], compared: true,
-    }, "You are cold.")];
+    }, "You are cold.", "Made by AI.")];
   });
   const { site } = await app(t, world.url);
   const page = await browser.newPage({ viewport: { width: 360, height: 844 } });
@@ -179,7 +179,9 @@ test("painting fallbacks preserve the image and omit empty or malformed facts", 
     const page = await browser.newPage();
     await page.goto(site);
     await say(page, "I'm Ada, tell me a short story");
-    await page.getByAltText(paintingAlt).evaluate((img: HTMLImageElement) => img.decode());
+    const picture = page.locator(".messages img");
+    await picture.evaluate((img: HTMLImageElement) => img.decode());
+    assert.equal(await picture.getAttribute("alt"), paintingAlt);
     const expected = facts && typeof facts === "object" && "lightLeft" in facts ? ["lamp: 2 of 4 left"] : [];
     assert.deepEqual(await page.locator(".messages small").allTextContents(), expected);
     assert.doesNotMatch(await page.locator(".messages").innerText(), /nothing changed/i);
