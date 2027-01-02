@@ -6,7 +6,7 @@ import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
-import { actionRadio, RADIO_WAIT, readMedia, type Radio } from "./turn-media.ts";
+import { actionRadio, RADIO_WAIT, readMedia, type MediaParts, type Radio } from "./turn-media.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
 
@@ -107,18 +107,20 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   const reaction = ticket.react && hands.react ? quietly("react", () => hands.react!()) : null;
   // The world opens a found file only until the player's next action, so it is asked for before anything else.
   const found = ticket.found && (await quietly("open what the player found", () => foundIn(ticket)));
-  const drawn = found?.picture ?? (ticket.picture === "pictures" ? await quietly("draw a picture", () => pictureFor(ticket, channel)) : null);
+  const drawing = !found?.picture && ticket.picture === "pictures"
+    ? await quietly("draw a picture", () => requestDrawing(ticket)) : null;
+  const drawn = found?.picture ?? (drawing && pictureFrom(drawing, "pictures"));
   // The words go out alone when the app won't take the picture.
   if (!drawn || (await quietly("send a picture", async () => ((await hands.post(text, drawn)), true))) === null) await hands.post(text);
   await reaction;
 
   const work: Promise<unknown>[] = [];
-  if (ticket.picture === "painting") {
-    work.push(quietly("send a painting", async () => {
-      const painting = await pictureFor(ticket, channel);
+  if (ticket.picture === "painting" || drawing?.pending) {
+    work.push(quietly("send a picture", async () => {
+      const picture = drawing ? await finishDrawing(drawing) : await paintingFor(ticket, channel);
       // The browser attaches this stream to its original reply. A text would land at the end.
-      if (!painting || (channel === "text" && newest.get(ticket.thread) !== ticket)) return;
-      await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
+      if (!picture || (channel === "text" && newest.get(ticket.thread) !== ticket)) return;
+      await hands.post(picture.alt.startsWith(AI_MADE) ? AI_MADE : "", picture);
     }));
   }
   const voice = hands.voice?.bind(hands);
@@ -164,30 +166,33 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
     : { recording: { bytes, type, name: nameOf("recording", type), transcript: found.words } };
 }
 
-async function pictureFor(ticket: Ticket, channel: Channel): Promise<Picture | null> {
-  const { game, picture } = ticket;
-  if (!game || !picture) return null;
-  const wrongPlace = (place?: string) => ticket.place && place && ticket.place !== place;
-  if (channel === "browser" && picture === "painting" && ticket.canDraw) {
-    // Capture both before a later action can change the scene. Either request can fail independently.
-    const painting = quietly("get a painting", () => readMedia(game, "painting"));
-    const drawing = quietly("draw a picture", () => readMedia(game, "pictures"));
-    const preferred = await painting;
-    if (preferred?.image && !wrongPlace(preferred.place)) return pictureFrom(preferred, "painting");
-    const fallback = await drawing;
-    return fallback && !wrongPlace(fallback.place) ? pictureFrom(fallback, "pictures") : null;
-  }
-
-  const result = await readMedia(game, picture);
-  if (wrongPlace(result.place)) return null;
-  if (!result.image && picture === "painting" && channel === "text" && newest.get(ticket.thread) === ticket) {
-    const drawing = await readMedia(game, "pictures");
-    return wrongPlace(drawing.place) ? null : pictureFrom(drawing, "pictures");
-  }
-  return pictureFrom(result, picture);
+async function requestDrawing(ticket: Ticket, deadline = Date.now() + RADIO_WAIT) {
+  if (!ticket.game) return null;
+  const result = await readMedia(ticket.game, "pictures", ticket.thread, undefined, deadline);
+  return ticket.place && result.place && ticket.place !== result.place ? null : result;
 }
 
-function pictureFrom(result: Awaited<ReturnType<typeof readMedia>>, form: "painting" | "pictures"): Picture | null {
+async function finishDrawing(drawing: MediaParts | null) {
+  if (!drawing) return null;
+  return pictureFrom(drawing.pending ? await drawing.pending() : drawing, "pictures");
+}
+
+async function paintingFor(ticket: Ticket, channel: Channel): Promise<Picture | null> {
+  const { game } = ticket;
+  if (!game) return null;
+  const deadline = Date.now() + RADIO_WAIT;
+  // Capture the browser fallback before another move. Redeem its id only if needed.
+  const fallback = channel === "browser" && ticket.canDraw
+    ? quietly("draw a picture", () => requestDrawing(ticket, deadline)) : null;
+  const result = await quietly("get a painting", () => readMedia(game, "painting", ticket.thread, undefined, deadline));
+  const wrongPlace = ticket.place && result?.place && ticket.place !== result.place;
+  if (result?.image && !wrongPlace) return pictureFrom(result, "painting");
+  if (fallback) return finishDrawing(await fallback);
+  if (channel === "browser" || wrongPlace || newest.get(ticket.thread) !== ticket || Date.now() >= deadline) return null;
+  return finishDrawing(await requestDrawing(ticket, deadline));
+}
+
+function pictureFrom(result: MediaParts, form: "painting" | "pictures"): Picture | null {
   const { image, words } = result;
   if (!image) return null;
   const name = nameOf(form === "painting" ? "painting" : "place", image.mimeType);
