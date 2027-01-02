@@ -24,13 +24,10 @@ async function discover() {
     });
     await client.connect(transport, { timeout: 5000 });
     const info = client.getServerVersion();
-    // Clockgrove identifies its MCP service, not the world. Never print narrator instructions.
-    const service = /^clockgrove(?:-world(?:-guest)?|-player)?$/i.test(info?.name ?? "");
-    const rules = client.getInstructions() ?? "";
-    const name = short(info?.title, 80) ?? short(rules.match(/^World(?: name)?:[ \t]*(.+)$/im)?.[1], 80)
-      ?? (service ? undefined : short(info?.name, 80));
-    const purpose = introduction(info?.description) ?? introduction(rules.match(/^Purpose:[ \t]*(.+)$/im)?.[1]);
-    return { name: name ?? welcome.name, purpose: purpose ?? welcome.purpose };
+    return {
+      name: short(info?.title, 80) ?? welcome.name,
+      purpose: introduction(info?.description) ?? welcome.purpose,
+    };
   } finally {
     await client.close();
   }
