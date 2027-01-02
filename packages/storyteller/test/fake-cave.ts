@@ -99,6 +99,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       if (brought.seen) see(game, visitor, { kind: "media", person: person(visitor), ...(brought.seen as Json), text: `${visitor.name} ${brought.did}.` });
       return answer(game, visitor, brought.answer as Json);
     }
+    if (action.kind === "attempt" && action.text === "listen") return answer(game, visitor, { text: "A low hum comes from under the hill." });
     if (action.kind === "move") {
       const to = WAYS[visitor.place]![String(action.exit)];
       if (!to) return refuse("There is no way there.");
@@ -155,10 +156,10 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
       const action = args.action as Json;
       if (action.kind === "attempt" && action.text === "light lantern" && visitor.place !== "hut") return no(400, "unknown-id", "Not here.");
       const result = act(game, visitor, action.kind === "go" ? { kind: "move", exit: action.exit }
-        : action.kind === "attempt" ? { kind: action.text === "light lantern" ? "light" : "pickup" } : { ...action, kind: action.kind === "carry" ? action.act : action.kind, objectId: action.target ?? action.thingId });
+        : action.kind === "attempt" && action.text !== "listen" ? { kind: action.text === "light lantern" ? "light" : "pickup" } : { ...action, kind: action.kind === "carry" ? action.act : action.kind, objectId: action.target ?? action.thingId });
       const opened = result.media as Json | undefined;
       if (opened) media = { kind: opened.medium === "photograph" ? "picture" : "voice", words: opened.words };
-      outcome = result.refusal ? { status: "refused", ...result.refusal as Json } : { status: "committed", eventId: opened?.objectId, thingId: result.thingId };
+      outcome = result.refusal ? { status: "refused", ...result.refusal as Json } : { status: "committed", eventId: opened?.objectId, thingId: result.thingId, text: result.text };
     }
     const latest = visitor.journal.flatMap((entry): Json[] => {
       if (entry.kind === "action") {

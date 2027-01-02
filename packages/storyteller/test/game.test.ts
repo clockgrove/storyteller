@@ -100,7 +100,110 @@ test("things of one name are told apart, and only what the world accepts is offe
   assert.deepEqual(seen.alwaysThere, ["say:", "try:", "wait"]);
 });
 
-test("a shut way and a fixed thing can be tried, and anything unknown never reaches the world", async () => {
+test("Free attempts preserve the player's words across verbs and languages", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const words = ["listen", "smell the air", "Knock twice!", "pass", "  Écouter le vent  ", "敲门"];
+  await act(url, thread, words.map(text => ({ do: text })));
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    words.map(text => ({ kind: "attempt", text })));
+});
+
+test("Scene inspections spend a turn only when the answer is missing", async () => {
+  const thread = slot();
+  respond = name => envelope({
+    ...place, place: { ...place.place, description: "A yard with a gate." },
+    things: [...place.things, { id: "yard.letter", name: "letter" }],
+  },
+    name === "play_act" ? { outcome: { status: "committed" } } : {});
+  await startGame(url, thread, 0);
+  const local = ["look at the rock", "search rock", "read rock", "examine the gate"];
+  const missing = ["look at the bell", "search cellar", "read letter", "read the yardstick", "examine the far wall"];
+  const result = await act(url, thread, [...local, ...missing].map(words => ({ do: words })));
+  assert.deepEqual((result.steps as Json[]).slice(0, local.length).map(s => s.looks ?? s.description),
+    ["Grey.", "Grey.", "Grey.", "A yard with a gate."]);
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    missing.map(text => ({ kind: "attempt", text })));
+});
+
+test("Clarification and missing recipients stop before any free attempt", async () => {
+  const thread = slot();
+  respond = () => envelope(place, { may: { act: [{ kind: "attempt" }, { kind: "say" },
+    { kind: "go", exit: "arch", key: "one" }, { kind: "go", exit: "arch", key: "two" }] } });
+  await startGame(url, thread, 0);
+  const first = async (words: string) => ((await act(url, thread, [{ do: words }])).steps as Json[])[0]!;
+  assert.equal((await first("say to Bo: Hello")).notInSight, "Bo");
+  assert.equal((await first("say:")).note, "It needs the player's words. Ask what they want to say.");
+  assert.equal((await first("whisper to Ann: secret")).unmatched, "whisper to Ann: secret");
+  assert.equal((await first("go arch")).note, "Ask which choice the player means before acting.");
+  assert.equal(calls.some(c => c.name === "play_act"), false);
+});
+
+test("Visible things can receive speech as attempts", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const words = ["say to rock: open", "whisper to rock: open", "talk to rock: open"];
+  await act(url, thread, words.map(text => ({ do: text })));
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    words.map(text => ({ kind: "attempt", text })));
+});
+
+test("Room and shared name inspections use the scene without acting", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const local = ["examine the room", "look", "look around the room", "search", "examine box"];
+  const result = await act(url, thread, local.map(text => ({ do: text })));
+  assert.deepEqual((result.steps as Json[]).map(s => s.looks ?? s.description),
+    ["A yard.", "A yard.", "A yard.", "A yard.", "box (Red tape): Red tape.\nbox (Blue tape): Blue tape."]);
+  assert.equal(calls.some(c => c.name === "play_act"), false);
+});
+
+test("Incomplete multiword choices need clarification before acting", async () => {
+  const thread = slot();
+  respond = () => envelope({ ...place, people: [...place.people, { id: "bo", name: "Bo" }] },
+    { may: { act: [{ kind: "attempt" }, { kind: "carry", act: "give" }, { kind: "game-invite", gameId: "g" }] } });
+  const seen = await startGame(url, thread, 0);
+  for (const label of ["give box (Red tape) to Ann", "give box (Red tape) to Bo", "invite Bo to game"]) {
+    assert.ok((seen.canDo as string[]).includes(label), label);
+  }
+  for (const words of ["give box (Red tape)", "invite Bo"]) {
+    const result = await act(url, thread, [{ do: words }]);
+    assert.deepEqual(result.steps, [{ unmatched: words, note: "Ask which choice the player means before acting." }]);
+  }
+  assert.equal(calls.some(c => c.name === "play_act"), false);
+});
+
+test("Speech attempts preserve the separate topic without selecting ready words", async () => {
+  const thread = slot();
+  respond = () => envelope(place, { may: { act: [{ kind: "attempt" },
+    { kind: "talk", personId: "yard.ann", text: "Open sesame" }] }, outcome: { status: "committed" } });
+  await startGame(url, thread, 0);
+  await act(url, thread, [{ do: "talk to Ann", about: "the gate" }]);
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    [{ kind: "attempt", text: "talk to Ann: the gate" }]);
+});
+
+test("Mentioning a letter in the room does not answer a request to read it", async () => {
+  const thread = slot();
+  respond = () => envelope({
+    ...place, place: { ...place.place, description: "A letter lies on the desk." },
+    things: [{ id: "letter", name: "letter" }],
+  }, { outcome: { status: "committed" } });
+  await startGame(url, thread, 0);
+  await act(url, thread, [{ do: "read letter" }]);
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    [{ kind: "attempt", text: "read letter" }]);
+});
+
+test("Without free attempts an unlisted act stays unmatched", async () => {
+  const thread = slot();
+  respond = () => envelope(place, { may: { act: [{ kind: "wait" }] } });
+  await startGame(url, thread, 0);
+  assert.deepEqual((await act(url, thread, [{ do: "listen" }])).steps, [{ unmatched: "listen", at: "Yard" }]);
+  assert.equal(calls.some(c => c.name === "play_act"), false);
+});
+
+test("a shut way and a fixed thing can be tried, and absent people are not addressed", async () => {
   const thread = slot();
   respond = name => envelope({
     ...place, exits: [{ id: "gate" }], residents: [{ id: "yard.ann", name: "Ann" }],
@@ -113,7 +216,7 @@ test("a shut way and a fixed thing can be tried, and anything unknown never reac
   const heard = await act(url, thread, [{ do: "try: listen" }]);
   assert.deepEqual(heard.steps, [{ did: "try: listen" }]);
   const before = calls.length;
-  const looked = await act(url, thread, [{ do: "examine the rock" }, { do: "talk to rock" }, { do: "examine the far wall" }, { do: "look around" }]);
+  const looked = await act(url, thread, [{ do: "examine the rock" }, { do: "talk to rock" }, { do: "examine the yard" }, { do: "look around" }]);
   assert.deepEqual((looked.steps as Json[]).map((step) => step.looks ?? step.description), ["Grey.", "Grey.", "A yard.", "A yard."]);
   assert.deepEqual(calls.slice(before).map(c => c.name), ["play_look"], "one fresh observation serves the entire message");
   await act(url, thread, [{ do: "try: take the rock" }, { do: "try: sing to the rock" }]);

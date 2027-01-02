@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
-import { callFor, departureItems, leftBehind, listedAction, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
+import { callFor, departureItems, freeAttempt, leftBehind, listedAction, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { newFiles } from "./files.ts";
 import { successful, type Radio } from "./turn-media.ts";
 import { restarted, saw, visibleTurn } from "./showing.ts";
@@ -387,8 +387,10 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const { scene, known: { names } } = slot.get();
   if (!call) {
     const seen = lookAt(scene!, wish.do);
-    return seen ? { told: { did: wish.do, ...seen }, stop: false } : { told: { unmatched: wish.do, at: scene!.place }, stop: true };
+    if (seen) return { told: { did: wish.do, ...seen }, stop: false };
+    call = freeAttempt(scene!, wish.do);
   }
+  if ("unmatched" in call) return { told: { unmatched: wish.do, at: scene!.place }, stop: true };
   if ("notInSight" in call) {
     return { told: { tried: wish.do, notInSight: call.notInSight, note: "They are not in sight here now, so this was not said to them." }, stop: true };
   }

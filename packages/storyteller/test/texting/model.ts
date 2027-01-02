@@ -14,6 +14,7 @@ function toolFor(text: string): { name: string; input: unknown } {
   if (/turn sound/i.test(text)) return { name: "world__pictures_and_sound", input: { sound: /off/i.test(text) ? "off" : "on" } };
   if (/how does it sound/i.test(text)) return { name: "world__pictures_and_sound", input: { play: true } };
   if (/^yes/i.test(text)) return { name: "world__photos_and_recordings", input: { agree: true } };
+  if (text === "can I hear it again? listen") return { name: "world__act", input: { steps: [{ do: "listen" }], leftOut: [] } };
   if (/look/i.test(text)) return { name: "world__look", input: {} };
   if (text.startsWith("do ")) return { name: "world__act", input: { steps: text.split("\n")[0]!.slice(3).split(", ").map((wish) => ({ do: wish })), leftOut: [] } };
   return { name: "world__nothing_to_do", input: { because: "they are only chatting or asking how to play" } };

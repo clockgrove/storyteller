@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-import { drop, list, nameAll, same, text, texts, type Known, type Scene } from "./view.ts";
+import { drop, list, nameAll, plain, same, text, texts, type Known, type Scene } from "./view.ts";
 import { isJson, type Json } from "./world.ts";
 
 /** Something that went on, as the player could know it. */
@@ -235,7 +235,10 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
       ...(dark ? { darkFloor: [] } : {}),
       ...(isJson(look.lightLeft) && things.some(thing => thing.lit === true && carried.includes(text(thing.id)))
         ? { lightLeft: `${look.lightLeft.left} of ${look.lightLeft.capacity}` } : {}),
-      things: things.map(({ id, description, lit }) => ({ id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: lit === true })),
+      things: things.map(({ id, name: original, description, lit }) => ({
+        id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: lit === true,
+        ...(text(original) && original !== name(id) ? { originalName: text(original) } : {}),
+      })),
       people: people.map(({ id }) => ({ id: text(id), name: name(id) })),
     },
   };
@@ -343,7 +346,14 @@ export const toldPlace = (known: Known, scene: Scene): Known => ({
 });
 
 /** What a wish comes to: a call to the world, or why there is none. */
-export type Sent = { kind: string; args: Json } | { notInSight: string } | { unclear: true } | { wordless: true } | null;
+export type Sent = { kind: string; args: Json } | { notInSight: string } | { unclear: true } | { wordless: true } | { unmatched: true } | null;
+
+export function freeAttempt(scene: Scene, words: string): NonNullable<Sent> {
+  const attempt = scene.actions.attempt;
+  if (!attempt) return { unmatched: true };
+  if (attempt.ambiguous) return { unclear: true };
+  return { kind: "attempt", args: { ...attempt.args as Json, text: words } };
+}
 
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
@@ -355,14 +365,16 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     const form = scene.actions[label];
     if (form?.input) return fill(form, wanted.slice(colon + 1).trim());
   }
-  if (/^(harm-agreement|invite|whisper|give|play|carry|vote|show|pass)$/i.test(wanted.trim())) return { unclear: true };
   const speech = /^\s*(say|whisper|talk)\s+to\s+([^:]+?)\s*(?::\s*(.*))?$/is.exec(wanted);
   if (speech) {
     const [, how = "", to = "", words = ""] = speech;
     const said = words.trim() || (about?.trim() ?? "");
+    const unlisted = () => !words.trim() && about?.trim()
+      ? freeAttempt(scene, `${wanted.replace(/:\s*$/, "")}: ${about}`)
+      : null;
     const person = scene.people.find(({ name }) => same(name, to));
     if (!person) {
-      if (scene.things.some(({ name }) => same(name, to))) return null;
+      if (scene.things.some(({ name }) => same(name, to))) return unlisted();
       // "talk to Ann about the well" names someone who is here, without the words to say.
       const named = scene.people.some(({ name }) => to.trim().toLowerCase().startsWith(`${name.toLowerCase()} `));
       return named ? { wordless: true } : { notInSight: to.trim() };
@@ -371,7 +383,9 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     const labels = how.toLowerCase() === "whisper" ? ["whisper"] : ["talk", "say"];
     const action = labels.map(label => scene.actions[`${label} to ${person.name}`]).find(Boolean);
     if (action?.ambiguous) return { unclear: true };
-    if (!action) return null;
+    // A free attempt cannot guarantee the privacy of a whisper.
+    if (!action && how.toLowerCase() === "whisper" && scene.actions.attempt) return { unmatched: true };
+    if (!action) return unlisted();
     return said ? { kind: text(action.kind), args: { ...action.args as Json, text: said } } : { wordless: true };
   }
   // A named gesture is still visible to everyone. Only the gesture goes to the world.
@@ -390,11 +404,12 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     if (action.ambiguous) return { unclear: true };
     return said ? { kind: text(action.kind), args: { ...action.args as Json, text: said } } : { wordless: true };
   }
-  const fallback = scene.actions.attempt;
-  if (fallback && /^(take|light|drop|use) /i.test(wanted)) {
-    if (fallback.ambiguous) return { unclear: true };
-    return { kind: "attempt", args: { ...fallback.args as Json, text: wanted } };
-  }
+  // A prefix can still lack an object or recipient. Never complete ready-made words.
+  const prefix = plain(wanted);
+  if (prefix && Object.entries(scene.actions).some(([label, action]) =>
+    !(isJson(action.args) && filledWords(action.args)) &&
+    (action.kind === prefix || plain(label).startsWith(prefix + " "))
+  )) return { unclear: true };
   return null;
 }
 
@@ -429,6 +444,7 @@ export function listedAction(scene: Scene, wanted: string): Sent {
     const kind = text(action.kind);
     const args = action.args as Json;
     if (!takesWords(kind) || args.text) return { kind, args };
+    if (kind === "attempt") return { wordless: true };
   }
   const exit = scene.exits.find(({ name }) => same(`go ${name}`, wanted));
   return exit ? { kind: "go", args: { exit: exit.name } } : null;
