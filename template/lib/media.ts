@@ -13,7 +13,7 @@ interface Completed {
 interface Place<C> {
   readonly channel: InviteEvent[1]["channel"] & { state: { media?: unknown } } & C;
   readonly view: InviteEvent[1]["view"];
-  readonly session: { readonly turn: { readonly id: string } };
+  readonly session: InviteEvent[1]["session"];
 }
 
 /**

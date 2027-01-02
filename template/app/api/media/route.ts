@@ -1,4 +1,4 @@
-import { deliveryFor } from "@clockgrove/storyteller/media";
+import { deliveryFor, helpFor } from "@clockgrove/storyteller/media";
 
 import { playerFrom } from "../../../lib/access.ts";
 import { LIVE } from "../../../lib/world.ts";
@@ -15,6 +15,10 @@ export async function POST(request: Request) {
     : { authenticator: "local-dev", principalId: "local-dev" };
   const body = await request.json().catch(() => null);
   if (typeof body?.ticket !== "string" || typeof body.sessionId !== "string") return denied();
+  if (body.help === true) {
+    const words = helpFor(body.ticket, process.env.STORYTELLER_SECRET, sender, body.sessionId);
+    return words ? Response.json(words, { headers: { "Cache-Control": "private, no-store" } }) : denied();
+  }
   const deliver = deliveryFor(body.ticket, process.env.STORYTELLER_SECRET ?? "", sender, body.sessionId, LIVE);
   if (!deliver) return denied();
 

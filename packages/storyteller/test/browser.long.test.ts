@@ -8,6 +8,8 @@ import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
 
+import { liveWorld } from "./fake-live-world.ts";
+import { eveApp } from "./eve-app.ts";
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
 import { deliver, FILES_ATTRIBUTE, sealFiles, ticketIn } from "../extension/lib/media.ts";
 import { table } from "../extension/lib/table.ts";
@@ -524,4 +526,35 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.match(await plain.locator(".messages").innerText(), /Lighthouse hall/);
   assert.equal(await plain.locator("img,audio").count(), 0);
   assert.ok(/Set STORYTELLER_SECRET to at least 16 characters/.test(short.log()));
+});
+
+test("private help comes before the scripted reply by text and in the browser, even on reload", async t => {
+  const text = "  Words for you.\nOnly you.  ";
+  const resource = "Call 988 or visit https://example.org/help.";
+  const expected = text + "\n\n" + resource;
+  const phone = "+15551234567";
+  const appByText = await eveApp(t, await liveWorld([null, { text, resource }]), { PLAYERS: phone, WORLD_LIVE: "true" });
+  await appByText.says(phone, "I'm Ada");
+  const replies = await appByText.says(phone, "do wait, say: hello", 2);
+  assert.equal(replies[0], expected);
+  assert.match(replies[1]!, /already been given/);
+  assert.doesNotMatch(JSON.stringify(appByText.lines("model.jsonl")), /Only you|example\.org\/help/);
+
+  const world = await liveWorld([{ text, resource }]);
+  t.after(world.close);
+  const { site, model, log } = await app(t, world.url);
+  const page = await (await launch(t)).newPage();
+  await page.goto(site);
+  await say(page, "I'm Ada");
+  await say(page, "do wait");
+  const help = page.locator(".messages aside.help");
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await help.waitFor();
+    assert.deepEqual(await help.allTextContents(), [expected]);
+    assert.equal(await help.locator("a").first().getAttribute("href"), "tel:988");
+    assert.equal(await help.locator("a").last().getAttribute("href"), "https://example.org/help");
+    assert.match(await page.locator("aside.help + p.assistant").innerText(), /already been given/);
+  }
+  assert.doesNotMatch(model() + log() + await (await page.request.get(site + "/api/world")).text(), /Only you|example\.org\/help/);
 });

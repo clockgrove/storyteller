@@ -43,7 +43,7 @@ export interface Sent {
   reaction?: true;
 }
 
-export async function eveApp(t: TestContext, cave: FakeCave, env: Record<string, string>) {
+export async function eveApp(t: TestContext, cave: Pick<FakeCave, "url" | "close">, env: Record<string, string>) {
   const app = mkdtempSync(join(tmpdir(), "storyteller-eve-"));
   const traces = join(app, "traces");
   let stopEve = async () => {};
