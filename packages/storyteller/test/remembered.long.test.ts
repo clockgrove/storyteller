@@ -19,12 +19,20 @@ test("remembered moves use one request, keep prior news and recover without repl
   const calls: string[] = [];
   const keys: string[] = [];
   let lose = 0;
+  let offline = false;
+  let interrupt: AbortController | undefined;
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await fetchWorld(input, init);
     const params = typeof init?.body === "string" ? JSON.parse(init.body).params : undefined;
     if (params?.name) calls.push(params.name);
+    if (offline && params?.name === "play_act") throw new TypeError("request never delivered");
+    const response = await fetchWorld(input, init);
     if (params?.name === "play_act") {
       keys.push(params.arguments.key);
+      if (interrupt) {
+        await response.arrayBuffer();
+        interrupt.abort();
+        throw new TypeError("interrupted after delivery");
+      }
       if (lose) {
         lose--;
         await response.arrayBuffer();
@@ -85,11 +93,38 @@ test("remembered moves use one request, keep prior news and recover without repl
   lose = 2;
   const lost = await act("go north");
   assert.equal((lost.steps as Json[])[0]!.error, "result-lost");
-  const key = keys.at(-1);
+  assert.ok(keys.at(-1) && keys.at(-1) === keys.at(-2));
   await actLive(url, other, [{ do: "go north" }]);
   await actLive(url, other, [{ do: "say: after loss" }]);
+  calls.length = 0;
   const recovered = await lookLive(url, player);
   assert.deepEqual((recovered.since as Json[]).filter(item => item.words).map(item => item.words), ["before loss", "after loss"]);
-  assert.ok(key && keys.at(-1) === key);
+  assert.deepEqual(calls.splice(0), ["play_look", "play_recap"]);
+  assert.deepEqual((await lookLive(url, player)).since, []);
+
+  // Even a continuing outage for actions must not block a look or carry out the move later.
+  for (const stillOffline of [false, true]) {
+    offline = true;
+    calls.length = 0;
+    assert.equal(((await act("go south")).steps as Json[])[0]!.error, "result-lost");
+    assert.deepEqual(calls.splice(0), ["play_act", "play_act"]);
+    offline = stillOffline;
+    const observed = await lookLive(url, player);
+    assert.equal((observed.now as Json).place, "Chart gallery");
+    assert.deepEqual(observed.since, []);
+    assert.deepEqual(calls.splice(0), ["play_look", "play_recap"]);
+  }
+  offline = false;
+
+  await actLive(url, other, [{ do: "say: before interruption" }]);
+  calls.length = 0;
+  interrupt = new AbortController();
+  const interrupted = await actLive(url, player, [{ do: "go south" }], interrupt.signal);
+  interrupt = undefined;
+  assert.equal((interrupted.steps as Json[])[0]!.error, "result-lost");
+  const after = await lookLive(url, player);
+  assert.equal((after.now as Json).place, "Lighthouse hall");
+  assert.deepEqual((after.since as Json[]).filter(item => item.words).map(item => item.words), ["before interruption"]);
+  assert.deepEqual(calls, ["play_act", "play_look", "play_recap"]);
   assert.deepEqual((await lookLive(url, player)).since, []);
 });
