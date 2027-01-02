@@ -52,11 +52,11 @@ At first each game is kept with its chat, which needs nothing from you. To keep 
 2. Add `WORLD_URL` with your world's address. It ends in `/mcp`.
 3. Redeploy.
 
-Your world must be on the public internet, run Clockgrove 0.634.0 or later, and let guests start a private game.
+Your world must be on the public internet, run Clockgrove 0.717.0 or later, and let guests start a private game.
 
 ### Enter a live world
 
-A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.634.0 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
+A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.717.0 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
 
 Each player comes in as a guest. The world keeps going between their messages, and each reply begins with what they missed. The storyteller doesn't message them on its own. What happens to a player who goes quiet is up to the world.
 
@@ -237,6 +237,8 @@ With neither `PLAYERS` nor `WHO_CAN_PLAY`, nobody can play by text.
 Give the storyteller the card. In `agent/extensions/world.ts`, import it and add it to `cards`:
 
 ```ts
+import world from "@clockgrove/storyteller";
+
 import { WHO } from "../../lib/door.ts";
 import { ownersStore } from "../../lib/store.ts";
 import { LIVE, WORLD } from "../../lib/world.ts";
