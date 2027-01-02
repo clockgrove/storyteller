@@ -79,15 +79,23 @@ function passEveryUpload(directory: string) {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "package.json"), JSON.stringify({ name, version, clockgroveRevision }));
   writeFileSync(join(folder, "clockgrove-media.mjs"), `
+    import { existsSync, watch } from "node:fs";
     import { buffer } from "node:stream/consumers";
     const frame = await buffer(process.stdin);
     const end = frame.indexOf(10);
     const job = JSON.parse(frame.subarray(0, end));
     if (job.kind === "play" || job.kind === "clip") {
       const words = job.kind === "clip" ? "sea wind" : job.world.lines.map(line => line.text).join(" ") || job.world.place.name;
+      if (words.includes("red sails")) {
+        const gate = ${JSON.stringify(join(directory, "release"))};
+        await new Promise(resolve => {
+          const ready = () => { if (existsSync(gate)) { watcher.close(); resolve(); } };
+          const watcher = watch(${JSON.stringify(directory)}, ready);
+          ready();
+        });
+      }
       console.log(JSON.stringify({ type: "audio/mpeg", transcript: [{ start: 0, end: 1, name: words }], spentMicrousd: 1 }));
       process.stdout.write(words);
-      process.exitCode = 0;
     } else {
     const type = job.kind === "photo" ? "image/jpeg" : "audio/mp4";
     console.log(JSON.stringify({ status: "passed", words: "Red sails.", type, spentMicrousd: 1 }));
@@ -123,7 +131,7 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
   if (uploads || radio) passEveryUpload(dir);
   const model = { model: "local", maxMicrousd: 100000 };
-  const settings = { look: { radio: {}, sounds: {} }, paid: { allowanceMicrousd: 10000000, limitMicrousd: 1000000,
+  const settings = { look: { pieces: {}, style: "local", kind: "local", size: [1,1], token: [1,1], slots: { you: [0,0], things: [], people: [] }, places: {}, radio: {}, sounds: {} }, paid: { allowanceMicrousd: 10000000, limitMicrousd: 1000000,
     making: { painter: model, reader: { ...model, model: "reader" }, sound: model } } };
   const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads || radio)),
     ...(radio ? ["--spend-cap", "1"] : []),
@@ -163,5 +171,5 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
     });
     assert.ok(response.ok, "clock advance failed with status " + response.status);
   }
-  return { url: new URL("/mcp", origin).href, callback, advanceWall };
+  return { url: new URL("/mcp", origin).href, callback, advanceWall, release: () => writeFileSync(join(dir, "release"), "") };
 }

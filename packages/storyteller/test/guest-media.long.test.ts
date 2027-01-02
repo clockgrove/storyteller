@@ -48,10 +48,12 @@ test("local guests get only their turn and control files and sound in private wo
     assert.equal(backend.calls.filter(path => path.endsWith("/media/open")).length, opened);
     await reply(await player.media(ctx(), { pictures: "off", sound: "on", play: true }));
     assert.ok(posted.includes("place.mp3"));
-    await reply(await player.act([{ do: "go north" }], ctx()));
+    const before = backend.turns.length;
+    const movedNorth = await player.act([{ do: "go north" }], ctx());
+    assert.equal((movedNorth.now as Json).place, "Chart gallery");
+    await reply(movedNorth);
     assert.deepEqual(posted, ["Words", "turn.mp3"]);
-    const radio = backend.turns.at(-1)!;
-    assert.equal((radio.look as Json).name, "Chart gallery");
+    assert.equal(backend.turns.length, before, "no second read of the place");
     assert.doesNotMatch(JSON.stringify(backend.turns), /token|invitation|howTo|undoId|private-ref/);
     await player.media(ctx(), { sound: "off" });
     const other = table(() => ({ url, live, secret, cards }), savedState());

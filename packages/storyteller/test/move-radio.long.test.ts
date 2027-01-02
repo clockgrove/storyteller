@@ -10,7 +10,7 @@ import { from, savedState, texter } from "./fake-world.ts";
 import { world } from "./local-world.ts";
 
 test("move radio follows the lighthouse reply on phone and browser", async t => {
-  const { url } = await world(t, async () => new Response(), false, undefined, undefined, true);
+  const { url, release } = await world(t, async () => new Response(), false, undefined, undefined, true);
   const secret = "a secret of the owner's own";
   const cards = { phone: { ...DEFAULT_CARD, media: { pictures: false, sound: true } } };
   const player = table(() => ({ url, live: true, secret, cards }), savedState());
@@ -27,10 +27,25 @@ test("move radio follows the lighthouse reply on phone and browser", async t => 
     voice: async clip => void heard.push(Buffer.from(clip.bytes).toString()),
   };
   const work: Promise<unknown>[] = [];
-  const send = async (answer: Json) => {
-    await deliver({ text: "Words", ticket: ticketIn(answer), secret }, hands, job => work.push(job));
-    await Promise.all(work);
-  };
+  const send = (answer: Json) => deliver({ text: "Words", ticket: ticketIn(answer), secret }, hands, job => work.push(job));
+  const ticket = openTicket(ticketIn(first)!, secret)!;
+  assert.equal(typeof ticket.radio?.[0], "string");
+  assert.ok(!JSON.stringify(toModelOutput(first)).includes(String(ticket.radio![0])));
   await send(first);
-  assert.deepEqual(heard, ["Words", "red sails"], JSON.stringify(first.steps));
+  assert.deepEqual(heard, ["Words"]);
+  await act(4, "say: blue sky");
+  const second = await act(4, "say: white gull", "say: clear water");
+  release();
+  await Promise.all(work);
+  assert.deepEqual(heard, ["Words", "You said: red sails"]);
+  const browser = deliveryFor(ticketIn(second)!, secret, sender, "chat-1", true)!;
+  await browser(hands);
+  assert.deepEqual(heard.slice(2), ["", "You said: blue sky", "You said: white gull", "You said: clear water"]);
+  heard.length = 0;
+  const refused = await act(5, "try: turn into a cloud");
+  assert.equal(typeof (refused.steps as Json[])[0]!.impossible, "string");
+  await send(refused);
+  await send(await player.media(ctx(6), { play: true }));
+  await Promise.all(work);
+  assert.deepEqual(heard, ["Words", "Words", "sea wind"]);
 });
