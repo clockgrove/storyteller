@@ -99,6 +99,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const slow = Promise.withResolvers<void>();
   const asked = Promise.withResolvers<void>();
   let fail = false;
+  let fallback = true;
   // All five guests share one loopback quota and can make 119 requests in under a minute.
   const requestsPerMinute = 240;
   const world = await mediaWorld(t, async (form, answer) => {
@@ -107,8 +108,12 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
       await slow.promise;
     }
     if (fail) return [];
-    return prepared(form, answer).map(part => part.type === "text" ? part : {
-      ...part, mimeType: part.type === "image" ? "image/png" : "audio/mpeg", data: part.type === "image" ? image : audio,
+    // A failed painting can already include its replacement in the same response.
+    const drawing = fallback && form === "painting";
+    const parts = prepared(drawing ? "pictures" : form, answer);
+    if (drawing) parts.unshift({ type: "text", text: "Verification failed." });
+    return parts.map(part => part.type === "text" ? part : {
+      ...part, mimeType: part.type === "image" ? "image/png" : "audio/mpeg", data: part.type === "image" ? image : form === "radio" ? "YmFk" : audio,
     });
   }, requestsPerMinute);
   await leavePhoto(world.url);
@@ -116,7 +121,8 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const guest = await browser.newPage();
   await guest.goto(site);
   await say(guest, "Hi, I'm Ada");
-  await guest.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
+  assert.equal(await guest.locator(".messages img").first().getAttribute("alt"), "A drawing of the Lighthouse hall.");
+  fallback = false;
   await guest.close();
   const page = await browser.newPage();
   const other = await browser.newPage();
@@ -166,7 +172,14 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   slow.resolve();
   const clip = page.locator("audio").first();
   await clip.waitFor();
-  await page.getByText("Wind in the Chart gallery.", { exact: true }).waitFor();
+  const transcript = page.getByText("Wind in the Chart gallery.", { exact: true }).first();
+  const summary = page.locator(".messages summary").first();
+  assert.equal(await transcript.isVisible(), false);
+  assert.match(await summary.ariaSnapshot(), /Transcript.*expanded=false/);
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await transcript.waitFor();
+  assert.match(await summary.ariaSnapshot(), /Transcript.*expanded=true/);
   assert.equal(await clip.evaluate(async (element: HTMLAudioElement) => {
     const stopped = element.paused;
     await element.play();
@@ -180,7 +193,9 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await say(page, "turn sound on");
   await say(page, "look");
   await page.getByAltText("Made by AI. A painting of the Chart gallery.").waitFor();
-  await page.getByText("Made by AI. Ann: Mind the step in the Chart gallery.", { exact: true }).first().waitFor();
+  const broken = page.getByText("Made by AI. Ann: Mind the step in the Chart gallery.", { exact: true }).first();
+  await broken.waitFor();
+  assert.equal(await broken.evaluate(element => element.closest("details")?.open), true);
   await say(page, "turn sound off");
   fail = true;
   const failed = page.waitForResponse("**/api/media");
@@ -193,6 +208,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await page.getByText("A drawing of the Chart gallery.", { exact: true }).waitFor();
   await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
   assert.equal(await page.locator("img,audio").count(), 0);
+  assert.equal(await page.locator("details[open]").count(), 0);
+  assert.equal(await transcript.isVisible(), false);
+  await summary.press("Space");
+  await transcript.waitFor();
   assert.deepEqual((await page.locator(".messages p").allTextContents()).filter(text => words.includes(text)), words);
   assert.equal(world.turns.length, before);
   assert.ok(!model().includes(data.ticket) && !model().includes(image) && !model().includes(audio));
