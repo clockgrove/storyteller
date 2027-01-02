@@ -94,7 +94,7 @@ Pass the same setting to the extension as `door`, and set `door: true` in the `i
 
 - Each person in a conversation has their own game, or shares one with friends they invite. The player is the channel and the sender that channel checked, as eve recorded them for the message, with how sure the channel is. The model can't name a player: no tool takes one. The game goes on when the player comes back.
 - The model reads the world's answers, in names and never ids, and tells them at the length and in the form the channel's card asks for.
-- The welcome opens with the place, the goal and who can tell you more, drawn from the world’s answer. Without a goal it suggests who or what to start with. It briefly names everything in `here` and each way on unless that would give a puzzle away. Then the storyteller identifies itself as the AI narrator and explains play in one sentence.
+- The welcome opens with the place, the goal and who can tell you more, drawn from the world’s answer. For a game, the storyteller retells the purpose from `game.about` in `goals` in one or two sentences without adding anything. Without a goal it suggests who or what to start with. It briefly names everything in `here` and each way on unless that would give a puzzle away. Then the storyteller identifies itself as the AI narrator and explains play in one sentence.
 - Several requests in one message are done in order, up to the first refusal. "Go back to the hut" follows the way the player came. It uses the narrator voice the world asks for.
 - People in the world are quoted exactly.
 - "Start over" asks the player first. A new game begins only if their own next message says yes. Someone else's "yes" counts for nothing, and neither does one in a turn that someone else's message joined.
