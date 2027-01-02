@@ -19,6 +19,9 @@ const template = new URL("..", import.meta.url).pathname;
 async function copy() {
   const dir = await mkdtemp(join(tmpdir(), "setup-"));
   for (const path of ["scripts/setup.ts", "lib/region.ts", "vercel.json"]) await cp(join(template, path), join(dir, path));
+  // Starts from a known region, so the tests hold whatever region this checkout has set.
+  const config = join(dir, "vercel.json");
+  await writeFile(config, withRegion(await readFile(config, "utf8"), "iad1"));
   return dir;
 }
 
