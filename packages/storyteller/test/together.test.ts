@@ -205,7 +205,7 @@ test("an invitation and a replacement question include the newly observed scene"
   assert.equal(fresh.now, undefined);
 });
 
-test("news recovers after a lost look, and an action whose answer was lost is told from the feed", async () => {
+test("news recovers after a lost look and a repeated move returns its result with one turn", async () => {
   const { store } = mapStore();
   const config = { store, secret: SECRET };
   const [ada, bo] = [thread(ADA, config), thread(BO, config)];
@@ -216,9 +216,10 @@ test("news recovers after a lost look, and an action whose answer was lost is to
   assert.deepEqual((await ada.says("hm", (players, ctx) => players.news(ctx))).since, [{ what: "Bo arrived." }]);
   assert.deepEqual((await ada.says("hm", (players, ctx) => players.news(ctx))).since, [], "told once");
   cave.lose = "play_act";
-  assert.match(JSON.stringify((await bo.says("light it", does("light lantern"))).steps), /result-lost/);
+  assert.match(JSON.stringify((await bo.says("light it", does("light lantern"))).steps), /The hum stops/);
   const attempts = cave.calls.filter(c => c.name === "play_act");
-  assert.equal(attempts.length, 1);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
   assert.equal(cave.games[0]!.visitors[1]!.turn, 1);
   assert.deepEqual((await bo.says("and?", (players, ctx) => players.call("look", {}, ctx))).since, []);
   // The one beside them saw who did it.

@@ -36,7 +36,8 @@ test("two private threads race to the gallery, undo together and return", { skip
       keys.push(params.arguments.key);
       if (keys.length === 1) {
         await response.arrayBuffer();
-        throw new TypeError("lost response");
+        const cause = Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" });
+        throw new TypeError("fetch failed", { cause });
       }
     }
     return response;

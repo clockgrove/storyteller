@@ -18,6 +18,7 @@ function capture(t: TestContext) {
 // Exercise the real SDK and HTTP transport, including a dropped socket after receipt.
 async function endpoint(t: TestContext, ...answers: (number | Json | (() => void) | "drop" | "timeout")[]) {
   const calls: string[] = [];
+  const requests: Json[] = [];
   const server = createServer(async (request, response) => {
     if (request.method !== "POST") return void response.writeHead(405).end();
     let body = "";
@@ -32,6 +33,7 @@ async function endpoint(t: TestContext, ...answers: (number | Json | (() => void
     }
     if (method !== "tools/call") return void response.writeHead(400).end();
     calls.push(params.name);
+    requests.push(params.arguments);
     const answer = answers.shift() ?? 500;
     if (typeof answer === "function") return answer();
     if (answer === "drop") return void request.socket.destroy();
@@ -44,7 +46,7 @@ async function endpoint(t: TestContext, ...answers: (number | Json | (() => void
     server.closeAllConnections();
     server.close();
   });
-  return { calls, server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` };
+  return { calls, requests, server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` };
 }
 
 test("entry1 logs the world status and code or missing result for each failed tool", async t => {
@@ -91,16 +93,48 @@ test("entry3 a look recovers once and logs every failed attempt", async t => {
   ]);
 });
 
-test("entry4 only a connection failure before sending allows another action attempt", async t => {
+test("keyed moves recover from a dropped socket, HTTP 5xx and world 5xx with identical arguments", async t => {
   const lines = capture(t);
-  const { url, calls } = await endpoint(t, "drop", 503, { status: 500, code: "internal" });
-  for (const name of ["play_act", "play_start", "play_undo"] as const) assert.equal((await callGuest(url, name, {})).reached, false);
-  assert.deepEqual(calls, ["play_act", "play_start", "play_undo"]);
-  assert.equal(lines.length, 3);
+  const ok = { outcome: { status: "committed" } };
+  for (const name of ["play_act", "play_undo"] as const) {
+    const { url, calls, requests } = await endpoint(t, "drop", ok, 502, ok, { status: 503, code: "busy" }, ok);
+    const move = name === "play_act" ? { action: { kind: "wait" } } : { answer: "agree", undoId: "question" };
+    for (const key of ["one", "two", "three"]) {
+      const args = { token: "private", key, ...move };
+      assert.deepEqual(await callGuest(url, name, args), { reached: true, value: ok });
+      assert.deepEqual(requests.splice(0), [args, args]);
+    }
+    assert.deepEqual(calls, Array(6).fill(name));
+  }
+  assert.equal(lines.length, 6);
+});
+
+test("both failed attempts for a keyed move are logged separately without private data", async t => {
+  const lines = capture(t);
+  const { url, calls } = await endpoint(t, { status: 503, code: "private-code", reason: "private reason" }, 502);
+  const args = { key: "private-key", token: "private-token", action: { kind: "say", text: "private words" } };
+  assert.deepEqual(await callGuest(url, "play_act", args), { reached: false });
+  assert.deepEqual(calls, ["play_act", "play_act"]);
+  assert.deepEqual(lines, [
+    "World call failed tool=play_act world status=503 code=unknown",
+    "World call failed tool=play_act http=502",
+  ]);
+});
+
+test("report uncertain changes without repeating unkeyed moves, joins, leaves or starts", async t => {
+  const lines = capture(t);
+  const { url, calls } = await endpoint(t, "drop", 503, { status: 500, code: "internal" }, "drop", 502);
+  const names = ["play_act", "play_start", "play_undo", "play_leave", "play_join"] as const;
+  for (const name of names) {
+    const args = name === "play_start" ? { key: "start" } : {};
+    assert.equal((await callGuest(url, name, args)).reached, false);
+  }
+  assert.deepEqual(calls, names);
+  assert.equal(lines.length, names.length);
   const { server, url: closed } = await endpoint(t);
   await new Promise<void>(resolve => server.close(() => resolve()));
   assert.deepEqual(await callGuest(closed, "play_act", {}), { reached: false });
-  assert.deepEqual(lines.slice(3), Array(2).fill("World call failed tool=play_act network=ECONNREFUSED"));
+  assert.deepEqual(lines.slice(names.length), Array(2).fill("World call failed tool=play_act network=ECONNREFUSED"));
 });
 
 test("entry4 a failed lookup retries the same action and sends it only once", async t => {
@@ -140,22 +174,33 @@ test("entry1 private start logs only unexpected token challenges", async t => {
   assert.deepEqual(lines, Array(2).fill("World call failed tool=play_start world status=409 code=token-needed"));
 });
 
-test("entry1 caller cancellation is logged as aborted without retry", async t => {
+test("log cancellation without repeating a look or keyed move", async t => {
   const lines = capture(t);
-  const controller = new AbortController();
-  const { url, calls } = await endpoint(t, () => controller.abort("private reason"));
-  for (let i = 0; i < 2; i++) {
-    assert.deepEqual(await callGuest(url, "play_look", {}, controller.signal), { reached: false });
+  for (const name of ["play_look", "play_undo"] as const) {
+    const controller = new AbortController();
+    const { url, calls } = await endpoint(t, () => controller.abort("private reason"));
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await callGuest(url, name, name === "play_look" ? {} : { key: "private" }, controller.signal), { reached: false });
+    }
+    assert.deepEqual(calls, [name]);
+    assert.deepEqual(lines.splice(0), Array(2).fill(`World call failed tool=${name} aborted`));
   }
-  assert.deepEqual(calls, ["play_look"]);
-  assert.deepEqual(lines, Array(2).fill("World call failed tool=play_look aborted"));
 });
 
-test("entry1 an SDK timeout is identified without logging the request", async t => {
+test("report a world timeout without repeating a keyed move", async t => {
+  const lines = capture(t);
+  const { url, calls } = await endpoint(t, { status: 504, code: "timeout" });
+  assert.equal((await callGuest(url, "play_undo", { key: "private" })).reached, false);
+  assert.deepEqual(calls, ["play_undo"]);
+  assert.deepEqual(lines, ["World call failed tool=play_undo world status=504 code=timeout"]);
+});
+
+test("log an SDK timeout without repeating a keyed move", async t => {
   const lines = capture(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { url } = await endpoint(t, "timeout");
-  await callGuest(url, "play_act", {});
+  const { url, calls } = await endpoint(t, "timeout");
+  assert.deepEqual(await callGuest(url, "play_act", { key: "private" }), { reached: false });
+  assert.deepEqual(calls, ["play_act"]);
   assert.deepEqual(lines, ["World call failed tool=play_act timeout"]);
 });
 

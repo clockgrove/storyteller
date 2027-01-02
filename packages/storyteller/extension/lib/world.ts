@@ -28,7 +28,7 @@ function connect(url: string): Promise<Client> {
   return connected;
 }
 
-type Failure = { reason: string; retry?: "look" | "any" };
+type Failure = { reason: string; retry?: "repeatable" | "any" };
 
 const unsent = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAI_FAIL"]);
 const network = new Set(["ECONNRESET", "ECONNABORTED", "EPIPE", "UND_ERR_SOCKET", "ENETRESET", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN"]);
@@ -47,15 +47,15 @@ function failure(error: unknown, signal?: AbortSignal): Failure {
     if (error.name === "AbortError") return { reason: "aborted" };
     if (error instanceof SdkHttpError && error.status !== undefined) {
       const status = error.status;
-      return status >= 500 && status < 600 ? { reason: `http=${status}`, retry: "look" } : { reason: `http=${status}` };
+      return status >= 500 && status < 600 ? { reason: `http=${status}`, retry: "repeatable" } : { reason: `http=${status}` };
     }
     if (error instanceof ProtocolError) return { reason: "protocol" };
     if (error instanceof TypeError && (error.message === "fetch failed" || error.message === "Failed to fetch")) fetchFailed = true;
     if (unsent.has(code)) return { reason: `network=${code}`, retry: "any" };
-    if (network.has(code)) return { reason: `network=${code}`, retry: "look" };
+    if (network.has(code)) return { reason: `network=${code}`, retry: "repeatable" };
     error = error.cause;
   }
-  return fetchFailed ? { reason: "network=unknown", retry: "look" } : { reason: "unexpected-error" };
+  return fetchFailed ? { reason: "network=unknown", retry: "repeatable" } : { reason: "unexpected-error" };
 }
 
 type Operation = typeof guestTools[number] | "unknown" | "connect" | "listTools" | "events/subscribe";
@@ -91,9 +91,9 @@ export const guestTools = [
   "play_look", "play_recap", "play_start", "play_undo", "play_view_perceptions", "play_why",
 ] as const;
 
-export function callGuest(url: string, name: typeof guestTools[number], args: Json, signal?: AbortSignal): Promise<WorldReply> {
+export function callGuest(url: string, name: typeof guestTools[number], args: Json, signal?: AbortSignal, attempts?: { remaining: number }): Promise<WorldReply> {
   if (!guestTools.includes(name)) throw new Error("Unknown guest tool");
-  return callTool(url, name, args, signal);
+  return callTool(url, name, args, signal, attempts);
 }
 
 const worldCodes = new Set<string>([
@@ -112,7 +112,7 @@ function replyFailure(name: string, args: Json, value: Json, isError: boolean): 
     const code = value.code ?? value.error;
     const safe = typeof code === "string" && (worldCodes.has(code) || /^http-[45]\d\d$/.test(code)) ? code : "unknown";
     const reason = `world status=${status ?? "unknown"} code=${safe}`;
-    return status && status >= 500 && safe !== "timeout" ? { reason, retry: "look" } : { reason };
+    return status && status >= 500 && safe !== "timeout" ? { reason, retry: "repeatable" } : { reason };
   }
   if (["play_look", "play_start", "play_join"].includes(name) && !isJson(value.look)) return { reason: "missing=look" };
   if (name === "play_start" || name === "play_join") {
@@ -131,9 +131,12 @@ function textField(value: unknown) {
   return typeof value === "string" && value.length > 0;
 }
 
-export async function callTool(url: string, name: string, args: Json, signal?: AbortSignal): Promise<WorldReply> {
+export async function callTool(url: string, name: string, args: Json, signal?: AbortSignal, attempts = { remaining: 2 }): Promise<WorldReply> {
   const tool = guestTools.find(tool => tool === name) ?? "unknown";
-  for (let attempt = 1; ; attempt++) {
+  const keyedMove = (name === "play_act" || name === "play_undo") && textField(args.key);
+  let uncertainMove = false;
+  while (attempts.remaining > 0) {
+    attempts.remaining--;
     const started = performance.now();
     const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, {
       timeout: name === "play_start" ? START_TIMEOUT_MS : timeout.timeout, ...(signal ? { signal } : {}),
@@ -156,11 +159,18 @@ export async function callTool(url: string, name: string, args: Json, signal?: A
       }
       problem = replyFailure(name, args, value, reply.answer.isError === true);
       if (problem) logFailure(tool, started, problem);
+      // The world stores these refusals under the move key, so replay settles the outcome.
+      if (uncertainMove && value.ok === false && (value.status === 400 || value.status === 422)) {
+        return { reached: true, value };
+      }
       result = typeof value.status === "number" && value.status >= 500 ? { reached: false, value } : { reached: true, value };
     }
-    const retry = problem?.retry === "any" || (problem?.retry === "look" && name === "play_look");
-    if (!retry || attempt === 2 || signal?.aborted) return result;
+    if (uncertainMove && problem) return { reached: false };
+    const retry = problem?.retry === "any" || (problem?.retry === "repeatable" && (name === "play_look" || keyedMove));
+    if (!retry || !attempts.remaining || signal?.aborted) return result;
+    uncertainMove = keyedMove && problem?.retry === "repeatable";
   }
+  return { reached: false };
 }
 
 /** Tool names the world offers, or undefined when it can't be reached. */

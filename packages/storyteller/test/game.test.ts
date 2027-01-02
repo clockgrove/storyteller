@@ -246,12 +246,48 @@ test("after a lost result the storyteller must look before it acts again", async
   const first = (await act(url, thread, [{ do: "wait" }])).steps as Json[];
   assert.equal(first[0]?.error, "result-lost");
   respond = world;
-  assert.equal(calls.filter((call) => call.name === "play_act").length, 1, "the lost action was not repeated");
+  const attempts = calls.filter(call => call.name === "play_act");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
   const before = calls.length;
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, "look-first");
   assert.equal(calls.length, before, "the world was not asked");
   await ask(url, thread, "look", {});
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, undefined);
+});
+
+test("keyed replay returns stored refusals for actions and undos", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  let attempts = 0;
+  respond = name => {
+    if (name !== "play_act" && name !== "play_undo") return world(name);
+    if (++attempts === 1) return "drop";
+    const refusal = name === "play_act"
+      ? { ok: false, status: 422, error: "unknown-id" }
+      : { ok: false, status: 400, error: "bad-request", reason: "Nothing to undo." };
+    return { isError: true, content: [{ type: "text", text: JSON.stringify(refusal) }] };
+  };
+  const told = await act(url, thread, [{ do: "wait" }]);
+  assert.equal(attempts, 2);
+  assert.equal((told.steps as Json[])[0]?.refused, "What this was about is no longer in sight, so it was not done.");
+  assert.deepEqual(calls.slice(-3).map(call => call.name), ["play_act", "play_act", "play_look"]);
+
+  attempts = 0;
+  const undo = await ask(url, thread, "undo", {});
+  assert.equal(attempts, 2);
+  assert.equal(undo.error, "undo-refused");
+  assert.equal(undo.reason, "Nothing to undo.");
+});
+
+test("a protocol error on replay cannot resolve a lost result", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  let attempts = 0;
+  respond = name => name !== "play_act" ? world(name) : ++attempts === 1 ? "drop" : "error";
+  const told = await act(url, thread, [{ do: "wait" }]);
+  assert.equal(attempts, 2);
+  assert.equal((told.steps as Json[])[0]?.error, "result-lost");
 });
 
 test("a call the world rejects outright is not a lost result, and its words stay out", async () => {
@@ -300,6 +336,17 @@ test("waiting is accepted once, speech does not interrupt a private message and 
   assert.equal(steps[2]!.tried, "wait");
   assert.deepEqual(result.notDone, ["go north"]);
   assert.equal(calls.filter(c => c.name === "play_act").length, 3);
+});
+
+test("a lost result on both undo attempts requires a look", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  respond = name => name === "play_undo" ? "drop" : world(name);
+  assert.equal((await ask(url, thread, "undo", {})).error, "result-lost");
+  const attempts = calls.filter(call => call.name === "play_undo");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
+  assert.equal((await act(url, thread, [{ do: "wait" }])).error, "look-first");
 });
 
 test("an undo answer applies only to the question this guest saw", async () => {

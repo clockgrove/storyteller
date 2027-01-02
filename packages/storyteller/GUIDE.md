@@ -121,7 +121,7 @@ World call failed tool=play_look elapsedMs=1602 http=503
 - **Aborted** — The app cancelled the call. Check the app logs for an interrupted turn. The app does not retry it.
 - **Missing result or protocol error** — For example, `missing=look` means the reply lacked a usable view. Check that the URL points to the intended MCP endpoint and the deployed world supports the tool’s reply format.
 
-A network failure or a 5xx response gets one immediate retry for `play_look`. Other tools get one only when the connection was refused or the name lookup failed before sending. If an action’s reply was lost, check the scene before asking for that action again.
+After a network failure or a 5xx response, the app immediately repeats `play_look` or a keyed `play_act` or `play_undo` once. The world uses the same key and arguments to return the original result without acting twice. A pending answer and a lost reply share that one repeat. Other calls get a retry only when the connection was refused or the name lookup failed before sending.
 
 ## Live worlds
 
@@ -139,7 +139,7 @@ The world must run Clockgrove 0.717.0 or later and let guests into its shared sp
 - Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming and trading are not offered yet.
 - There are no invitations: everyone is in the one place, and a friend comes in by writing to the storyteller. `door` still decides who gets an answer. With `"invited"`, only the people in `listed` and friends let in earlier do.
 - A guest cannot restart the town.
-- If an action may have reached the world, a lost reply stops the turn. Look again to see what happened.
+- If the result is still unknown, the turn stops. Look again to see what happened.
 
 Without `live`, the package uses `play_start` for a private world. A friend enters with `play_join` and an invitation. The two are kept apart, so changing the setting loses neither.
 
