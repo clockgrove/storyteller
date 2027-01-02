@@ -33,6 +33,7 @@ export interface FakeCave {
   turns: { form: string }[];
   failures: Record<string, number>;
   painting: Promise<void>;
+  paintingContent?: unknown[];
   onRadio?: () => void;
   /** Paintings fail their check. */
   unpainted?: boolean;
@@ -248,7 +249,10 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
         const current = answer(game, visitor);
         cave.turns.push({ form: turnMedia });
         if (cave.redirect) return void response.writeHead(307, { location: cave.redirect }).end();
-        if (turnMedia === "painting") await cave.painting;
+        if (turnMedia === "painting") {
+          await cave.painting;
+          if (cave.paintingContent) return send(200, { version: 1, answer: current, content: cave.paintingContent });
+        }
         if (turnMedia === "pictures" && cave.noDrawing) return send(200, { version: 1, answer: current, content: [] });
         const status = cave.failures[turnMedia];
         if (status) return send(status, { error: "unavailable", reason: turnMedia === "radio" ? cave.media?.refused.voice : undefined });

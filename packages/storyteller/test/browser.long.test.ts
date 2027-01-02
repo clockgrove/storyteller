@@ -104,6 +104,89 @@ async function launch(t: TestContext) {
   return browser;
 }
 
+const paintingAlt = "Made by AI. A painting of the Lighthouse hall.";
+const emptyFacts = { carried: [], conditions: [], changes: [], compared: true };
+function paintingWith(facts: unknown, alt = paintingAlt) {
+  return [
+    { type: "image", mimeType: "image/png", data: image },
+    { type: "text", text: "Made by AI.", _meta: { alt, facts } },
+  ];
+}
+
+test("painting captions stay with the delayed turn and leave with the image on reload", async t => {
+  const browser = await launch(t);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const name = "<b>lamp</b>" + "x".repeat(60);
+  const world = await mediaWorld(t, async (form, answer) => {
+    if (form !== "painting") return prepared(form, answer).map(part =>
+      part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part);
+    started.resolve();
+    await release.promise;
+    return [{ type: "text", text: paintingAlt }, ...paintingWith({
+      carried: [name, "rope (wet)"], conditions: ["You are cold."],
+      lightLeft: { name: "torch", left: 0, capacity: 6 }, changes: ["you took rope"], compared: true,
+    }, "You are cold.")];
+  });
+  const { site } = await app(t, world.url);
+  const page = await browser.newPage({ viewport: { width: 360, height: 844 } });
+  await page.goto(site);
+  await say(page, "I'm Ada, tell me a long story");
+  await started.promise;
+  await say(page, "do go north");
+  const drawing = page.getByAltText("A drawing of the Chart gallery.");
+  await drawing.waitFor();
+  release.resolve();
+  const late = page.getByAltText(paintingAlt, { exact: true });
+  await late.evaluate((img: HTMLImageElement) => img.decode());
+  assert.equal(await late.getAttribute("alt"), paintingAlt);
+  assert.equal(await page.getByRole("img", { name: paintingAlt }).count(), 1);
+  const expected = `You carry ${name}, rope (wet) · torch: 0 of 6 left (gone out) · you took rope`;
+  const caption = page.locator(".messages img + small");
+  assert.deepEqual(await caption.allTextContents(), [expected]);
+  assert.equal(await caption.locator("b").count(), 0);
+  assert.equal(await late.evaluate(img => img.nextElementSibling?.textContent), expected);
+  assert.equal(await late.evaluate(img => img.compareDocumentPosition(document.querySelectorAll(".user")[1]!) & Node.DOCUMENT_POSITION_FOLLOWING), 4);
+  const tree = await page.locator(".messages").ariaSnapshot();
+  assert.ok(tree.includes("rope (wet)"));
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  assert.equal(nodes.find(n => n.role?.value === "image" && n.name?.value === paintingAlt)?.description?.value, "You are cold.");
+  assert.equal(await page.getByText("You are cold.").isVisible(), false);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    assert.deepEqual(await caption.evaluate(node => {
+      const style = getComputedStyle(node);
+      const pane = node.parentElement!;
+      window.getSelection()!.selectAllChildren(node);
+      return [style.color === getComputedStyle(document.body).color, pane.scrollWidth === pane.clientWidth,
+        node.clientHeight > parseFloat(style.lineHeight), window.getSelection()!.toString()];
+    }), [true, true, true, expected]);
+  }
+  await page.reload();
+  await page.getByText(paintingAlt, { exact: true }).waitFor();
+  assert.equal(await page.locator(".messages img, .messages small").count(), 0);
+  assert.equal(await page.getByText(expected).count(), 0);
+});
+
+test("painting fallbacks preserve the image and omit empty or malformed facts", async t => {
+  const browser = await launch(t);
+  let facts: unknown;
+  const world = await mediaWorld(t, (form, answer) => form === "painting" ? paintingWith(facts) : prepared(form, answer));
+  const { site } = await app(t, world.url);
+  for (facts of [undefined, emptyFacts, { ...emptyFacts, changes: ["Nothing changed."] }, { ...emptyFacts, carried: [42] },
+    { ...emptyFacts, lightLeft: { name: "lamp", left: 2, capacity: 4 } }]) {
+    const page = await browser.newPage();
+    await page.goto(site);
+    await say(page, "I'm Ada, tell me a short story");
+    await page.getByAltText(paintingAlt).evaluate((img: HTMLImageElement) => img.decode());
+    const expected = facts && typeof facts === "object" && "lightLeft" in facts ? ["lamp: 2 of 4 left"] : [];
+    assert.deepEqual(await page.locator(".messages small").allTextContents(), expected);
+    assert.doesNotMatch(await page.locator(".messages").innerText(), /nothing changed/i);
+    await page.close();
+  }
+});
+
 test("reading from the first line across a late picture, reload and another turn", async t => {
   const browser = await launch(t);
   const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>

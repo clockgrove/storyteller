@@ -20,6 +20,8 @@ export interface Picture {
   type: string;
   /** Every fact the picture shows, in words. Send it wherever the app takes alt text. */
   alt: string;
+  caption?: string;
+  conditions?: string;
   name: string;
 }
 
@@ -201,7 +203,22 @@ async function paintingFor(ticket: Ticket, channel: Channel, ended: AbortSignal)
   if (ended.aborted) return null;
   if (result?.image && !wrongPlace) {
     painted.abort(PAINTING_READY);
-    return pictureFrom(result, "painting");
+    const picture = pictureFrom(result, "painting");
+    const facts = result.facts;
+    if (picture && channel === "browser" && facts) {
+      const items = facts.carried.filter(name => name.trim());
+      const light = facts.lightLeft;
+      const changes = facts.changes.filter(change => change.trim() && !/^nothing changed[.]?$/i.test(change.trim()));
+      const caption = [
+        items.length && `You carry ${items.join(", ")}`,
+        light && `${light.name}: ${light.left} of ${light.capacity} left${light.left === 0 ? " (gone out)" : ""}`,
+        changes.join(", "),
+      ].filter(Boolean).join(" · ");
+      const conditions = facts.conditions.filter(line => line.trim() && !picture.alt.includes(line)).join(" ");
+      if (caption) picture.caption = caption;
+      if (conditions) picture.conditions = conditions;
+    }
+    return picture;
   }
   if (fallback) return fallback;
   if (channel === "browser" && result?.pending && !wrongPlace) return finishDrawing(result);

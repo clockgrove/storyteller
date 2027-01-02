@@ -25,10 +25,10 @@ export async function POST(request: Request) {
   // Each line is complete on its own. A radio play can arrive minutes after a drawing.
   const stream = new ReadableStream({
     async start(controller) {
-      const write = (words: string, file?: { bytes: Uint8Array; type: string }) => {
+      const write = (words: string, file?: { bytes: Uint8Array; type: string; caption?: string; conditions?: string }) => {
         if (!file && !words) return;
         const data = file && Buffer.from(file.bytes).toString("base64");
-        controller.enqueue(Buffer.from(JSON.stringify({ words, type: file?.type, data }) + "\n"));
+        controller.enqueue(Buffer.from(JSON.stringify({ words, type: file?.type, data, caption: file?.caption, conditions: file?.conditions }) + "\n"));
       };
       await deliver({
         post: async (text, picture) => write(picture?.alt ?? text, picture),

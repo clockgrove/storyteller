@@ -126,6 +126,24 @@ test("a world without media leaves the words alone", async () => {
   }
 });
 
+test("text painting sends only the picture and disclosure after the story", async t => {
+  const ada = phone();
+  cave.media!.forms = ["painting"];
+  const alt = "Made by AI. A painting of the hut.";
+  const facts = { carried: ["wet rope"], lightLeft: { name: "lamp", left: 2, capacity: 4 },
+    conditions: ["Dark"], changes: ["you took rope"], compared: true };
+  cave.paintingContent = [
+    { type: "text", text: alt, _meta: { alt, facts } },
+    { type: "image", mimeType: "image/jpeg", data: Buffer.from(PAINTING).toString("base64") },
+  ];
+  t.after(() => { delete cave.paintingContent; });
+  const { first, then } = await ada.says(ada.start);
+  assert.deepEqual(first, [{ words: "Words." }]);
+  assert.deepEqual(then, [{ words: "Made by AI.", picture: {
+    alt, type: "image/jpeg", bytes: Buffer.from(PAINTING), name: "painting.jpg",
+  } }]);
+});
+
 test("a move's picture comes with the words, and a look's or a return's painting comes after them", async (t) => {
   t.after(() => mock.timers.reset());
   const ada = phone();
