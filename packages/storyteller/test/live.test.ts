@@ -353,3 +353,16 @@ test("the extension takes live as the owner's choice, and private games stay the
   assert.doesNotThrow(() => mount({ url: "https://world.example/mcp", live: true }));
   assert.throws(() => mount({ url: "https://world.example/mcp", live: "yes" }), /live/);
 });
+
+test("speech during a remembered wait interrupts the next move", async () => {
+  const ann = world.person("Ann");
+  const player = chat();
+  await player.start();
+  ann.says("Before");
+  world.next.push({ tool: "play_act", what: "before", then: () => ann.says("Stop!") });
+  const reply = await player.act("wait", "go north");
+  assert.deepEqual(reply.since, [{ who: "Ann", words: "Before" }]);
+  assert.deepEqual(reply.steps, [{ did: "wait", meanwhile: [{ who: "Ann", words: "Stop!" }] }]);
+  assert.deepEqual(reply.notDone, ["go north"]);
+  assert.equal((reply.now as Json).place, "Market square");
+});

@@ -26,6 +26,8 @@ export interface Thread {
   left?: boolean;
   /** An action was sent and its result was lost. */
   resultLost: boolean;
+  /** A direct action may have collected unread news in its keyed answer. */
+  pendingNews?: Json | undefined;
   /** Nothing is left to lose: the game was won or ended, or the world no longer knows it. */
   over: boolean;
   /** Where the player is, from the world's last look, or null when that is out of date. */

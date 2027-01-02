@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { newThread, type Slot } from "../extension/lib/game.ts";
-import { actLive, enter } from "../extension/lib/live.ts";
+import { actLive, enter, lookLive } from "../extension/lib/live.ts";
 import type { Json } from "../extension/lib/world.ts";
 import { missingPostgres, world } from "./local-world.ts";
 
@@ -18,7 +18,7 @@ test("remembered moves use one request, keep prior news and recover without repl
   const fetchWorld = globalThis.fetch;
   const calls: string[] = [];
   const keys: string[] = [];
-  let lose = false;
+  let lose = 0;
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchWorld(input, init);
     const params = typeof init?.body === "string" ? JSON.parse(init.body).params : undefined;
@@ -26,7 +26,7 @@ test("remembered moves use one request, keep prior news and recover without repl
     if (params?.name === "play_act") {
       keys.push(params.arguments.key);
       if (lose) {
-        lose = false;
+        lose--;
         await response.arrayBuffer();
         throw new TypeError("lost response");
       }
@@ -54,7 +54,7 @@ test("remembered moves use one request, keep prior news and recover without repl
   await act("wait");
   assert.deepEqual(calls.splice(0), ["play_act"]);
 
-  lose = true;
+  lose = 1;
   assert.equal(((await act("go south")).now as Json).place, "Lighthouse hall");
   assert.deepEqual(calls.splice(0), ["play_act", "play_act"]);
   assert.ok(keys.at(-1) && keys.at(-1) === keys.at(-2));
@@ -80,4 +80,16 @@ test("remembered moves use one request, keep prior news and recover without repl
   assert.equal(step.tried, "go up");
   assert.ok(step.refused);
   assert.deepEqual((stale.since as Json[]).filter(item => item.words).map(item => item.words), ["changed"]);
+
+  await actLive(url, other, [{ do: "say: before loss" }]);
+  lose = 2;
+  const lost = await act("go north");
+  assert.equal((lost.steps as Json[])[0]!.error, "result-lost");
+  const key = keys.at(-1);
+  await actLive(url, other, [{ do: "go north" }]);
+  await actLive(url, other, [{ do: "say: after loss" }]);
+  const recovered = await lookLive(url, player);
+  assert.deepEqual((recovered.since as Json[]).filter(item => item.words).map(item => item.words), ["before loss", "after loss"]);
+  assert.ok(key && keys.at(-1) === key);
+  assert.deepEqual((await lookLive(url, player)).since, []);
 });

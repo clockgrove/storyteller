@@ -319,3 +319,30 @@ test("an undo answer applies only to the question this guest saw", async () => {
   assert.equal(calls.at(-1)?.arguments.undoId, "another");
   assert.equal(calls.at(-1)?.arguments.answer, "decline");
 });
+
+test("a private departure checks whether a friend took a remembered item", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  thread.update(state => ({ ...state, recentThings: ["yard.rock"] }));
+  respond = name => name === "play_look"
+    ? envelope({ ...place, things: [] }, { items: [{ text: "Ann took the rock." }] })
+    : envelope({ ...place, place: { id: "hall", name: "Hall" }, things: [] }, { outcome: { status: "committed" } });
+  const reply = await act(url, thread, [{ do: "go north" }]);
+  assert.deepEqual(reply.since, [{ what: "Ann took the rock." }]);
+  const step = (reply.steps as Json[])[0]!;
+  assert.equal(step.place, "Hall");
+  assert.equal(step.leftBehind, undefined);
+});
+
+test("a committed move survives being sent away on the following look", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  respond = name => structured(name === "play_act"
+    ? { outcome: { status: "committed", text: "You step through." }, items: [{ text: "Ann waved." }] }
+    : { error: "not-joined" });
+  const reply = await act(url, thread, [{ do: "go north" }, { do: "wait" }]);
+  assert.deepEqual(reply.steps, [{ did: "go north", told: "You step through." }]);
+  assert.deepEqual(reply.since, [{ what: "Ann waved." }]);
+  assert.deepEqual(reply.notDone, ["wait"]);
+  assert.equal((reply.now as Json).error, "sent-away");
+});
