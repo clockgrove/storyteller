@@ -39,14 +39,19 @@ test("move radio follows the lighthouse reply on phone and browser", async t => 
   const pending = Promise.withResolvers<void>();
   const fetchWorld = globalThis.fetch;
   const requests: string[] = [];
+  const keys: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = typeof init?.body === "string" && JSON.parse(init.body);
     const args = body?.params?.arguments;
-    if (body?.params?.name === "play_act") requests.push(args.turnMedia ?? "words");
+    if (body?.params?.name === "play_act") {
+      requests.push(args.turnMedia ?? "words");
+      keys.push(args.key);
+    }
     if (body?.clip) pending.resolve();
     return fetchWorld(input, init);
   });
   const first = await act(3, "say: red sails", "say: blue sky");
+  assert.deepEqual(requests, ["words", "words"]);
   const ticket = openTicket(ticketIn(first)!, secret)!;
   assert.equal(typeof ticket.radio?.[0]?.key, "string");
   assert.ok(!JSON.stringify(toModelOutput(first)).includes(ticket.radio![0]!.key));
@@ -65,6 +70,7 @@ test("move radio follows the lighthouse reply on phone and browser", async t => 
   release();
   await Promise.all(work);
   assert.deepEqual(heard.splice(0), ["Words", "Words", "You said: red sails", "You said: blue sky", "You said: changed"]);
+  assert.deepEqual(keys, [keys[0], keys[1], keys[0], keys[3], keys[4], keys[5], keys[1], keys[3]]);
   t.mock.restoreAll();
   await player.media(web(3), { sound: "on" });
   await player.act([{ do: "say: blue sky" }], web(4));

@@ -78,12 +78,16 @@ export function successful(value: Json) {
 
 // Replay the exact keyed request. The world returns its receipt without acting again.
 export async function actionRadio(at: GameAt, move: Radio, signal: AbortSignal): Promise<{ clip?: string | MediaParts; notice?: string }> {
+  if (!move.key || !isJson(move.action)) return {};
   const { value } = await callGuest(at.mcp, "play_act", {
     token: at.token, key: move.key, action: move.action, turnMedia: "radio", presents: "sound",
   }, signal);
   if (!value || !successful(value)) return {};
   if (typeof value.clip === "string" && value.clip) return { clip: value.clip };
-  if (isJson(value.radio)) return { clip: value.radio as unknown as MediaParts };
+  if (isJson(value.radio) && isJson(value.radio.audio) && typeof value.radio.words === "string") {
+    const { data, mimeType } = value.radio.audio;
+    if (typeof data === "string" && typeof mimeType === "string") return { clip: { audio: { data, mimeType }, words: value.radio.words } };
+  }
   const notice = Object.values(MEDIA_REFUSAL_SENTENCES).find(sentence => value.message === "Radio play unavailable. " + sentence);
   return { notice };
 }

@@ -127,7 +127,7 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
     await explainSilence(ticket.thread, reason, hands);
   }));
   if (voice && ticket.game && (ticket.clip || ticket.voiced)) {
-    work.push(queueSound(ticket.game.token, async deadline => {
+    work.push(queueSound(ticket.game.token, Boolean(ticket.radio), async deadline => {
       const play = async (form: "sound" | "radio", move?: Radio) => {
         if (Date.now() >= deadline) return;
         const ready = await quietly("collect a clip", () => readClip(ticket, form, hands, deadline, move));
@@ -179,10 +179,13 @@ async function explainSilence(thread: string, sentence: string, hands: Hands): P
 // background work, including collection, so the next message can still play.
 const sounds = new Map<string, Promise<void>>();
 
-function queueSound(token: string, run: (deadline: number) => Promise<void>) {
+function queueSound(token: string, action: boolean, run: (deadline: number) => Promise<void>) {
   const deadline = Date.now() + RADIO_WAIT;
   const previous = sounds.get(token);
-  const work = previous ? previous.then(() => run(deadline)) : run(deadline);
+  // Independent look requests still share the existing per-world polling pace.
+  if (!previous && !action) return run(deadline);
+  const start = () => run(deadline);
+  const work = previous ? previous.then(start, start) : start();
   sounds.set(token, work);
   return work.finally(() => {
     if (sounds.get(token) === work) sounds.delete(token);
