@@ -238,19 +238,17 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
   }, met);
 }
 
-/**
- * Sends one action. An answer that was lost is asked for once more under the same key, which the world
- * answers without acting twice. Null when it is still not known whether it happened.
- */
+/** Follow up only on an explicit pending outcome. A lost reply may hide a completed action. */
 async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act"): Promise<Json | null> {
   const key = randomUUID();
   let args: Json = { token, key, ...(tool === "play_act" ? { action } : action) };
   for (let tries = 0; tries < 2 && !signal?.aborted; tries++) {
     const reply = await callGuest(url, tool, args, signal);
-    const outcome = reply.value?.outcome;
-    if (isJson(outcome) && outcome.status === "pending") {
+    if (!reply.reached) return null;
+    const outcome = reply.value.outcome;
+    if (!failed(reply.value) && isJson(outcome) && outcome.status === "pending") {
       if (tool === "play_act" && typeof outcome.retry === "string") args = { token, retry: outcome.retry };
-    } else if (reply.reached) return reply.value;
+    } else return reply.value;
   }
   return null;
 }
