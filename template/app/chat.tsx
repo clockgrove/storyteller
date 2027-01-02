@@ -1,7 +1,7 @@
 "use client";
 
 import { useEveAgent } from "eve/react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Media, ticketIn } from "./media.tsx";
 import { paragraphs } from "./paragraphs.ts";
@@ -67,19 +67,26 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
       if (session) localStorage.setItem(SAVED, session.sessionId);
     },
   });
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    end.current?.scrollIntoView();
+  const pane = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const placed = useRef(0);
+  useLayoutEffect(() => {
+    const chat = pane.current;
+    if (!chat || !following.current) return;
+    const player = Array.from(chat.querySelectorAll(".user")).at(-1);
+    // The browser clamps the first bubble's position to the end for a short reply.
+    const start = player?.nextElementSibling ?? player ?? chat.firstElementChild;
+    if (!start) return;
+    chat.scrollTop += start.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    placed.current = chat.scrollTop;
   }, [agent.messages, agent.status]);
-  // Files arrive after the words. Keep them in view, unless the player has scrolled up to read.
-  const atEnd = useRef(true);
-  const follow = () => {
-    if (atEnd.current) end.current?.scrollIntoView();
-  };
 
   // crypto.randomUUID is missing on a plain http address, such as a phone opening `next dev`.
   const [page] = useState(() => String(Math.random()));
-  const say = (text: string) => void agent.send(text, { metadata: { page } }).catch(() => {});
+  const say = (text: string) => {
+    following.current = true;
+    void agent.send(text, { metadata: { page } }).catch(() => {});
+  };
   const tickets = new Map<string, string>();
   for (const message of agent.messages) {
     const turn = message.metadata?.turnId;
@@ -100,8 +107,9 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
       <div
         aria-live="polite"
         className="messages"
-        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
-          atEnd.current = scrollHeight - scrollTop - clientHeight < 40;
+        ref={pane}
+        onScroll={({ currentTarget }) => {
+          if (currentTarget.scrollTop !== placed.current) following.current = false;
         }}
       >
         {agent.messages.length === 0 && agent.status === "idle" ? (
@@ -117,7 +125,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           const ticket = turn && tickets.get(turn);
           if (turn && ticket && agent.session && message.role === "assistant" && message.metadata?.status === "complete") {
             const live = index === agent.messages.length - 1 && message.metadata.turnMetadata?.page === page;
-            words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} onShown={follow} />);
+            words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} />);
           }
           return words;
         })}
@@ -128,7 +136,6 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
             {problem.over ? <button onClick={onNew} type="button">Start a new chat</button> : null}
           </p>
         ) : null}
-        <div ref={end} />
       </div>
       <form onSubmit={submit}>
         <input aria-label="Message" autoComplete="off" disabled={agent.status === "resuming"} name="text" placeholder="Say what you want to do" />

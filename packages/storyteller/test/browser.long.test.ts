@@ -103,9 +103,9 @@ test("reading from the first line across a late picture, reload and another turn
   const browser = await launch(t);
   const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>
     part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part));
-  const { site } = await app(t, world.url);
+  const { site, log } = await app(t, world.url);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await page.goto(site);
+  await page.goto(site).catch(error => { throw new Error(log().slice(-1400), { cause: error }); });
   const picture = Promise.withResolvers<void>();
   await page.route("**/api/media", async route => {
     await picture.promise;
