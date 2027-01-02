@@ -118,6 +118,7 @@ World call failed tool=play_look elapsedMs=1602 http=503
 - **Network** — For `ENOTFOUND`, check the host in `WORLD_URL` and its DNS records. For `ECONNREFUSED`, check that the world is running and listening on the right port. For a dropped socket, check the world and proxy logs for restarts or closed connections.
 - **HTTP or world status** — For 5xx, check the world’s logs and availability at the same time. For 4xx, check the endpoint, access rules and any world code. For example, `invalid-token` means the world no longer accepts that guest. Unrecognized codes appear as `unknown`. Keep tokens and player messages private.
 - **Timeout** — Check the world’s response times and load. The app never retries a timed-out request.
+- **Aborted** — The app cancelled the call. Check the app logs for an interrupted turn. The app does not retry it.
 - **Missing result or protocol error** — For example, `missing=look` means the reply lacked a usable view. Check that the URL points to the intended MCP endpoint and the deployed world supports the tool’s reply format.
 
 A network failure or a 5xx response gets one immediate retry for `play_look`. Other tools get one only when the connection was refused or the name lookup failed before sending. If an action’s reply was lost, check the scene before asking for that action again.

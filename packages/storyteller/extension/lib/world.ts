@@ -32,15 +32,17 @@ type Failure = { reason: string; retry?: "look" | "any" };
 
 const unsent = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAI_FAIL"]);
 const network = new Set(["ECONNRESET", "ECONNABORTED", "EPIPE", "UND_ERR_SOCKET", "ENETRESET", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN"]);
-const timeouts = new Set([SdkErrorCode.RequestTimeout, "ETIMEDOUT", "ESOCKETTIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
+const timeouts = new Set(["ETIMEDOUT", "ESOCKETTIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 
 // The SDK can wrap a fetch error, which in turn wraps a socket error. Never print
 // a message, cause or arbitrary code: any of them could quote the request.
-function failure(error: unknown): Failure {
+function failure(error: unknown, signal?: AbortSignal): Failure {
   let fetchFailed = false;
   for (let depth = 0; depth < 6 && isJson(error); depth++) {
     const code = typeof error.code === "string" ? error.code : "";
-    if (timeouts.has(code)) return { reason: code === SdkErrorCode.RequestTimeout ? "timeout" : `timeout network=${code}` };
+    // The SDK also reports caller cancellation as RequestTimeout.
+    if (code === SdkErrorCode.RequestTimeout) return { reason: signal?.aborted ? "aborted" : "timeout" };
+    if (timeouts.has(code)) return { reason: `timeout network=${code}` };
     if (error.name === "TimeoutError") return { reason: "timeout" };
     if (error.name === "AbortError") return { reason: "aborted" };
     if (error instanceof SdkHttpError && error.status !== undefined) {
@@ -66,6 +68,7 @@ export async function once<T>(
   url: string,
   ask: (client: Client, timeout: { timeout: number }) => Promise<T>,
   name: Operation = "connect",
+  signal?: AbortSignal,
 ): Promise<{ answer: T } | { refused: boolean; problem: Failure }> {
   const started = performance.now();
   let connected: Promise<Client> | undefined;
@@ -73,7 +76,7 @@ export async function once<T>(
     connected = connect(url);
     return { answer: await ask(await connected, { timeout: TIMEOUT_MS }) };
   } catch (error) {
-    const problem = failure(error);
+    const problem = failure(error, signal);
     logFailure(name, started, problem);
     const refused = error instanceof ProtocolError || (error instanceof SdkHttpError && (error.status ?? 500) < 500);
     // The next call connects afresh. Other games may still be waiting on this client.
@@ -102,6 +105,9 @@ const worldCodes = new Set<string>([
 
 function replyFailure(name: string, args: Json, value: Json, isError: boolean): Failure | undefined {
   const status = typeof value.status === "number" && Number.isInteger(value.status) && value.status >= 100 && value.status < 600 ? value.status : undefined;
+  // A keyed start first asks for the token that startPrivate will send back.
+  if (name === "play_start" && textField(args.key) && !args.token &&
+      status === 409 && value.error === "token-needed" && textField(value.token)) return;
   if (isError || value.ok === false || value.error || (status && status >= 400)) {
     const code = value.code ?? value.error;
     const safe = typeof code === "string" && (worldCodes.has(code) || /^http-[45]\d\d$/.test(code)) ? code : "unknown";
@@ -131,7 +137,7 @@ export async function callTool(url: string, name: string, args: Json, signal?: A
     const started = performance.now();
     const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, {
       timeout: name === "play_start" ? START_TIMEOUT_MS : timeout.timeout, ...(signal ? { signal } : {}),
-    }), tool);
+    }), tool, signal);
     let problem: Failure | undefined;
     let result: WorldReply;
     if ("problem" in reply) {

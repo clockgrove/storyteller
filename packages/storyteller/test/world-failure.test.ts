@@ -16,7 +16,7 @@ function capture(t: TestContext) {
 }
 
 // Exercise the real SDK and HTTP transport, including a dropped socket after receipt.
-async function endpoint(t: TestContext, ...answers: (number | Json | "drop" | "timeout")[]) {
+async function endpoint(t: TestContext, ...answers: (number | Json | (() => void) | "drop" | "timeout")[]) {
   const calls: string[] = [];
   const server = createServer(async (request, response) => {
     if (request.method !== "POST") return void response.writeHead(405).end();
@@ -33,6 +33,7 @@ async function endpoint(t: TestContext, ...answers: (number | Json | "drop" | "t
     if (method !== "tools/call") return void response.writeHead(400).end();
     calls.push(params.name);
     const answer = answers.shift() ?? 500;
+    if (typeof answer === "function") return answer();
     if (answer === "drop") return void request.socket.destroy();
     if (answer === "timeout") return t.mock.timers.tick(20_001);
     if (typeof answer === "number") return void response.writeHead(answer).end("private response");
@@ -121,6 +122,33 @@ test("entry4 a failed lookup retries the same action and sends it only once", as
   assert.deepEqual(attempts, [args, args]);
   assert.deepEqual(calls, ["play_act"]);
   assert.deepEqual(lines, ["World call failed tool=play_act network=ENOTFOUND"]);
+});
+
+test("entry1 private start logs only unexpected token challenges", async t => {
+  const lines = capture(t);
+  const args = { entry: "invited", key: "private-key" };
+  const challenge = { ok: false, status: 409, error: "token-needed" };
+  const issued = { ...challenge, token: "private-token" };
+  const started = { token: issued.token, look: {}, world: { worldId: "private-world" } };
+  const { url } = await endpoint(t, issued, started, challenge, issued);
+  assert.deepEqual(await callGuest(url, "play_start", args), { reached: true, value: issued });
+  const confirmed = { ...args, token: issued.token };
+  assert.deepEqual(await callGuest(url, "play_start", confirmed), { reached: true, value: started });
+  assert.deepEqual(lines, []);
+  await callGuest(url, "play_start", args);
+  await callGuest(url, "play_start", confirmed);
+  assert.deepEqual(lines, Array(2).fill("World call failed tool=play_start world status=409 code=token-needed"));
+});
+
+test("entry1 caller cancellation is logged as aborted without retry", async t => {
+  const lines = capture(t);
+  const controller = new AbortController();
+  const { url, calls } = await endpoint(t, () => controller.abort("private reason"));
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await callGuest(url, "play_look", {}, controller.signal), { reached: false });
+  }
+  assert.deepEqual(calls, ["play_look"]);
+  assert.deepEqual(lines, Array(2).fill("World call failed tool=play_look aborted"));
 });
 
 test("entry1 an SDK timeout is identified without logging the request", async t => {
