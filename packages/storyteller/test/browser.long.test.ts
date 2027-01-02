@@ -120,12 +120,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
     if (["font", "image"].includes(request.resourceType())) resources.push(request.url());
   });
   let asleep = true;
-  const wake = Promise.withResolvers<void>();
   const methods = new Set<unknown>();
   const discovery: NonNullable<typeof world.discovery> = ({ method, id }, res) => {
     methods.add(method);
     if (asleep) {
-      wake.resolve();
       res.writeHead(503).end();
     } else {
       assert.equal(method, "server/discover");
@@ -140,10 +138,12 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
     return true;
   };
   world.discovery = discovery;
-  const fallback = sleeper.waitForResponse("**/api/world");
-  await sleeper.goto(site);
-  await wake.promise;
-  await (await fallback).finished();
+  const loaded = await sleeper.goto(site, { waitUntil: "commit" });
+  assert.equal(loaded?.status(), 200, log().slice(-1400));
+  const fallback = await sleeper.waitForResponse("**/api/world");
+  assert.equal(fallback.status(), 200, log().slice(-1400));
+  await fallback.finished();
+  assert.ok(methods.size);
   assert.equal(await sleeper.title(), "A World of Your Own");
   assert.equal(await sleeper.locator("h1").innerText(), await sleeper.title());
   assert.equal(await sleeper.locator("header p").innerText(),
