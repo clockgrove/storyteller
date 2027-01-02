@@ -273,7 +273,20 @@ test("unobserved actions preserve news and completed steps and explain why play 
   assert.equal(step(await player.act("wait")).did, "wait");
 });
 
-test("a pending answer is followed up, but a lost action is never repeated", async () => {
+test("a pending answer and a dropped socket share one repeat in either order", async () => {
+  for (const order of [["pending-talk", "lose-answer"], ["lose-answer", "pending-talk"]] as const) {
+    const player = chat();
+    await player.start();
+    world.calls.length = 0;
+    for (const what of order) world.next.push({ tool: "play_act", what });
+    assert.equal(step(await player.act("wait")).error, "result-lost");
+    const attempts = world.calls.filter(({ name }) => name === "play_act");
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(attempts[1], attempts[0]);
+  }
+});
+
+test("a pending answer is followed up and two lost replies stop the turn", async () => {
   const ann = world.person("Ann");
   const player = chat();
   await player.start();
@@ -286,10 +299,10 @@ test("a pending answer is followed up, but a lost action is never repeated", asy
   assert.deepEqual(said[1]!.arguments, { token: said[0]!.arguments.token, retry: "eyJ.retry" });
 
   world.calls.length = 0;
-  world.next.push({ tool: "play_act", what: "lose-answer" });
+  world.next.push({ tool: "play_act", what: "lose-answer" }, { tool: "play_act", what: "lose-answer" });
   ann.says("Hm?");
   const lost = await player.act("say: Anyone?", "go north");
-  assert.equal(world.calls.filter(({ name }) => name === "play_act").length, 1);
+  assert.equal(world.calls.filter(({ name }) => name === "play_act").length, 2);
   assert.deepEqual([step(lost).error, lost.notDone, lost.since], ["result-lost", ["go north"], [{ who: "Ann", words: "Hm?" }]]);
   assert.equal((await player.act("say: Anyone?")).error, "look-first");
   await player.look();

@@ -246,12 +246,24 @@ test("after a lost result the storyteller must look before it acts again", async
   const first = (await act(url, thread, [{ do: "wait" }])).steps as Json[];
   assert.equal(first[0]?.error, "result-lost");
   respond = world;
-  assert.equal(calls.filter((call) => call.name === "play_act").length, 1, "the lost action was not repeated");
+  const attempts = calls.filter(call => call.name === "play_act");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
   const before = calls.length;
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, "look-first");
   assert.equal(calls.length, before, "the world was not asked");
   await ask(url, thread, "look", {});
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, undefined);
+});
+
+test("a refusal on replay cannot resolve a lost result", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  let attempts = 0;
+  respond = name => name !== "play_act" ? world(name) : ++attempts === 1 ? "drop" : "error";
+  const told = await act(url, thread, [{ do: "wait" }]);
+  assert.equal(attempts, 2);
+  assert.equal((told.steps as Json[])[0]?.error, "result-lost");
 });
 
 test("a call the world rejects outright is not a lost result, and its words stay out", async () => {
@@ -300,6 +312,17 @@ test("waiting is accepted once, speech does not interrupt a private message and 
   assert.equal(steps[2]!.tried, "wait");
   assert.deepEqual(result.notDone, ["go north"]);
   assert.equal(calls.filter(c => c.name === "play_act").length, 3);
+});
+
+test("a lost result on both undo attempts requires a look", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  respond = name => name === "play_undo" ? "drop" : world(name);
+  assert.equal((await ask(url, thread, "undo", {})).error, "result-lost");
+  const attempts = calls.filter(call => call.name === "play_undo");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
+  assert.equal((await act(url, thread, [{ do: "wait" }])).error, "look-first");
 });
 
 test("an undo answer applies only to the question this guest saw", async () => {

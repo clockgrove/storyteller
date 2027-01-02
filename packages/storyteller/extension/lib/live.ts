@@ -351,12 +351,13 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
   }, met);
 }
 
-/** Follow up only on an explicit pending outcome. A lost reply may hide a completed action. */
-async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<{ value: Json } | { pending: true }> {
+/** A pending follow-up and a transport retry share the same two attempts. */
+async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<{ value: Json } | { pending: true; repeated: boolean }> {
   const key = randomUUID();
   let request: Json = { key, ...(tool === "play_act" ? { action } : action) };
-  for (let tries = 0; tries < 2 && !signal?.aborted; tries++) {
-    const reply = await callGuest(url, tool, { token, ...request }, signal);
+  const attempts = { remaining: 2 };
+  while (attempts.remaining && !signal?.aborted) {
+    const reply = await callGuest(url, tool, { token, ...request }, signal, attempts);
     if (!reply.reached) break;
     const outcome = reply.value.outcome;
     if (!failed(reply.value) && isJson(outcome) && outcome.status === "pending") {
@@ -367,7 +368,7 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
     }
   }
   radio?.();
-  return { pending: true };
+  return { pending: true, repeated: attempts.remaining === 0 };
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
@@ -592,7 +593,8 @@ export async function ask(url: string, slot: Slot, tool: string, args: Json, sig
     const sent = await send(url, token, answering ? { answer: args.answer, undoId } : {}, signal, "play_undo");
     if ("pending" in sent) {
       slot.update(thread => ({ ...thread, resultLost: true, scene: null }));
-      return { ...before, ...LOOK_FIRST };
+      if (!sent.repeated) return { ...before, ...LOOK_FIRST };
+      return { ...before, ...refuse("result-lost", "The world did not answer, so the undo may or may not have happened. Look before acting again.") };
     }
     const { value } = sent;
     if (failed(value)) return { ...before, ...refuse("undo-refused", text(value.reason)) };
