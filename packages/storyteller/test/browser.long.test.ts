@@ -13,7 +13,7 @@ import { deliver, FILES_ATTRIBUTE, sealFiles, ticketIn } from "../extension/lib/
 import { table } from "../extension/lib/table.ts";
 import { from, savedState, texter } from "./fake-world.ts";
 import { mediaWorld } from "./media-world.ts";
-import { prepared } from "./world-media.ts";
+import { prepared, UNPAINTED } from "./world-media.ts";
 
 // A wide 1024 x 512 PNG and silence encoded by ffmpeg.
 const image = "iVBORw0KGgoAAAANSUhEUgAABAAAAAIAAQAAAAA0tiMUAAAACXBIWXMAAAABAAAAAQBPJcTWAAABP0lEQVR4nO3UMREAAAgDMZwjHWT8kirIdfi5eAOw8foHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdAAAAEAHAAAAdACgBjywaQ4CmKv6rQAAAABJRU5ErkJggg==";
@@ -250,6 +250,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const asked = Promise.withResolvers<void>();
   let fail = false;
   let paintingFallback = false;
+  let unpainted = false;
   // The guests share one loopback quota and can make over 100 requests in under a minute.
   const requestsPerMinute = 240;
   const world = await mediaWorld(t, async (form, answer) => {
@@ -258,6 +259,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
       await slow.promise;
     }
     if (fail) return [];
+    if (unpainted && form === "painting") return UNPAINTED;
     // A failed painting can already include its replacement in the same response.
     const drawing = paintingFallback && form === "painting";
     const parts = prepared(drawing ? "pictures" : form, answer);
@@ -356,6 +358,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await say(guest, "Hi, I'm Ada");
   assert.equal(await guest.locator(".messages img").first().getAttribute("alt"), "A drawing of the Lighthouse hall.");
   paintingFallback = false;
+  unpainted = true;
+  await say(guest, "look");
+  await guest.getByAltText("A drawing of the Lighthouse hall.").nth(1).waitFor();
+  unpainted = false;
   await guest.close();
   const page = await browser.newPage({ viewport });
   const other = await browser.newPage();

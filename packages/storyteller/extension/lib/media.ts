@@ -166,18 +166,27 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
 async function pictureFor(ticket: Ticket, channel: Channel): Promise<Picture | null> {
   const { game, picture } = ticket;
   if (!game || !picture) return null;
-  let form = picture;
-  let result = await readMedia(game, form);
   const wrongPlace = (place?: string) => ticket.place && place && ticket.place !== place;
-  if (wrongPlace(result.place)) return null;
-  if (!result.image && form === "painting") {
-    // A browser action can change the scene before its media request, even on another server.
-    // Only use images from the original response there. Text keeps its existing drawing fallback.
-    if (channel === "browser" || newest.get(ticket.thread) !== ticket) return null;
-    form = "pictures";
-    result = await readMedia(game, form);
-    if (wrongPlace(result.place)) return null;
+  if (channel === "browser" && picture === "painting" && ticket.canDraw) {
+    // Capture both before a later action can change the scene. Either request can fail independently.
+    const painting = quietly("get a painting", () => readMedia(game, "painting"));
+    const drawing = quietly("draw a picture", () => readMedia(game, "pictures"));
+    const preferred = await painting;
+    if (preferred?.image && !wrongPlace(preferred.place)) return pictureFrom(preferred, "painting");
+    const fallback = await drawing;
+    return fallback && !wrongPlace(fallback.place) ? pictureFrom(fallback, "pictures") : null;
   }
+
+  const result = await readMedia(game, picture);
+  if (wrongPlace(result.place)) return null;
+  if (!result.image && picture === "painting" && channel === "text" && newest.get(ticket.thread) === ticket) {
+    const drawing = await readMedia(game, "pictures");
+    return wrongPlace(drawing.place) ? null : pictureFrom(drawing, "pictures");
+  }
+  return pictureFrom(result, picture);
+}
+
+function pictureFrom(result: Awaited<ReturnType<typeof readMedia>>, form: "painting" | "pictures"): Picture | null {
   const { image, words } = result;
   if (!image) return null;
   const name = nameOf(form === "painting" ? "painting" : "place", image.mimeType);
