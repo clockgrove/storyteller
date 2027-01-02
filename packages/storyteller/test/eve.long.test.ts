@@ -15,6 +15,10 @@ test("two people text one number and play one game, and each one's model reads o
   // Bo is nobody yet: no answer, and no model.
   await says(BO, "OUTSIDER here, let me in", 0);
   await says(ADA, "hi, I'm Ada");
+  const [heard] = await says(ADA, "can I hear it again? listen");
+  assert.deepEqual(cave.calls.filter(call => call.name === "play_act").map(call => call.arguments.action),
+    [{ kind: "attempt", text: "listen" }]);
+  assert.deepEqual(JSON.parse(heard!).steps, [{ did: "listen", told: "A low hum comes from under the hill." }]);
   const [invitation, reply] = await says(ADA, "can i bring a mate", 2);
   assert.match(invitation!, /^Come and play a small world with me\.[^]*\+1 555 010 0199[^]*Invitation: \S+/);
   assert.doesNotMatch(reply!, /Come and play|[A-Z2-9]{4}-[A-Z2-9]{4}/);
