@@ -49,5 +49,5 @@ export async function mediaWorld(t: TestContext, parts: (form: string, answer: J
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => { server.closeAllConnections(); server.close(); });
-  return { ...backend, url: "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/mcp" };
+  return Object.assign(backend, { url: "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/mcp" });
 }
