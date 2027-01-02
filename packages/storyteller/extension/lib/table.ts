@@ -9,7 +9,7 @@ import type { WhoGetsIn } from "./door.ts";
 import { answered, filesOf, newFiles, refresh, remove, takeIn } from "./files.ts";
 import { invitation, newThread, type Slot, type Thread, type Wish } from "./game.ts";
 import { codesIn, nameFor, newCode, othersFor, othersIn, records, rosterName, wording, type Invitation, type People, type Store } from "./invitation.ts";
-import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
+import { actLive, ask, begin, enter, news as newsLive, resume } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { available, endCollection, type Radio, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
 import { guidance, sealHelp } from "./referral.ts";
@@ -133,23 +133,26 @@ export function table(config: () => TableConfig, saved: Saved) {
 
   /** The store's copy holds the token sealed. One that won't open, after a new secret or an alteration, is marked locked. */
   const write = (seat: Seat) => {
-    const { game, pendingStart } = seat.thread;
+    const { game, pendingStart, pendingAct } = seat.thread;
     return JSON.stringify({ ...seat, thread: {
       ...seat.thread,
       game: game && { ...game, token: seal(game.token, secret()) },
+      pendingAct: pendingAct && { ...pendingAct, retry: seal(pendingAct.retry, secret()) },
       pendingStart: pendingStart && { ...pendingStart, token: seal(pendingStart.token, secret()) },
     } });
   };
   const read = (text: string | null | undefined): (Seat & { locked: boolean }) | undefined => {
     if (!text) return undefined;
     const seat = JSON.parse(text) as Seat;
-    const { game, pendingStart } = seat.thread;
+    const { game, pendingStart, pendingAct } = seat.thread;
     const origin = pendingStart && unseal(pendingStart.token, secret());
     const token = game ? unseal(game.token, secret()) : null;
-    const locked = game !== null && token === null;
+    const retry = pendingAct && unseal(pendingAct.retry, secret());
+    const locked = game !== null && (token === null || retry === null);
     return { ...seat, locked, thread: {
       ...seat.thread,
       game: game && token !== null ? { ...game, token } : null,
+      pendingAct: pendingAct && retry ? { ...pendingAct, retry } : undefined,
       pendingStart: pendingStart && origin ? { ...pendingStart, token: origin } : undefined,
     } };
   };
@@ -186,7 +189,7 @@ export function table(config: () => TableConfig, saved: Saved) {
    * won't open is refused rather than played as none, unless the call starts a new game (`fresh`).
    * In a shared game, every answer begins with what the others did that this player perceived.
    */
-  const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, mode?: "fresh" | "listen"): Promise<Json> =>
+  const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, mode?: "fresh" | "listen" | "look" | "news" | Wish[]): Promise<Json> =>
     inOrder(ctx.session.id, async () => {
       let ran = false;
       let help: Json = {};
@@ -214,6 +217,7 @@ export function table(config: () => TableConfig, saved: Saved) {
         let now = begun;
         let persisted = locked ? begun : thread;
         const slot: Slot = {
+          turn,
           get: () => now,
           help(words) {
             if (now.helpedInTurn === turn || help.helpTicket) return;
@@ -232,9 +236,14 @@ export function table(config: () => TableConfig, saved: Saved) {
         };
         try {
           ran = true;
+          const earlier = now.pendingAct
+            ? await resume(config().url, slot, mode === "look" || Array.isArray(mode) ? mode : undefined, ctx.abortSignal, opensIn(slot, ctx), radioIn(slot, ctx))
+            : undefined;
           const at = gameAt(slot);
           const theirs = takes && at ? await refresh(at, slot, turn, ctx.abortSignal) : {};
-          const played = await run(slot, seat);
+          const played = !earlier ? await run(slot, seat)
+            : mode === "news" || mode === "look" || Array.isArray(mode) ? earlier
+            : { earlier, ...await run(slot, seat) };
           // After the call, which may have begun the game that the file is for.
           const taken = takes ? await takeIn(gameAt(slot), slot, turn, filesOf(ctx.session.auth.current, secret()), ctx.abortSignal) : {};
           const ofFiles = [played.files, taken.files].filter((said) => typeof said === "string").join(" ");
@@ -529,10 +538,10 @@ export function table(config: () => TableConfig, saved: Saved) {
     join: async (ctx: TurnContext, given: string, called?: string): Promise<Json> =>
       config().live ? NONE_TO_JOIN : play(ctx, (slot, seat) => withNews(slot, ctx, () => joinIn(slot, seat, ctx, given, called)), "fresh"),
     act: (wishes: Wish[], ctx: TurnContext) =>
-      play(ctx, (slot) => actLive(config().url, slot, wishes, ctx.abortSignal, opensIn(slot, ctx), radioIn(slot, ctx))),
+      play(ctx, (slot) => actLive(config().url, slot, wishes, ctx.abortSignal, opensIn(slot, ctx), radioIn(slot, ctx)), wishes),
     call: (tool: string, args: Json, ctx: TurnContext) =>
-      play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal)),
-    news: (ctx: TurnContext) => play(ctx, (slot) => newsLive(config().url, slot, ctx.abortSignal)),
+      play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal), tool === "look" ? "look" : undefined),
+    news: (ctx: TurnContext) => play(ctx, (slot) => newsLive(config().url, slot, ctx.abortSignal), "news"),
     away: (ctx: TurnContext, choice: Choice): Promise<Json> => inOrder(ctx.session.id, async () => {
       const { live, away, url } = config();
       if (live && away && (choice.action === "stop" || !steered(ctx))) {

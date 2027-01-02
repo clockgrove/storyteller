@@ -6,7 +6,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
+import { hide, newThread, refuse, UNREACHABLE, type Game, type PendingAct, type Slot, type Wish } from "./game.ts";
 import { callFor, departureItems, freeAttempt, leftBehind, listedAction, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { newFiles } from "./files.ts";
 import { successful, type Radio } from "./turn-media.ts";
@@ -177,7 +177,7 @@ async function join(url: string, slot: Slot, game: Game | null, signal?: AbortSi
   }
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(value)) {
-    slot.update((thread) => ({ ...thread, over: true }));
+    slot.update((thread) => ({ ...thread, pendingAct: undefined, over: true }));
     return { refused: GONE };
   }
   if (failed(value) || !token || !isJson(value.look)) {
@@ -195,7 +195,7 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
   const reply = await callGuest(url, "play_look", { token: game.token }, signal);
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(reply.value)) {
-    slot.update((thread) => ({ ...thread, over: true }));
+    slot.update((thread) => ({ ...thread, pendingAct: undefined, over: true }));
     return { refused: GONE };
   }
   if (reply.value.error === "not-joined") {
@@ -266,6 +266,7 @@ export const lookLive = (url: string, slot: Slot, signal?: AbortSignal) => read(
 export const news = (url: string, slot: Slot, signal?: AbortSignal) => read(url, slot, false, signal);
 
 async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal): Promise<Json> {
+  if (slot.get().pendingAct) return resume(url, slot, full ? "look" : undefined, signal);
   const { game, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   const now = await arrive(url, slot, game, signal, full);
@@ -279,6 +280,7 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
 export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: KeepRadio): Promise<Json> {
   const { game, resultLost, recoverNews, scene: remembered, over, left: departed, known: { names } } = slot.get();
   if (!game) return NOT_IN;
+  if (slot.get().pendingAct) return resume(url, slot, wishes, signal, opens, radio);
   if (resultLost) return LOOK_FIRST;
   const full = wishes.some(wish => /^look around$/i.test(wish.do.trim()));
   const first = remembered && !over && !departed && !full && wishes[0] ? listedAction(remembered, wishes[0].do) : null;
@@ -361,25 +363,47 @@ function takeHelp(slot: Slot, value: Json) {
   if (words) slot.help?.(words);
 }
 
-/** A pending follow-up and a transport retry share the same two attempts. */
-async function send(slot: Slot, url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<{ value: Json } | { pending: true; repeated: boolean }> {
-  const key = randomUUID();
-  let request: Json = { key, ...(tool === "play_act" ? { action } : action) };
-  const attempts = { remaining: 2 };
+type Receipt = Pick<PendingAct, "key" | "retry" | "reason">;
+function forgotten(value: Json): boolean {
+  const invalid = (code: unknown) => code === "invalid-retry" || code === "unknown-retry";
+  return invalid(value.error) || (isJson(value.outcome) && invalid(value.outcome.code));
+}
+
+function settlesTurn(value: Json): boolean {
+  if (unknown(value) || forgotten(value)) return true;
+  // Only these refusals are stored against the move key. A rejected call can leave the move running.
+  if (failed(value)) return value.ok === false && (value.status === 400 || value.status === 422);
+  return isJson(value.outcome) && Boolean(text(value.outcome.status));
+}
+
+type Sent = { value: Json } | { pending: true; repeated: boolean; waiting?: Receipt };
+
+/** A pending follow-up and a transport retry share the first two attempts. Later messages ask once. */
+async function send(slot: Slot, url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<Sent> {
+  let waiting: Receipt | undefined = tool === "play_act" ? slot.get().pendingAct : undefined;
+  const key = waiting?.key ?? randomUUID();
+  let request: Json = waiting ? { retry: waiting.retry } : { key, ...(tool === "play_act" ? { action } : action) };
+  const attempts = { remaining: waiting ? 1 : 2 };
   while (attempts.remaining && !signal?.aborted) {
     const reply = await callGuest(url, tool, { token, ...request }, signal, attempts);
     if (!reply.reached) break;
     takeHelp(slot, reply.value);
     const outcome = reply.value.outcome;
     if (!failed(reply.value) && isJson(outcome) && outcome.status === "pending") {
-      if (tool === "play_act" && typeof outcome.retry === "string") request = { retry: outcome.retry };
+      const retry = text(outcome.retry) || waiting?.retry;
+      if (tool === "play_act" && retry) {
+        const reason = text(outcome.reason) || waiting?.reason || "";
+        waiting = { key, retry, reason: reason.replaceAll(retry, "[hidden]") };
+        request = { retry };
+      }
     } else {
+      if (waiting && !settlesTurn(reply.value)) break;
       radio?.(successful(reply.value) ? { key, action } : undefined);
       return { value: reply.value };
     }
   }
   radio?.();
-  return { pending: true, repeated: attempts.remaining === 0 };
+  return { pending: true, repeated: attempts.remaining === 0, ...(waiting && { waiting }) };
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
@@ -398,6 +422,11 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
   const sent = await send(slot, url, game.token, { kind: call.kind, ...call.args }, signal, "play_act", radio);
   if ("pending" in sent) {
+    if (sent.waiting) {
+      const pendingAct = { ...sent.waiting, wish, call, checkedIn: slot.turn };
+      slot.update(thread => ({ ...thread, pendingAct }));
+      return { told: underway(pendingAct), stop: true };
+    }
     slot.update(({ showing, ...thread }) => ({
       ...thread, resultLost: true, scene: null, recoverNews: thread.recoverNews || Boolean(catchUp),
       showing: showing && { ...showing, turn: { ...showing.turn, lostAnswer: true } },
@@ -405,8 +434,13 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     return { told: refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
   }
   const { value } = sent;
+  if (slot.get().pendingAct) slot.update(thread => ({ ...thread, pendingAct: undefined }));
+  if (forgotten(value)) {
+    slot.update(thread => ({ ...thread, resultLost: true, scene: null, recoverNews: true }));
+    return { told: refuse("result-lost", `The world no longer knows the turn, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
+  }
   if (unknown(value)) {
-    slot.update((thread) => ({ ...thread, over: true }));
+    slot.update((thread) => ({ ...thread, pendingAct: undefined, over: true }));
     return { told: GONE, stop: true };
   }
   if (failed(value) || !isJson(value.outcome)) {
@@ -431,7 +465,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const found = list(outcome.found).filter(item => text(item.name).trim());
   const pickup = call.kind === "carry" && call.args.act === "pickup" && outcome.status === "committed";
   if (found.length || pickup) {
-    const placeId = text(outcome.placeId) || scene!.placeId || scene!.place;
+    const placeId = text(outcome.placeId) || scene?.placeId || scene?.place || "";
     slot.update(thread => {
       const { known } = thread;
       const items = {
@@ -483,12 +517,12 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const after = slot.get().scene;
   // A separate look after an action may have had no previous scene in the slot.
   const dropped = outcome.status === "committed" && call.kind === "carry" && call.args.act === "drop";
-  if (after) rememberFloor(scene!, after, {
+  if (after && scene) rememberFloor(scene, after, {
     dropped: dropped ? call.args.thingId : undefined,
     extinguished: outcome.status === "committed" && call.kind === "extinguish",
     found,
   });
-  const went = outcome.status === "committed" && after && (call.kind === "go" || scene!.placeId !== after.placeId);
+  const went = outcome.status === "committed" && after && (call.kind === "go" || scene?.placeId !== after.placeId);
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;
   const speaker = reply && isJson(reply.speaker) ? reply.speaker : {};
@@ -514,6 +548,58 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const drop = leaving ? slot.get().known.names[text(outcome.thingId)] : undefined;
   if (leaving && !drop) told.note = "It came into the world, but could not be put down here.";
   return { told, drop, lost, stop: Boolean(media) || refused || (!game.gameId && (Boolean(reply) || recent.since.some(spoken))) || !slot.get().scene };
+}
+
+function underway({ wish, reason }: PendingAct): Json {
+  return {
+    pending: wish.do,
+    ...(reason && { reason }),
+    note: "Tell the player this is still under way and give the reason if present. Wait for their next message before acting again.",
+  };
+}
+
+/** A later message can collect the earlier result, never submit its action again. */
+export async function resume(url: string, slot: Slot, request?: "look" | Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: KeepRadio): Promise<Json> {
+  const { game, pendingAct, known: { names }, scene } = slot.get();
+  if (!game || !pendingAct) return NOT_IN;
+  const { wish, call, checkedIn } = pendingAct;
+  const wishes = Array.isArray(request) ? request : [];
+  const left = wishes.map(item => item.do);
+  const recent: Recent = { since: [] };
+  const steps: Json[] = [];
+  let lost: Json | undefined;
+  if (slot.turn === undefined || checkedIn !== slot.turn) {
+    const step = await one(url, slot, game, wish, call, signal, opens, scene ? recent : undefined, radio);
+    steps.push(step.told);
+    lost = step.lost;
+    // Finish the original request to leave a file here, without starting any new wishes.
+    const arrived = slot.get().scene;
+    if (step.drop && !step.stop && arrived) {
+      const drop = { do: "drop " + step.drop };
+      const result = await one(url, slot, game, drop, callFor(arrived, drop.do), signal, opens, undefined, radio);
+      steps.push(result.told);
+      lost = result.lost;
+    }
+  } else {
+    steps.push(underway(pendingAct));
+  }
+  const full = request === "look" || Boolean(left[0] && (!scene || lookAt(scene, left[0])));
+  if (slot.get().resultLost || (full && slot.get().pendingAct)) {
+    const now = await arrive(url, slot, game, signal, full);
+    if ("refused" in now) lost = now.refused;
+    else Object.assign(recent, now.recent);
+  }
+  const after = slot.get().scene;
+  while (!lost && after && left[0]) {
+    const seen = lookAt(after, left[0]);
+    if (!seen) break;
+    steps.push({ did: left.shift(), ...seen });
+  }
+  return clean(slot, {
+    ...recent, steps, ...(left.length && { notDone: left }),
+    ...(!slot.get().pendingAct && { note: "Tell the player first what came of their earlier request." }),
+    ...(slot.get().over ? {} : { now: lost ?? show(slot, full) }),
+  }, names);
 }
 
 /** What went on while the player acted, which is as fresh as the act itself. */

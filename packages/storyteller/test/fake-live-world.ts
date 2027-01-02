@@ -34,7 +34,7 @@ export interface LiveWorld {
   /** Moves someone, telling those who can see it. */
   move(who: Body, to: Spot | null): void;
   /** Changes what happens to the next call of a tool: its answer is lost after it was done, or the world fails at once. */
-  next: { tool: string; what: "lose-answer" | "pending" | "pending-talk" | "unobserved" | "before"; then?: () => void }[];
+  next: { tool: string; what: "lose-answer" | "pending" | "limited" | "expired" | "forget" | "pending-talk" | "unobserved" | "before"; retry?: string; reason?: string; then?: () => void }[];
   /** Whether the world lets guests in, and whether one taken out of the place may come back. */
   open: boolean;
   readmits: boolean;
@@ -104,9 +104,12 @@ export async function liveWorld(referrals: (Json | null)[] = [], guestToken = ()
     },
   };
 
-  const pending = new Map<string, Json>();
+  const pending = new Map<string, { retry: string; value: Json }>();
   const answer = (name: string, args: Json): Json => {
     if (!world.open) return refused(403, "guests-not-shared", "This world does not let guests join its shared space.");
+    if (name === "play_start") {
+      return { ...answer("play_join", {}), world: { worldId: randomUUID() } };
+    }
     if (name === "play_join" && args.token === undefined) {
       const guest = add("", "square", "persona-guest-");
       world.guests.push(guest);
@@ -124,7 +127,10 @@ export async function liveWorld(referrals: (Json | null)[] = [], guestToken = ()
     if (!me.at) return refused(409, "not-joined", "Join as a visitor first.");
     if (name === "play_look") return { ...look(me), ...unread(me) };
     if (name !== "play_act") return refused(422, "unknown-tool");
-    if (args.retry === "eyJ.retry") return pending.get(me.token) ?? refused(422, "unknown-retry");
+    if (args.retry) {
+      const turn = pending.get(me.token);
+      return turn && turn.retry === args.retry ? turn.value : refused(422, "unknown-retry");
+    }
     const key = args.key;
     if (typeof key === "string" && done.has(key)) return done.get(key)!;
     const action = args.action as Json;
@@ -184,7 +190,10 @@ export async function liveWorld(referrals: (Json | null)[] = [], guestToken = ()
     world.calls.push(params);
     const planned = world.next[0]?.tool === params.name ? world.next.shift() : undefined;
     planned?.then?.();
-    const value = { ...answer(params.name, params.arguments ?? {}) };
+    if (planned?.what === "forget") pending.delete(params.arguments.token);
+    const value = planned?.what === "limited" ? refused(429, "rate-limited")
+      : planned?.what === "expired" ? refused(422, "invalid-retry")
+      : { ...answer(params.name, params.arguments ?? {}) };
     if (planned?.what === "lose-answer") return void request.socket.destroy();
     if (planned?.what === "pending-talk") {
       value.outcome = { status: "pending", code: "talk-unanswered", talkId: "keyed-talk" };
@@ -193,8 +202,9 @@ export async function liveWorld(referrals: (Json | null)[] = [], guestToken = ()
       delete value.may;
       value.unobserved = { ok: false, error: "observation_failed", reason: "The clock is catching up." };
     }
-    if (planned?.what === "pending") pending.set(params.arguments.token, value);
-    const shown = planned?.what === "pending" ? { outcome: { status: "pending", code: "http-503", reason: "Pass retry to play_act.", retry: "eyJ.retry" } } : value;
+    const retry = planned?.retry ?? "eyJ.retry";
+    if (planned?.what === "pending") pending.set(params.arguments.token, { retry, value });
+    const shown = planned?.what === "pending" ? { outcome: { status: "pending", code: "http-503", reason: planned.reason ?? "Pass retry to play_act.", retry } } : value;
     send({ result: { content: [{ type: "text", text: JSON.stringify(shown) }], ...(shown.ok === false ? { isError: true } : { structuredContent: shown }) } });
   });
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
