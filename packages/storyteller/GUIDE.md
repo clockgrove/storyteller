@@ -36,9 +36,24 @@ export const card = {
   turn: "One message is one turn. Messages sent together are one turn, and get one reply.",
   shows: "Text only.",
   group: false,
+  privateHelp: true, // Install the private delivery handler below first.
   who: "sure" as const,
 };
 ```
+
+### Deliver crisis help before the reply
+
+The extension seals the world's words. Your channel must deliver them. Set `privateHelp: true` on its card only with a handler in place. This tells the narrator that help has already been given. Without it the extension makes no delivery claim.
+
+For text, handle `call.settled` before posting anything else. Read `output.helpTicket` from the settled call and open it with `helpFor` from `@clockgrove/storyteller/media`:
+
+```ts
+const words = helpFor(output.helpTicket, secret, session.auth.current, session.id);
+```
+
+Use the extension's same secret (or `undefined` without one). If the result is non-null, await a private send of the unchanged string to that sender. Never log it or post it to a shared thread. The template's [inviteEvents](https://github.com/clockgrove/storyteller/blob/main/template/lib/invite.ts) handles Slack and direct texts. For a browser, keep the ticket with the saved turn, open it on the server for the authenticated player and display the result before the story, including on reload. See [the template chat](https://github.com/clockgrove/storyteller/blob/main/template/app/chat.tsx).
+
+### Card settings
 
 - `write`: how long a reply is (`length`), how long the first one is (`first`), and what a reply looks like (`format`).
 - `pace`: how often messages come, and how soon a reply is wanted.
@@ -133,7 +148,7 @@ export default world({ url: "https://town.example/mcp", live: true });
 
 The world must run Clockgrove 0.737.0 or later and let guests into its shared space: `sharedGuests: true` in its [visitor policy](https://github.com/clockgrove/clockgrove/blob/main/packages/world-pack-sdk/docs/visitors.md).
 
-When a world sends crisis help, the player gets the exact message and contact details privately before the story. The browser keeps them separate from the story after a reload.
+With the private delivery handler above, the player gets the exact message and contact details privately before the story. The browser keeps them separate from the story after a reload.
 
 - Each reply first tells what happened since the player's last message, as past. Then the player's words are acted on in the place as it is now. If the person they answer has left, nothing is said to an empty place, and the player hears that.
 - Unless you set up [away news](#away-news) and the player asks for it, the storyteller writes only when the player does. It sends the world nothing on its own while a player is quiet, and it has no timeout of its own. The world decides whether a quiet guest stays, moves or has to go, and the storyteller passes that on. A guest the world took out is told so, nothing they wrote is done, and they go back in only when they ask to.

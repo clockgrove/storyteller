@@ -193,6 +193,7 @@ export const card = {
   media: { pictures: true, sound: true },
   files: true,
   group: false,
+  privateHelp: true,
   who: "sure" as const,
   // This channel posts invitations as messages of their own, and a friend writes to this number.
   // `door` says WHO_CAN_PLAY applies here, so a player hears when you must add their friend to PLAYERS first.
@@ -281,9 +282,10 @@ Get the code onto your computer as above, then:
 npx eve add channel/slack
 ```
 
-Choose **Vercel Connect**. It creates a Slack app and asks you to install it in your workspace. It also writes `agent/channels/slack.ts`. Add one line to that file, after `credentials`:
+Choose **Vercel Connect**. It creates a Slack app and asks you to install it in your workspace. It also writes `agent/channels/slack.ts`. Import `{ inviteEvents }` from `"../../lib/invite.ts"` in that file. It sends crisis help privately to the player, even in a shared thread. After `credentials`, add
 
 ```ts
+  events: inviteEvents,
   turnPolicy: "queue",
 ```
 
@@ -301,6 +303,7 @@ export const card = {
   turn: "A message that mentions you is one turn. Messages in between don't reach you.",
   shows: "Text and emoji.",
   group: true,
+  privateHelp: true,
   who: "sure" as const,
 };
 ```
@@ -313,7 +316,7 @@ Mention the app in a channel to start a game. Each person in a thread has their 
 
 Anyone in your Slack workspace can play, and so can outside people in shared channels. `WHO_CAN_PLAY` doesn't apply to Slack. You pay.
 
-To let players bring friends into one game from Slack, add `events: inviteEvents`, from `lib/invite.ts`, to the channel, and `invites: {}` to its card. The invitation is posted in the same thread.
+To let players bring friends into one game from Slack, add `invites: {}` to its card. The invitation is posted in the same thread.
 
 **Without Vercel Connect:** choose **Use portable credentials** and make the Slack app yourself. The [eve Slack page](https://eve.dev/docs/channels/slack) lists the permissions and events. Use `https://<your site>/eve/v1/slack` as the request address. Set `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET` in your Vercel project, then deploy.
 

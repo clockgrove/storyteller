@@ -217,10 +217,11 @@ export function table(config: () => TableConfig, saved: Saved) {
           get: () => now,
           help(words) {
             if (now.helpedInTurn === turn || help.helpTicket) return;
-            now = { ...now, helpedInTurn: turn };
+            const delivers = cardFor(config().cards, channelOf(ctx)).privateHelp;
+            if (delivers) now = { ...now, helpedInTurn: turn };
             help = {
               helpTicket: sealHelp(words, ctx.session.auth.current, ctx.session.id, config().secret),
-              helpGiven: guidance,
+              ...(delivers && { helpGiven: guidance }),
             };
           },
           update: (change) => void (now = change(now)),

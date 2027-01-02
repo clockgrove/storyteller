@@ -20,6 +20,8 @@ export const cardSchema = z.object({
   shows: z.string(),
   /** Whether several people share the conversation. */
   group: z.boolean(),
+  /** The channel delivers helpTicket privately before showing any narration. */
+  privateHelp: z.boolean().optional(),
   /** "sure" when the app vouches for who wrote each message, "unsure" when it can't. */
   who: z.enum(["sure", "unsure"]),
   /**
