@@ -180,8 +180,11 @@ test("the place's clip comes as a voice message on a return or when asked, and e
   assert.match(String(on.told.ai), /AI makes the voices/);
   cave.turns = [];
   const turn = await ada.says(ada.act("go mouth", "go stairs"));
-  assert.deepEqual(turn.then.map(heard), [TURN]);
-  assert.equal(turn.then[0]!.voice!.transcript, "Made by AI. Ann: Mind the step in the stairs.", "the clip is of the last step");
+  assert.deepEqual(turn.then.map(heard), [TURN, TURN]);
+  assert.deepEqual(turn.then.map(message => message.voice!.transcript), [
+    "Clip transcript: Made by AI. Ann: Mind the step in the mouth.",
+    "Clip transcript: Made by AI. Ann: Mind the step in the stairs.",
+  ]);
   await ada.says(ada.media({ sound: "off" }));
   assert.deepEqual((await ada.says(ada.act("go mouth"))).then, []);
   wait(LATER);

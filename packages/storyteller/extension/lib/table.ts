@@ -278,12 +278,12 @@ export function table(config: () => TableConfig, saved: Saved) {
 
   function radioIn(slot: Slot, ctx: TurnContext) {
     if (!showsIn(ctx)?.sound || slot.get().showing?.sound !== "on") return;
-    return (result?: Radio) => {
+    return (result?: Radio, notice?: string) => {
       const showing = slot.get().showing!;
       const turn = showing.turn;
-      const radio = turn.radio ?? [];
+      const radio = [...turn.radio ?? []];
       if (result) radio.push(seal(JSON.stringify(result), secret()));
-      slot.update(thread => ({ ...thread, showing: { ...showing, turn: { ...turn, radio } } }));
+      slot.update(thread => ({ ...thread, showing: { ...showing, turn: { ...turn, radio, voiceNotice: notice ?? turn.voiceNotice } } }));
     };
   }
 
@@ -327,7 +327,7 @@ export function table(config: () => TableConfig, saved: Saved) {
       : null;
     const clip = want.clip && forms.includes("sound") ? { asked: turn.asked } : null;
     const voiced = want.voiced && (radio ? radio.length > 0 : forms.includes("radio"));
-    const silent = want.voiced && !voiced ? media?.voiceNotice : undefined;
+    const silent = want.voiced && !voiced ? turn.voiceNotice ?? media?.voiceNotice : undefined;
     const react = want.react && !found && !showing.availability?.refused.picture;
     return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, react, clip, voiced, radio, silent });
   }

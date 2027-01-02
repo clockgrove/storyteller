@@ -1,5 +1,6 @@
 /** Sends a turn's words with their pictures and sound. The channel does the sending, and this asks the world. */
 
+import { setImmediate } from "node:timers/promises";
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 
 import { playerOf, seatOf, type Sender } from "./player.ts";
@@ -122,9 +123,10 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   }
   if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, "sound", hands, voice)));
   const reason = ticket.silent;
-  if (voice && reason) work.push(quietly("explain missing sound", () => explainSilence(ticket.thread, reason, hands)));
+  if (voice && reason) work.push(quietly("explain missing sound", async () => { await setImmediate(); await explainSilence(ticket.thread, reason, hands); }));
   if (voice && ticket.voiced) {
     work.push((async () => {
+      if (ticket.radio) await setImmediate();
       for (const move of new Set(ticket.radio ?? [undefined])) {
         await quietly("send a turn's clip", () => clip(ticket, "radio", hands, voice, move));
       }

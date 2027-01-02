@@ -20,6 +20,7 @@ interface Turn {
   acted: boolean;
   /** Sealed action radio results. An empty list means an attempted action, never a fresh look. */
   radio?: string[];
+  voiceNotice?: string;
   /** The player asked to hear the place. */
   asked: boolean;
 }

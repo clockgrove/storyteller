@@ -71,8 +71,8 @@ function pack(directory: string, race: boolean, media: boolean) {
   return directory;
 }
 
-/** The world runs its own release of the upload check from its folder. This one passes every file and calls no service. */
-function passEveryUpload(directory: string) {
+/** Substitute only the provider. World dev still prepares the radio script, queues it and serves the clip. */
+function localFactory(directory: string) {
   const { clockgroveRevision, clockgroveMediaVersion: version } = JSON.parse(readFileSync(new URL("../package.json", engine), "utf8"));
   const name = "@clockgrove/media-factory";
   const folder = join(directory, "node_modules", name);
@@ -86,6 +86,7 @@ function passEveryUpload(directory: string) {
     const job = JSON.parse(frame.subarray(0, end));
     if (job.kind === "play" || job.kind === "clip") {
       const words = job.kind === "clip" ? "sea wind" : job.world.lines.map(line => line.text).join(" ") || job.world.place.name;
+      if (words.includes("broken mast")) process.exit(1);
       if (words.includes("red sails")) {
         const gate = ${JSON.stringify(join(directory, "release"))};
         await new Promise(resolve => {
@@ -97,9 +98,9 @@ function passEveryUpload(directory: string) {
       console.log(JSON.stringify({ type: "audio/mpeg", transcript: [{ start: 0, end: 1, name: words }], spentMicrousd: 1 }));
       process.stdout.write(words);
     } else {
-    const type = job.kind === "photo" ? "image/jpeg" : "audio/mp4";
-    console.log(JSON.stringify({ status: "passed", words: "Red sails.", type, spentMicrousd: 1 }));
-    process.stdout.write(frame.subarray(end + 1));
+      const type = job.kind === "photo" ? "image/jpeg" : "audio/mp4";
+      console.log(JSON.stringify({ status: "passed", words: "Red sails.", type, spentMicrousd: 1 }));
+      process.stdout.write(frame.subarray(end + 1));
     }
   `);
 }
@@ -129,10 +130,18 @@ export async function world(t: TestContext, receive: (request: Request) => Promi
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const callback = "https://127.0.0.1:" + (server.address() as AddressInfo).port;
-  if (uploads || radio) passEveryUpload(dir);
+  if (uploads || radio) localFactory(dir);
   const model = { model: "local", maxMicrousd: 100000 };
-  const settings = { look: { pieces: {}, style: "local", kind: "local", size: [1,1], token: [1,1], slots: { you: [0,0], things: [], people: [] }, places: {}, radio: {}, sounds: {} }, paid: { allowanceMicrousd: 10000000, limitMicrousd: 1000000,
-    making: { painter: model, reader: { ...model, model: "reader" }, sound: model } } };
+  const settings = {
+    look: {
+      pieces: {}, style: "local", kind: "local", size: [1, 1], token: [1, 1],
+      slots: { you: [0, 0], things: [], people: [] }, places: {}, radio: {}, sounds: {},
+    },
+    paid: {
+      allowanceMicrousd: 10_000_000, limitMicrousd: 10_000,
+      making: { painter: model, reader: { ...model, model: "reader" }, sound: model },
+    },
+  };
   const child = spawn(process.execPath, [fileURLToPath(engine), "world", "dev", "--pack", pack(join(dir, "pack"), race, Boolean(uploads || radio)),
     ...(radio ? ["--spend-cap", "1"] : []),
     ...(requestsPerMinute === undefined ? [] : ["--requests-per-minute", String(requestsPerMinute)]),

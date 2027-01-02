@@ -9,7 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
 import { callFor, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { newFiles } from "./files.ts";
-import type { Radio } from "./turn-media.ts";
+import { radioOf, type Radio } from "./turn-media.ts";
 import { restarted, saw, visibleTurn } from "./showing.ts";
 import type { Found } from "./world-files.ts";
 import { list, lookAt, NO_RULE, text, wayTo } from "./view.ts";
@@ -158,7 +158,7 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
  * Tells what went on since the last call, then does the wishes in order in the place as it is now. It
  * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
-export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: (result?: Radio) => void): Promise<Json> {
+export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: (result?: Radio, notice?: string) => void): Promise<Json> {
   const { game, resultLost, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
@@ -213,7 +213,7 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, radio?: (result?: Radio) => void): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
+async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, radio?: (result?: Radio, notice?: string) => void): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
   const { scene, known: { names } } = slot.get();
   if (!call) {
     const seen = lookAt(scene!, wish.do);
@@ -224,8 +224,11 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   }
   if ("unclear" in call) return { told: { unmatched: wish.do, note: "Ask which choice the player means before acting." }, stop: true };
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
-  radio?.();
   const value = await send(url, game.token, { kind: call.kind, ...call.args }, signal, "play_act", Boolean(radio));
+  if (radio) {
+    const result = radioOf(value);
+    radio(result.clip, result.notice);
+  }
   if (!value) {
     slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
     return { told: refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
@@ -291,10 +294,6 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     else lost = after.refused;
   }
   const refused = !["committed", "waiting", "waited"].includes(text(outcome.status));
-  if (radio && !refused) {
-    if (typeof value.clip === "string" && value.clip) radio(value.clip);
-    else if (isJson(value.radio)) radio(value.radio as Radio);
-  }
   const went = call.kind === "go" && outcome.status === "committed" && slot.get().scene;
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;

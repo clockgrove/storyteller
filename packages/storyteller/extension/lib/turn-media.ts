@@ -1,6 +1,7 @@
 import timers from "node:timers/promises";
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
 
+import { isJson, type Json } from "./world.ts";
 import { scopeOf, type GameAt } from "./world-files.ts";
 
 const KINDS = ["picture", "ambient_sound", "voice"] as const;
@@ -67,6 +68,14 @@ export async function available(at: GameAt, signal: AbortSignal): Promise<Availa
 }
 
 export type Radio = string | { audio: { mimeType: string; data: string }; words: string };
+
+export function radioOf(value: Json | null): { clip?: Radio; notice?: string } {
+  if (!value || value.ok === false || !isJson(value.outcome) || value.outcome.status !== "committed") return {};
+  if (typeof value.clip === "string" && value.clip) return { clip: value.clip };
+  if (isJson(value.radio)) return { clip: value.radio as Radio };
+  const notice = Object.values(MEDIA_REFUSAL_SENTENCES).find(sentence => value.message === "Radio play unavailable. " + sentence);
+  return { notice };
+}
 
 interface MediaParts {
   image?: { mimeType: string; data: string };
