@@ -57,7 +57,10 @@ async function app(t: TestContext, url: string, key = secret) {
     if (address) ready.resolve(address[0]);
   });
   void stopped.then(() => ready.reject(new Error("Next stopped")));
-  return { site: await ready.promise, model: () => readFileSync(join(dir, "model.jsonl"), "utf8"), log: () => log };
+  const site = await ready.promise;
+  // The first request builds the page. On a busy machine that outlasts the browser's own limit.
+  await (await fetch(site)).arrayBuffer();
+  return { site, model: () => readFileSync(join(dir, "model.jsonl"), "utf8"), log: () => log };
 }
 
 async function say(page: Page, text: string) {
