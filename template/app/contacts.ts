@@ -9,7 +9,10 @@ interface Contact {
 
 // Match complete candidates only. In particular, a sentence break, a second
 // number or opening hours in parentheses must never extend a dial target.
-const phone = /(?<![\p{L}\d+.-])(?:(?:\+?1[- ]?)?\d{3}[- ]\d{3}-[a-z]{4}(?: \(\d{4}\))?|116 ?\d{3}|\d{3}(?=\s+1[- (])|(?:\+?\d{1,3}[-. ]?)?\(\d{2,4}\)[- ]?\d+(?:[-. ]\d+)*|\+?\d+(?:[-. ]\d+)*)(?![\p{L}\d]|[-.]\w)/giu;
+const phone = /(?<![\p{L}\d+.-])(?:(?:\+?1[- ]?)?\d{3}[- ]\d{3}-[a-z]{4}(?: \(\d{4}\))?|116 ?\d{3}|\d{3}(?=\s+1[- (])|(?:\+?\d{1,3}[-. ]?)?\((?:0|\d{2,4})\)[- ]?\d+(?:[-. ]\d+)*|\+?\d+(?:[-. ]\d+)*)(?![\p{L}\d]|[-.]\w)/giu;
+
+const date = /^(?:\d{4}[-. ](?:0?[1-9]|1[0-2])[-. ](?:0?[1-9]|[12]\d|3[01])|\d{1,2}[-. ]\d{1,2}[-. ](?:19|20)\d{2})$/;
+const hours = /^(?:[01]\d|2[0-3])[0-5]\d-(?:[01]\d|2[0-3])[0-5]\d$/;
 
 function dialString(value: string) {
   const vanity = value.match(/([a-z]{4})(?: \((\d{4})\))?$/i);
@@ -26,13 +29,19 @@ function* numbers(words: string, offset: number): Generator<Contact> {
     const before = words.slice(0, match.index);
     // Never link the parenthetical expansion alone.
     if (before.endsWith("(") && words[match.index + value.length] === ")") continue;
-    const digits = dialString(value);
-    const sms = /\btext(?:\s+\S+\s+to)?\s*$/i.test(before) && !/call or text\s*$/i.test(before);
-    const short = /^\d{3}$/.test(digits) || /^116\d{3}$/.test(digits) || (sms && /^\d{4,6}$/.test(digits));
+    if (date.test(value) || hours.test(value)) continue;
+    let digits = dialString(value);
+    const sms = /\b(?:text|sms)(?:\s+(?:\S+\s+)?(?:to|on|at))?\s*$/i.test(before) && !/call or text\s*$/i.test(before);
+    const short = /^(?:\d{3}|116\d{3}|13\d{4})$/.test(digits) || (sms && /^\d{4,6}$/.test(digits));
     if (!short) {
       if (!/^\+?\d{7,15}$/.test(digits)) continue;
       // Without a country code, preserve the local dial string, including its trunk prefix.
-      if (digits.startsWith("+") && !parsePhoneNumberFromString(digits, { extract: false })?.isPossible()) continue;
+      if (digits.startsWith("+")) {
+        // Country metadata determines whether a parenthesized zero is part of the number.
+        const number = parsePhoneNumberFromString(digits, { extract: false });
+        if (!number?.isPossible()) continue;
+        digits = number.number;
+      }
     }
     const start = offset + match.index;
     yield { start, end: start + value.length, href: (sms ? "sms:" : "tel:") + digits };
