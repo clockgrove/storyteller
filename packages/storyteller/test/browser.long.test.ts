@@ -530,7 +530,11 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
 
 test("private help comes before the scripted reply by text and in the browser, even on reload", async t => {
   const text = "  Words for you.\nOnly you.  ";
-  const resource = "Call 988 or visit https://example.org/help.";
+  const resource = [
+    "Call or text 988 (24/7). Call 988. 24 hours a day. Samaritans 116 123 (24 hours)",
+    "Call 911 1-800-273-8255 or 1-800-273-TALK (8255). Text HOME to 741741.",
+    "In 2026, 1234567890123456. 988lifeline.org www.findahelpline.com https://example.org/help.",
+  ].join("\n");
   const expected = text + "\n\n" + resource;
   const phone = "+15551234567";
   const appByText = await eveApp(t, await liveWorld([null, { text, resource }]), { PLAYERS: phone, WORLD_LIVE: "true" });
@@ -543,17 +547,24 @@ test("private help comes before the scripted reply by text and in the browser, e
   const world = await liveWorld([{ text, resource }]);
   t.after(world.close);
   const { site, model, log } = await app(t, world.url);
-  const page = await (await launch(t)).newPage();
+  const page = await (await launch(t)).newPage({ viewport: { width: 390, height: 500 } });
   await page.goto(site);
-  await say(page, "I'm Ada");
+  await say(page, "I'm Ada, tell me a long story");
   await say(page, "do wait");
   const help = page.locator(".messages aside.help");
   for (const reload of [false, true]) {
     if (reload) await page.reload();
     await help.waitFor();
     assert.deepEqual(await help.allTextContents(), [expected]);
-    assert.equal(await help.locator("a").first().getAttribute("href"), "tel:988");
-    assert.equal(await help.locator("a").last().getAttribute("href"), "https://example.org/help");
+    assert.deepEqual(await help.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href"))), [
+      "tel:988", "tel:988", "tel:116123", "tel:911", "tel:18002738255", "tel:18002738255", "sms:741741",
+      "https://988lifeline.org", "https://www.findahelpline.com", "https://example.org/help",
+    ]);
+    assert.ok(await help.evaluate(el => {
+      const pane = el.closest(".messages")!.getBoundingClientRect();
+      const top = el.getBoundingClientRect().top;
+      return top >= pane.top - 1 && top < pane.bottom - 40;
+    }), "the beginning of help is in view");
     assert.match(await page.locator("aside.help + p.assistant").innerText(), /already been given/);
   }
   assert.doesNotMatch(model() + log() + await (await page.request.get(site + "/api/world")).text(), /Only you|example\.org\/help/);

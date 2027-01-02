@@ -1,4 +1,6 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+
+import { contacts } from "./contacts.ts";
 
 export function helpIn(parts: readonly { type: string; output?: unknown }[]) {
   for (const { type, output } of parts) {
@@ -10,14 +12,21 @@ export function helpIn(parts: readonly { type: string; output?: unknown }[]) {
 
 // Keep the original characters, including whitespace and punctuation around links.
 function linked(words: string) {
-  return words.split(/(https?:\/\/[^\s<>]*[^\s<>.,!?;:)]|\+?\d(?:[ ().-]*\d){2,14})/gi).map((part, i) => {
-    if (i % 2 === 0) return part;
-    const href = /^https?:/i.test(part) ? part : "tel:" + part.replace(/[^+\d]/g, "");
-    return <a key={i} href={href} rel="noreferrer">{part}</a>;
-  });
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const { start, end, href } of contacts(words)) {
+    parts.push(words.slice(cursor, start), <a key={start} href={href} rel="noreferrer">{words.slice(start, end)}</a>);
+    cursor = end;
+  }
+  return [...parts, words.slice(cursor)];
 }
 
-export function Help({ ticket, sessionId, children }: { ticket: string; sessionId: string; children: ReactNode }) {
+export function Help({ ticket, sessionId, onLayout, children }: {
+  ticket: string;
+  sessionId: string;
+  onLayout: () => void;
+  children: ReactNode;
+}) {
   const [words, setWords] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -31,6 +40,9 @@ export function Help({ ticket, sessionId, children }: { ticket: string; sessionI
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [ticket, sessionId]);
+  useLayoutEffect(() => {
+    if (words || failed) onLayout();
+  }, [words, failed, onLayout]);
   if (failed) return <><p role="alert">Couldn’t load the private message. Reload to try again.</p>{children}</>;
   if (!words) return null;
   return <><aside className="help">{linked(words)}</aside>{children}</>;

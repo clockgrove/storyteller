@@ -86,7 +86,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     // The pane may have less overflow than the correction requires.
     anchor.top = anchor.player.getBoundingClientRect().top - paneTop;
   }, []);
-  useLayoutEffect(() => {
+  const placeTurn = useCallback(() => {
     const chat = pane.current;
     if (!chat || !following.current) return;
     const player = latestPlayer.current;
@@ -101,7 +101,8 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     const bottom = last.getBoundingClientRect().bottom - bounds.bottom;
     chat.scrollTop += Math.min(top, bottom);
     placed.current = player ? { player, top: player.getBoundingClientRect().top - bounds.top } : null;
-  }, [agent.messages, agent.status]);
+  }, []);
+  useLayoutEffect(placeTurn, [placeTurn, agent.messages, agent.status]);
 
   // crypto.randomUUID is missing on a plain http address, such as a phone opening `next dev`.
   const [page] = useState(() => String(Math.random()));
@@ -159,7 +160,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           if (turn && message.role === "assistant" && help.has(turn) && agent.session) {
             const referral = help.get(turn)!;
             help.delete(turn);
-            return [<Help key={referral} ticket={referral} sessionId={agent.session.sessionId}>{words}</Help>];
+            return [<Help onLayout={index > playerIndex ? placeTurn : preserveTurn} key={referral} ticket={referral} sessionId={agent.session.sessionId}>{words}</Help>];
           }
           return words;
         })}
