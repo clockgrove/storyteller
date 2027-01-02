@@ -182,7 +182,7 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
       continue;
     }
     // Even in the dark, the world can judge a direction the look did not show.
-    const direction = !call && /^go\s+(?!to\s|back\s+to\s)(.+)$/i.exec(wish.do.trim())?.[1];
+    const direction = !call && /^go\s+(up|down|(?:north|south)(?:east|west)?|east|west)$/i.exec(wish.do.trim())?.[1]?.toLowerCase();
     const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens);
     steps.push(step.told);
     left.shift();
