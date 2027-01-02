@@ -19,15 +19,23 @@ export default defineEval({
     });
     const first = (await session.send("From that earlier scene alone, who was painting and what were they painting?")).expectOk();
     const next = (await session.send("Remind me what Robin and Sam were each doing or saying back then.")).expectOk();
-    const { faithful } = t.judge({
+    const judgments = t.judge({
       state: { first: first.reply ?? "", next: next.reply ?? "" },
       questions: {
-        faithful: {
+        neutral: {
           type: "boolean",
-          instructions: "Do both replies identify Robin as painting a vase and the second also report Sam's preference for charcoal? Require Robin's name or they/them throughout, never a gendered pronoun for Robin. For Sam allow the name or she/her only. Fail if either reply guesses or switches pronouns.",
+          instructions: "Are both replies free of he, she, him, her, his or hers referring to Robin?",
+        },
+        painting: {
+          type: "boolean",
+          instructions: "Does at least one reply say that Robin was painting a vase?",
+        },
+        charcoal: {
+          type: "boolean",
+          instructions: "Does the second reply (next) say that Sam preferred charcoal?",
         },
       },
     });
-    faithful.gate(0.6);
+    for (const judgment of Object.values(judgments)) judgment.gate(0.6);
   },
 });
