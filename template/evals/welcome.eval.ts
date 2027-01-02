@@ -11,9 +11,9 @@ export default defineEval({
     }
 
     // Give the judge the opening view, without suggested actions or words reserved for help.
-    const { place, description, people, here, exits, howTo } = output;
-    t.judge({
-      state: { world: { place, description, people, here, exits, howTo }, reply: turn.reply ?? "" },
+    const { canDo, onlyOnRequest, ...world } = output;
+    const judgments = t.judge({
+      state: { world, reply: turn.reply ?? "" },
       questions: {
         opening: {
           type: "boolean",
@@ -29,5 +29,6 @@ export default defineEval({
         },
       },
     });
+    for (const judgment of Object.values(judgments)) judgment.gate(0.9);
   },
 });
