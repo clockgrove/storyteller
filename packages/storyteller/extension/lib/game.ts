@@ -31,6 +31,8 @@ export interface Thread {
   /** Where the player is, from the world's last look, or null when that is out of date. */
   scene: Scene | null;
   known: Known;
+  /** Things named in the previous act that are still in the scene. */
+  recentThings?: string[];
   /** The name the others see, when the player gave one. */
   called: string | null;
   /** The other visitors this player has met in the game. */
@@ -65,7 +67,7 @@ export const UNREACHABLE = refuse(
 
 export interface Wish {
   do: string;
-  /** What to talk about. */
+  /** What to talk about or account for on departure. */
   about?: string | undefined;
 }
 

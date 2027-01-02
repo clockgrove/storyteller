@@ -271,6 +271,20 @@ export function shorten({ news, missed }: { news: News[]; missed: string[] }): R
   };
 }
 
+/** Compare identities before rendering names. A find can be in reach even in the dark. */
+export function leftBehind(before: Scene, known: Known, after: Scene, relevant: ReadonlySet<string>) {
+  if (before.placeId === after.placeId) return;
+  const stayed = new Map<string, string>();
+  if (known.found && known.found.placeId === before.placeId) {
+    for (const [id, name] of Object.entries(known.found.items)) stayed.set(id, known.names[id] ?? name);
+  }
+  for (const thing of before.things) {
+    if (!thing.carried && (thing.lit || relevant.has(thing.id))) stayed.set(thing.id, thing.name);
+  }
+  for (const thing of after.things) stayed.delete(thing.id);
+  return stayed.size ? { place: before.place, things: [...stayed.values()] } : undefined;
+}
+
 /** How a place looked when it was last told, so that a place that changed meanwhile is told anew. */
 const markOf = (scene: Scene): string => {
   const looks = JSON.stringify([scene.description, scene.things.map(({ name, looks: seen }) => [name, seen])]);
