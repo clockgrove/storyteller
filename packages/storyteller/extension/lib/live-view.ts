@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-import { drop, list, nameAll, same, text, texts, type Known, type Scene } from "./view.ts";
+import { drop, list, nameAll, plain, same, text, texts, type Known, type Scene } from "./view.ts";
 import { isJson, type Json } from "./world.ts";
 
 /** Something that went on, as the player could know it. */
@@ -235,7 +235,10 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
       ...(dark ? { darkFloor: [] } : {}),
       ...(isJson(look.lightLeft) && things.some(thing => thing.lit === true && carried.includes(text(thing.id)))
         ? { lightLeft: `${look.lightLeft.left} of ${look.lightLeft.capacity}` } : {}),
-      things: things.map(({ id, description, lit }) => ({ id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: lit === true })),
+      things: things.map(({ id, name: original, description, lit }) => ({
+        id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: lit === true,
+        ...(text(original) && original !== name(id) ? { originalName: text(original) } : {}),
+      })),
       people: people.map(({ id }) => ({ id: text(id), name: name(id) })),
     },
   };
@@ -345,6 +348,13 @@ export const toldPlace = (known: Known, scene: Scene): Known => ({
 /** What a wish comes to: a call to the world, or why there is none. */
 export type Sent = { kind: string; args: Json } | { notInSight: string } | { unclear: true } | { wordless: true } | { unmatched: true } | null;
 
+export function freeAttempt(scene: Scene, words: string): NonNullable<Sent> {
+  const attempt = scene.actions.attempt;
+  if (!attempt) return { unmatched: true };
+  if (attempt.ambiguous) return { unclear: true };
+  return { kind: "attempt", args: { ...attempt.args as Json, text: words } };
+}
+
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
   const direct = listedAction(scene, wanted);
@@ -359,9 +369,12 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
   if (speech) {
     const [, how = "", to = "", words = ""] = speech;
     const said = words.trim() || (about?.trim() ?? "");
+    const unlisted = () => !words.trim() && about?.trim()
+      ? freeAttempt(scene, `${wanted.replace(/:\s*$/, "")}: ${about}`)
+      : null;
     const person = scene.people.find(({ name }) => same(name, to));
     if (!person) {
-      if (how.toLowerCase() === "talk" && scene.things.some(({ name }) => same(name, to))) return null;
+      if (scene.things.some(({ name }) => same(name, to))) return unlisted();
       // "talk to Ann about the well" names someone who is here, without the words to say.
       const named = scene.people.some(({ name }) => to.trim().toLowerCase().startsWith(`${name.toLowerCase()} `));
       return named ? { wordless: true } : { notInSight: to.trim() };
@@ -372,7 +385,7 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     if (action?.ambiguous) return { unclear: true };
     // A free attempt cannot guarantee the privacy of a whisper.
     if (!action && how.toLowerCase() === "whisper" && scene.actions.attempt) return { unmatched: true };
-    if (!action) return null;
+    if (!action) return unlisted();
     return said ? { kind: text(action.kind), args: { ...action.args as Json, text: said } } : { wordless: true };
   }
   // A named gesture is still visible to everyone. Only the gesture goes to the world.
@@ -391,11 +404,11 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     if (action.ambiguous) return { unclear: true };
     return said ? { kind: text(action.kind), args: { ...action.args as Json, text: said } } : { wordless: true };
   }
-  // A bare action can need a target or choice, but only if the world offers it.
-  const bare = wanted.trim().toLowerCase();
-  if (/^\S+$/.test(bare) && Object.entries(scene.actions).some(([label, action]) =>
+  // A prefix can still lack an object or recipient. Never complete ready-made words.
+  const prefix = plain(wanted);
+  if (prefix && Object.entries(scene.actions).some(([label, action]) =>
     !(isJson(action.args) && filledWords(action.args)) &&
-    (action.kind === bare || label.toLowerCase().startsWith(bare + " "))
+    (action.kind === prefix || plain(label).startsWith(prefix + " "))
   )) return { unclear: true };
   return null;
 }

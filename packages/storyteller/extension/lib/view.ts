@@ -11,7 +11,7 @@ export interface Scene {
   /** Last seen on this floor, hidden by darkness. Never offered as visible targets. */
   darkFloor?: { id: string; name: string }[];
   exits: { name: string; to: string | null }[];
-  things: { id: string; name: string; looks: string; carried: boolean; lit: boolean }[];
+  things: { id: string; name: string; originalName?: string; looks: string; carried: boolean; lit: boolean }[];
   people: { id: string; name: string }[];
   /** What the player can do now, by the words the model uses. */
   actions: Record<string, Json>;
@@ -36,7 +36,7 @@ export const list = (value: unknown): Json[] => (Array.isArray(value) ? value.fi
 export const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 export const same = (a: string, b: string) => plain(a) === plain(b);
 /** Names are compared without case, spare spaces or a leading "the". */
-const plain = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/\bthe /g, "");
+export const plain = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/\bthe /g, "");
 
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const parts = (looks: string) => [...sentences.segment(looks)].map(({ segment }) => segment.trim());
@@ -66,15 +66,27 @@ export function nameAll(entries: Json[], names: Record<string, string>): Record<
  * conversation can still be met, since what they say then stands in how they are described.
  */
 export function lookAt(scene: Scene, wanted: string): Json | null {
-  if (same(wanted, "look around")) return { place: scene.place, description: scene.description, here: scene.things.filter(({ carried }) => !carried).map(({ name }) => name), people: scene.people.map(({ name }) => name) };
+  if (/^(?:look(?: around(?: room)?)?|search)$/.test(plain(wanted))) {
+    return { place: scene.place, description: scene.description,
+      here: scene.things.filter(({ carried }) => !carried).map(({ name }) => name),
+      people: scene.people.map(({ name }) => name) };
+  }
   const inspection = /^(?:examine|look\s+at|search(?:\s+for)?|read)\s+(.+)$/i.exec(wanted.trim())?.[1];
-  const thing = scene.things.find(({ name }) => inspection ? same(name, inspection) : same(`talk to ${name}`, wanted));
-  if (!inspection) return thing ? { looks: thing.looks, note: "They can't be asked. If their words here answer the player, say those again. Otherwise they didn't tell." } : null;
-  if (thing?.looks.trim()) return { looks: thing.looks };
+  if (!inspection) {
+    const thing = scene.things.find(({ name }) => same(`talk to ${name}`, wanted));
+    return thing ? { looks: thing.looks, note: "They can't be asked. If their words here answer the player, say those again. Otherwise they didn't tell." } : null;
+  }
+  const matches = scene.things.filter(({ name, originalName }) =>
+    same(name, inspection) || (originalName && same(originalName, inspection)));
+  if (matches.length) {
+    if (!matches.some(thing => thing.looks.trim())) return null;
+    if (matches.length === 1) return { looks: matches[0]!.looks };
+    return { looks: matches.map(({ name, looks }) => looks ? `${name}: ${looks}` : name).join("\n") };
+  }
   // Scenery such as a door can be mentioned only in the place's description.
   const target = plain(inspection).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const mentioned = new RegExp(`(?<![\\p{L}\\p{N}_])${target}(?![\\p{L}\\p{N}_])`, "u").test(plain(scene.description));
-  if (!scene.description.trim() || (!same(inspection, scene.place) && !mentioned)) return null;
+  if (!scene.description.trim() || (!same(inspection, scene.place) && !same(inspection, "room") && !mentioned)) return null;
   return { note: "This is what can be seen. Whether there is more to find is not known.", description: scene.description };
 }
 

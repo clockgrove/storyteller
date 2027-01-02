@@ -139,6 +139,62 @@ test("Clarification and missing recipients stop before any free attempt", async 
   assert.equal(calls.some(c => c.name === "play_act"), false);
 });
 
+test("Visible things can receive speech as attempts", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const words = ["say to rock: open", "whisper to rock: open", "talk to rock: open"];
+  await act(url, thread, words.map(text => ({ do: text })));
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    words.map(text => ({ kind: "attempt", text })));
+});
+
+test("Room and shared name inspections use the scene without acting", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  const local = ["examine the room", "look", "look around the room", "search", "examine box"];
+  const result = await act(url, thread, local.map(text => ({ do: text })));
+  assert.deepEqual((result.steps as Json[]).map(s => s.looks ?? s.description),
+    ["A yard.", "A yard.", "A yard.", "A yard.", "box (Red tape): Red tape.\nbox (Blue tape): Blue tape."]);
+  assert.equal(calls.some(c => c.name === "play_act"), false);
+});
+
+test("Incomplete multiword choices need clarification before acting", async () => {
+  const thread = slot();
+  respond = () => envelope({ ...place, people: [...place.people, { id: "bo", name: "Bo" }] },
+    { may: { act: [{ kind: "attempt" }, { kind: "carry", act: "give" }, { kind: "game-invite", gameId: "g" }] } });
+  const seen = await startGame(url, thread, 0);
+  for (const label of ["give box (Red tape) to Ann", "give box (Red tape) to Bo", "invite Bo to game"]) {
+    assert.ok((seen.canDo as string[]).includes(label), label);
+  }
+  for (const words of ["give box (Red tape)", "invite Bo"]) {
+    const result = await act(url, thread, [{ do: words }]);
+    assert.deepEqual(result.steps, [{ unmatched: words, note: "Ask which choice the player means before acting." }]);
+  }
+  assert.equal(calls.some(c => c.name === "play_act"), false);
+});
+
+test("Speech attempts preserve the separate topic without selecting ready words", async () => {
+  const thread = slot();
+  respond = () => envelope(place, { may: { act: [{ kind: "attempt" },
+    { kind: "talk", personId: "yard.ann", text: "Open sesame" }] }, outcome: { status: "committed" } });
+  await startGame(url, thread, 0);
+  await act(url, thread, [{ do: "talk to Ann", about: "the gate" }]);
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    [{ kind: "attempt", text: "talk to Ann: the gate" }]);
+});
+
+test("Mentioning a letter in the room does not answer a request to read it", async () => {
+  const thread = slot();
+  respond = () => envelope({
+    ...place, place: { ...place.place, description: "A letter lies on the desk." },
+    things: [{ id: "letter", name: "letter" }],
+  }, { outcome: { status: "committed" } });
+  await startGame(url, thread, 0);
+  await act(url, thread, [{ do: "read letter" }]);
+  assert.deepEqual(calls.filter(c => c.name === "play_act").map(c => c.arguments.action),
+    [{ kind: "attempt", text: "read letter" }]);
+});
+
 test("Without free attempts an unlisted act stays unmatched", async () => {
   const thread = slot();
   respond = () => envelope(place, { may: { act: [{ kind: "wait" }] } });
