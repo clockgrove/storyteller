@@ -42,7 +42,13 @@ test("Linq gets a picture in the same message as its words, a clip as a voice me
   assert.deepEqual(JSON.parse(message!.body).message.parts, [{ type: "text", value: "One line.\n\nAnother." }, { type: "media", attachment_id: "att-1" }]);
 
   await hands.voice!({ bytes: new TextEncoder().encode("MP3"), type: "audio/mpeg", name: "place.mp3", transcript: "Wind." });
-  assert.deepEqual(calls.map(({ call }) => call), ["POST attachments", "PUT upload/1", "POST chats/chat-1/voicememo"]);
+  assert.deepEqual(calls.map(({ call }) => call), [
+    "POST attachments", "PUT upload/1", "POST chats/chat-1/voicememo",
+    "POST attachments", "PUT upload/4", "POST chats/chat-1/messages",
+  ]);
+  assert.deepEqual(JSON.parse(calls[3]!.body), { filename: "place-transcript.txt", content_type: "text/plain", size_bytes: 5 });
+  assert.equal(calls[4]!.body, "Wind.");
+  assert.deepEqual(JSON.parse(calls[5]!.body).message.parts, [{ type: "media", attachment_id: "att-4" }]);
   assert.deepEqual([calls[1]!.body, JSON.parse(calls[2]!.body)], ["MP3", { attachment_id: "att-1" }]);
 
   calls.length = 0;

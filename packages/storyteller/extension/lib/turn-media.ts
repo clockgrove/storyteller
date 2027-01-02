@@ -148,9 +148,13 @@ export async function readMedia(at: GameAt, form: TurnMediaForm, thread = "", ha
   const guest = await visitor(at, signal);
   const result = handle ? { clip: handle, content: [] } : await guest.read({ turnMedia: form });
   const content = result.clip ? await collect(guest, at.mcp, thread, result.clip, deadline, signal) : result.content;
+  // The world pairs a description with the following image. A fallback drawing
+  // can have a separate status before that pair, even within a painting reply.
+  const image = content.find(part => part.type === "image");
+  const description = image && content[content.indexOf(image) - 1];
   return {
-    image: content.find(part => part.type === "image"),
+    image,
     audio: content.find(part => part.type === "audio"),
-    words: content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
+    words: image ? (description?.type === "text" ? description.text : "") : content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
   };
 }

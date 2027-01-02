@@ -10,7 +10,8 @@ export default defineTool({
     steps: z.array(z.object({
       do: z.string().describe(`One of:
 - an entry of \`canDo\` or \`alwaysThere\`, word for word
-- "go" and any exit, or "take" and any thing here, even when \`canDo\` lacks it, to hear why not
+- replace <text>, <option> or <quote> with the player's words. For <answers> use a JSON list of objects with answer and citation. For <orders> use a JSON list of objects with type and payload. Ask for missing information first.
+- "go" and any direction, even one out of sight, or "take" and any thing here, even when \`canDo\` lacks it, to hear why not
 - "go to" and any place the player has been, however far
 - "examine" and anything here, carried or in the description, or "look around": for looking closer, searching or reading. It costs no turn
 - "talk to" and any person or thing that seems to have something to say

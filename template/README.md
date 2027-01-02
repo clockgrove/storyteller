@@ -1,5 +1,7 @@
 # Play a world by chat
 
+The first reply sets the scene, names what’s in reach without spoiling puzzles and tells you your goal and who to talk to. If there’s no goal, it suggests where to begin. Then your AI narrator explains how to play in one sentence.
+
 ## Deploy it
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fstoryteller%2Ftree%2Fdeploy%2Ftemplate&project-name=storyteller&repository-name=storyteller&env=ACCESS_CODE,STORYTELLER_SECRET&envDescription=Choose%20an%20access%20code%20%288%2B%20characters%29%20to%20share%20with%20players%20and%20a%20separate%20random%20secret%20%2816%2B%20characters%29%20to%20keep%20private.)

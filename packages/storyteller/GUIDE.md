@@ -47,7 +47,7 @@ export const card = {
 - `group`: `true` when several people share the conversation.
 - `who`: `"sure"` when the app vouches for who wrote each message, `"unsure"` when it can't.
 - `invites`: set it when the channel posts invitations: see [Friends in one game](#friends-in-one-game). `to` is where a friend writes, such as the phone number. `door: true` says the channel asks `door` who gets in.
-- Set `media: { pictures: true, sound: true }` for a channel that sends pictures and voice messages. Set `files: true` where the channel also screens incoming files and delivers the consent notice.
+- Set `media: { pictures: true, sound: true }` for a channel that sends pictures and voice messages. In `Hands.voice`, make `clip.transcript` available on demand, for example as a text attachment with the memo. Set `files: true` where the channel also screens incoming files and delivers the consent notice.
 - Some worlds offer pictures and sound. Others tell the whole story in words. Leave `media` and `files` off the card for words only. To send or receive media, set `secret` from `STORYTELLER_SECRET` (a stable random value of at least 16 characters) and use `deliver` from `@clockgrove/storyteller/media` with the sealed ticket from `ticketIn`. Keep uploads in sealed auth attributes. The [working channel setup](../../template/GUIDE.md#pictures-sound-and-files) uses the same world address for everything.
 
 A channel with no card gets this texting card. If the world gives rules for storytellers when the package connects, the model gets them word for word.
@@ -94,6 +94,7 @@ Pass the same setting to the extension as `door`, and set `door: true` in the `i
 
 - Each person in a conversation has their own game, or shares one with friends they invite. The player is the channel and the sender that channel checked, as eve recorded them for the message, with how sure the channel is. The model can't name a player: no tool takes one. The game goes on when the player comes back.
 - The model reads the world's answers, in names and never ids, and tells them at the length and in the form the channel's card asks for.
+- The welcome opens with the place, the goal and who can tell you more, drawn from the world’s answer. For a game, the storyteller retells the purpose from `game.about` in `goals` in one or two sentences without adding anything. Without a goal it suggests who or what to start with. It briefly names everything in `here` and each way on unless that would give a puzzle away. Then the storyteller identifies itself as the AI narrator and explains play in one sentence.
 - Several requests in one message are done in order, up to the first refusal. "Go back to the hut" follows the way the player came. It uses the narrator voice the world asks for.
 - People in the world are quoted exactly.
 - "Start over" asks the player first. A new game begins only if their own next message says yes. Someone else's "yes" counts for nothing, and neither does one in a turn that someone else's message joined.

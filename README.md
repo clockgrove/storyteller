@@ -16,6 +16,8 @@
 
 From a [recorded lighthouse game](https://github.com/clockgrove/storyteller/blob/main/docs/lighthouse.json).
 
+When you arrive, you hear where you are, what you’re there to do and who can tell you more. If there’s no goal, you get a starting point instead. The storyteller names what’s in reach without spoiling puzzles, then introduces itself as your AI narrator and explains in one sentence how to play.
+
 ## Quick start
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclockgrove%2Fstoryteller%2Ftree%2Fdeploy%2Ftemplate&project-name=storyteller&repository-name=storyteller&env=ACCESS_CODE,STORYTELLER_SECRET&envDescription=Choose%20an%20access%20code%20%288%2B%20characters%29%20to%20share%20with%20players%20and%20a%20separate%20random%20secret%20%2816%2B%20characters%29%20to%20keep%20private.)
