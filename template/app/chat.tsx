@@ -68,6 +68,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     },
   });
   const pane = useRef<HTMLDivElement>(null);
+  const waiting = useRef<HTMLParagraphElement>(null);
   const latestPlayer = useRef<HTMLParagraphElement>(null);
   const following = useRef(true);
   const placed = useRef(0);
@@ -77,9 +78,14 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     const player = latestPlayer.current;
     const start = player?.nextElementSibling ?? player ?? chat.firstElementChild;
     if (!start) return;
-    // Limit the target to today's content. A pending overscroll can resume when a file adds height.
-    const top = chat.scrollTop + start.getBoundingClientRect().top - chat.getBoundingClientRect().top;
-    chat.scrollTop = Math.min(top, chat.scrollHeight - chat.clientHeight);
+    // Once words arrive, exclude the temporary indicator. Otherwise removing it clamps the
+    // scroll position and the browser can restore that extra distance when a file arrives.
+    const last = waiting.current?.previousElementSibling ?? chat.lastElementChild;
+    if (!last) return;
+    const bounds = chat.getBoundingClientRect();
+    const top = start.getBoundingClientRect().top - bounds.top;
+    const bottom = last.getBoundingClientRect().bottom - bounds.bottom;
+    chat.scrollTop += Math.min(top, bottom);
     placed.current = chat.scrollTop;
   }, [agent.messages, agent.status]);
 
@@ -132,7 +138,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           }
           return words;
         })}
-        {agent.status === "busy" ? <p className="assistant waiting">…</p> : null}
+        {agent.status === "busy" ? <p className="assistant waiting" ref={waiting}>…</p> : null}
         {problem ? (
           <p role="alert">
             {problem.text}{" "}
