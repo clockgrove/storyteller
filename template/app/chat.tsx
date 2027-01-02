@@ -75,10 +75,11 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     const chat = pane.current;
     if (!chat || !following.current) return;
     const player = latestPlayer.current;
-    // The browser clamps the first bubble's position to the end for a short reply.
     const start = player?.nextElementSibling ?? player ?? chat.firstElementChild;
     if (!start) return;
-    chat.scrollTop += start.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    // Limit the target to today's content. A pending overscroll can resume when a file adds height.
+    const top = chat.scrollTop + start.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    chat.scrollTop = Math.min(top, chat.scrollHeight - chat.clientHeight);
     placed.current = chat.scrollTop;
   }, [agent.messages, agent.status]);
 

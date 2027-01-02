@@ -332,7 +332,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await say(page, "how does it sound?");
   await asked.promise;
   await say(page, "stop pictures please");
-  const reading = page.getByText("how does it sound?", { exact: true });
+  const reading = page.locator(".messages p.assistant").nth(-2);
   const line = await reading.evaluate(node => node.getBoundingClientRect().top);
   slow.resolve();
   const clip = page.locator("audio").first();
