@@ -17,7 +17,7 @@ export default defineTool({
 - "talk to" and any person or thing that seems to have something to say
 - "say:" and words to speak aloud, "whisper to NAME:" and words for one guest, or "emote:" and a gesture
 - "try:" and the player's own words, only for something the list above has no words for. Never for looking, searching or asking`),
-      about: z.string().optional().describe('With "talk to" only: what to ask about.'),
+      about: z.string().optional().describe('With "talk to", what to ask about. With "go", name any things they asked about that no step names. This never picks them up.'),
     })).min(1),
     leftOut: z.array(z.string()).describe("Anything else they asked for that no step covers, in a few words each. Empty when the steps cover it all."),
   }),

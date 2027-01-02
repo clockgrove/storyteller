@@ -8,6 +8,8 @@ export interface Scene {
   placeId?: string;
   description: string;
   lightLeft?: string;
+  /** Last seen on this floor, hidden by darkness. Never offered as visible targets. */
+  darkFloor?: { id: string; name: string }[];
   exits: { name: string; to: string | null }[];
   things: { id: string; name: string; looks: string; carried: boolean; lit: boolean }[];
   people: { id: string; name: string }[];
