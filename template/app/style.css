@@ -1,21 +1,41 @@
 :root {
   color-scheme: light dark;
-  font: 17px/1.45 system-ui, sans-serif;
-  --line: color-mix(in srgb, currentColor 20%, transparent);
-  --bubble: color-mix(in srgb, currentColor 9%, transparent);
+  font: 17px/1.6 "Literata Variable", Georgia, serif;
+  --paper: light-dark(#faf6ec, #142326);
+  --ink: light-dark(#202e30, #faf3e1);
+  --muted: light-dark(#535f60, #c2ceca);
+  --line: light-dark(#79817a, #93aaa6);
+  --surface: light-dark(#fffdf7, #233638);
+  --accent: light-dark(#185d58, #a0e2cd);
+  --on-accent: light-dark(#ffffff, #123532);
+  --bubble: light-dark(#eee8da, #293d40);
 }
 * { box-sizing: border-box; }
-body { margin: 0; }
-input, button { font: inherit; padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-radius: 1.2rem; }
-input { flex: 1; min-width: 0; background: transparent; color: inherit; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+}
+h1 { margin: 0; font-size: clamp(2rem, 8vw, 3rem); line-height: 1.16; letter-spacing: -0.035em; text-wrap: balance; }
+header, .door { text-align: center; margin: auto; max-width: 27rem; }
+header p, .door p { color: var(--muted); margin: 1rem 0 1.6rem; text-wrap: pretty; }
+.door { padding: 15dvh 1rem 1rem; }
+.door h1 { font-size: 2rem; }
+input, button { font: inherit; padding: 0.65rem 1rem; border: 1px solid transparent; border-radius: 0.8rem; }
+input { flex: 1; min-width: 0; border-color: var(--line); background: var(--surface); color: inherit; }
+input::placeholder { color: var(--muted); opacity: 1; }
+button { background: var(--accent); color: var(--on-accent); font-weight: 600; cursor: pointer; }
+button:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.play { padding-inline: 2rem; }
 form { display: flex; gap: 0.5rem; }
-.door { max-width: 26rem; margin: 18vh auto 0; padding: 1rem; }
 .chat { display: flex; flex-direction: column; height: 100dvh; max-width: 40rem; margin: auto; padding: 1rem; gap: 0.75rem; }
 .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; }
-.messages p { margin: 0; padding: 0.6rem 0.9rem; border-radius: 1.2rem; max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; }
-.user { align-self: flex-end; background: #0a66d6; color: #fff; }
+.messages > p { margin: 0; padding: 0.65rem 1rem; border-radius: 1.2rem; max-width: 85%; white-space: pre-wrap; }
+.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); }
 .assistant { align-self: flex-start; background: var(--bubble); }
-.waiting { opacity: 0.6; }
-.play { align-self: center; }
+.waiting { color: var(--muted); }
 .messages img, .messages audio { align-self: flex-start; flex: none; max-width: 100%; }
 .messages img { height: auto; border-radius: 1rem; }

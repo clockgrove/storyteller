@@ -7,11 +7,11 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
-import { callFor, listedAction, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
+import { callFor, departureItems, leftBehind, listedAction, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { newFiles } from "./files.ts";
 import { restarted, saw, visibleTurn } from "./showing.ts";
 import type { Found } from "./world-files.ts";
-import { list, lookAt, NO_RULE, text, wayTo } from "./view.ts";
+import { list, lookAt, NO_RULE, text, wayTo, type Scene } from "./view.ts";
 import { callGuest, isJson, type Json } from "./world.ts";
 
 const NOT_IN = refuse("not-in-yet", "The player is not in this world yet. Let them in with the start tool.");
@@ -24,11 +24,26 @@ const LOOK_FIRST = refuse("look-first", "The result of the last action was lost,
 const unknown = (value: Json) => value.error === "invalid-token" || value.status === 401;
 const failed = (value: Json) => value.ok === false || Boolean(value.error);
 
+/** Darkness alone cannot tell us whether another guest walked away with the light. */
+function rememberFloor(before: Scene, after: Scene, evidence: { dropped?: unknown; extinguished?: boolean; found?: Json[] } = {}) {
+  if (!after.darkFloor || before.placeId !== after.placeId) return;
+  const floor = new Map((before.darkFloor ?? []).map(({ id, name }) => [id, name]));
+  for (const thing of before.things) {
+    if (thing.id === evidence.dropped || (evidence.extinguished && !thing.carried)) floor.set(thing.id, thing.name);
+  }
+  for (const item of evidence.found ?? []) {
+    if (text(item.id)) floor.set(text(item.id), text(item.name));
+  }
+  for (const thing of after.things) floor.delete(thing.id);
+  after.darkFloor = Array.from(floor, ([id, name]) => ({ id, name }));
+}
+
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
 function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = true, first?: { catchUp: Recent; boundary: number }): { recent: Recent; problem?: Json } {
   const { known: before, game } = slot.get();
   const { scene, known } = readPlace(look, answer.may, before, game?.guestId ?? null);
-  const { files, showing } = slot.get();
+  const { files, showing, scene: previous } = slot.get();
+  if (previous && !outcome) rememberFloor(previous, scene);
   for (const { called, item } of files?.ready ?? []) {
     for (const label of [`leave ${called} here`, `take out ${called}`]) scene.actions[label] = { kind: "bring", args: { item } };
   }
@@ -191,11 +206,16 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
   if (resultLost) return LOOK_FIRST;
   const full = wishes.some(wish => /^look around$/i.test(wish.do.trim()));
   const first = remembered && !over && !departed && !full && wishes[0] ? listedAction(remembered, wishes[0].do) : null;
-  const direct = first && "kind" in first ? first : null;
+  const relevant = new Set(slot.get().recentThings);
+  // In a shared place another guest may have taken something. A move shows only the destination.
+  const checkFloor = !game.gameId && remembered && first && "kind" in first && first.kind === "go"
+    && departureItems(remembered, slot.get().known, relevant).size > 0;
+  const direct = first && "kind" in first && !checkFloor ? first : null;
   const now = direct ? { recent: { since: [] } } : await arrive(url, slot, game, signal, full);
   if ("refused" in now) return clean(slot, { ...now.refused, notDone: wishes.map((wish) => wish.do) }, names);
   const steps: Json[] = [];
   const left = [...wishes];
+  const named = new Set<string>();
   // Whoever was here at some point in this call can still be named by an answer after they left.
   let met = names;
   // Why the place could not be read after the last step, when it could not.
@@ -207,6 +227,18 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
     const wish = left[0]!;
     const initial = steps.length === 0 ? direct : null;
     const call = initial ?? callFor(scene, wish.do, wish.about);
+    // A request identifies what matters. Only the two world views decide where it stayed.
+    const args = call && "args" in call ? call.args : {};
+    const moving = (call && "kind" in call && call.kind === "go") || /^go\b/i.test(wish.do.trim());
+    const words = moving ? "" : [wish.do, wish.about].join(" ");
+    for (const { id, name } of scene.things) {
+      const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (args.thingId === id || args.target === id ||
+          (words && new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, "iu").test(words))) {
+        relevant.add(id);
+        named.add(id);
+      }
+    }
     const way = call ? null : wayTo(scene, known, wish.do);
     if (way) {
       left.splice(0, 1, ...way.map((exit) => ({ do: `go ${exit}` })));
@@ -219,12 +251,20 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
     if (initial && (step.told === GONE || step.lost === AWAY)) {
       return clean(slot, { ...(step.lost ?? step.told), notDone: wishes.map(wish => wish.do) }, met);
     }
+    const after = slot.get().scene;
+    if (after && step.told.place) {
+      const stayed = leftBehind(scene, known, after, relevant);
+      if (stayed) step.told.leftBehind = stayed;
+    }
     steps.push(step.told);
     left.shift();
     lost = step.lost;
     if (step.stop) break;
     if (step.drop) left.unshift({ do: "drop " + step.drop });
   }
+  const last = slot.get().scene;
+  const recentThings = last ? [...last.things, ...(last.darkFloor ?? [])].filter(({ id }) => named.has(id)).map(({ id }) => id) : [];
+  slot.update(thread => ({ ...thread, recentThings }));
   return clean(slot, {
     ...now.recent, steps, ...(left.length > 0 ? { notDone: left.map((wish) => wish.do) } : {}),
     ...(lost ? { now: lost } : slot.get().over ? {} : { now: show(slot, false) }),
@@ -283,7 +323,11 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     const reason = left ? "What this was about is no longer in sight, so it was not done." : text(value.reason) || "The world would not take this just now.";
     if (catchUp) slot.update(thread => ({ ...thread, scene: null }));
     const after = left || catchUp ? await arrive(url, slot, game, signal) : null;
-    if (catchUp && after && "recent" in after) Object.assign(catchUp, after.recent);
+    if (catchUp && after && "recent" in after) {
+      const refreshed = slot.get().scene;
+      if (refreshed) rememberFloor(scene!, refreshed);
+      Object.assign(catchUp, after.recent);
+    }
     return { told: { tried: wish.do, refused: reason, ...(!catchUp && after && "recent" in after ? meanwhile(after.recent) : {}) }, stop: true, lost: after && "refused" in after ? after.refused : undefined };
   }
   const { outcome } = value;
@@ -344,7 +388,15 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
       lost = undefined;
     } else recent = after.recent;
   }
-  const went = call.kind === "go" && outcome.status === "committed" && slot.get().scene;
+  const after = slot.get().scene;
+  // A separate look after an action may have had no previous scene in the slot.
+  const dropped = outcome.status === "committed" && call.kind === "carry" && call.args.act === "drop";
+  if (after) rememberFloor(scene!, after, {
+    dropped: dropped ? call.args.thingId : undefined,
+    extinguished: outcome.status === "committed" && call.kind === "extinguish",
+    found,
+  });
+  const went = outcome.status === "committed" && after && (call.kind === "go" || scene!.placeId !== after.placeId);
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;
   const speaker = reply && isJson(reply.speaker) ? reply.speaker : {};
@@ -364,7 +416,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     // What became of what the player asked a resident to do.
     ...(isJson(outcome.act) ? { askedOfThem: { status: outcome.act.status, reason: outcome.act.reason } } : {}),
     ...meanwhile(recent),
-    ...(went ? { place: arrived.place, description: arrived.description, here: arrived.here, people: arrived.people } : {}),
+    ...(went ? { place: arrived.place, description: arrived.description, here: arrived.here, people: arrived.people, carrying: arrived.carrying ?? [] } : {}),
   };
   const leaving = brought && /^leave /i.test(wish.do);
   const drop = leaving ? slot.get().known.names[text(outcome.thingId)] : undefined;
