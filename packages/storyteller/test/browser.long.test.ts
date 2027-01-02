@@ -161,7 +161,9 @@ test("older media preserves the current turn and following while waiting", async
   const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>
     part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part));
   const { site } = await app(t, world.url);
-  for (const waiting of [false, true]) {
+  for (const scenario of ["complete", "waiting", "clamped"]) {
+    const waiting = scenario !== "complete";
+    const clamped = scenario === "clamped";
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.goto(site);
     const picture = Promise.withResolvers<void>();
@@ -170,9 +172,9 @@ test("older media preserves the current turn and following while waiting", async
       await route.continue();
     }, { times: 1 });
     const requested = page.waitForRequest("**/api/media");
-    await say(page, "I'm Ada, tell me a long story");
+    await say(page, clamped ? "I'm Ada" : "I'm Ada, tell me a long story");
     await requested;
-    await say(page, waiting ? "Another long story" : "Tell me more");
+    if (!clamped) await say(page, waiting ? "Another long story" : "Tell me more");
 
     const send = Promise.withResolvers<void>();
     if (waiting) {
@@ -185,6 +187,13 @@ test("older media preserves the current turn and following while waiting", async
     if (waiting) await page.locator(".waiting").waitFor();
     const player = page.locator(".messages .user").last();
     const position = () => player.evaluate(node => node.getBoundingClientRect().top);
+    if (clamped) {
+      // Leave less space below the indicator than the incoming picture and caption need.
+      const slack = await page.locator(".waiting").evaluate(node =>
+        node.parentElement!.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom);
+      await page.setViewportSize({ width: 390, height: Math.round(844 - slack + 24) });
+      assert.equal(await player.evaluate(node => node.parentElement!.scrollTop), 0);
+    }
     const before = await position();
     picture.resolve();
     await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
@@ -192,7 +201,8 @@ test("older media preserves the current turn and following while waiting", async
     const after = await position();
     send.resolve();
     await pending;
-    assert.ok(Math.abs(after - before) < 1, JSON.stringify({ before, after }));
+    if (clamped) assert.ok(Math.abs(after - before - 24) < 1, JSON.stringify({ before, after }));
+    else assert.ok(Math.abs(after - before) < 1, JSON.stringify({ before, after }));
     const reply = await page.locator(".messages .assistant").last().evaluate(node => {
       const bounds = node.parentElement!.getBoundingClientRect();
       const rect = node.getBoundingClientRect();
