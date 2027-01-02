@@ -131,10 +131,20 @@ async function nextRead(world: string, deadline: number) {
   if (queues.get(world) === slot) queues.delete(world);
 }
 
-const active = new Map<string, Set<AbortController>>();
+// A delivery can still be posting the words or waiting for a painting when the game ends.
+const active = new Map<string, { controller: AbortController; deliveries: number }>();
+
+export function trackDelivery(token: string) {
+  const game = active.get(token) ?? { controller: new AbortController(), deliveries: 0 };
+  active.set(token, game);
+  game.deliveries++;
+  return () => {
+    if (--game.deliveries === 0) active.delete(token);
+  };
+}
 
 export function endCollection(token: string) {
-  for (const job of active.get(token) ?? []) job.abort();
+  active.get(token)?.controller.abort();
 }
 
 async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, thread: string, clip: string, deadline: number, form: TurnMediaForm) {
@@ -142,11 +152,9 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, t
   const key = JSON.stringify([world, thread, clip]);
   if (clips.has(key)) return [];
   clips.add(key);
-  const job = new AbortController();
-  const jobs = active.get(at.token) ?? new Set<AbortController>();
-  active.set(at.token, jobs);
-  jobs.add(job);
-  const signal = AbortSignal.any([job.signal, AbortSignal.timeout(Math.max(0, deadline - Date.now()))]);
+  const ended = active.get(at.token)?.controller.signal;
+  const timeout = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
+  const signal = ended ? AbortSignal.any([ended, timeout]) : timeout;
   let collected = false;
   try {
     while (!signal.aborted && Date.now() < deadline) {
@@ -167,8 +175,6 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, t
     }
     return [];
   } finally {
-    jobs.delete(job);
-    if (!jobs.size) active.delete(at.token);
     if (!collected) console.error("The storyteller could not collect pending turn media.");
     if (collected) setTimeout(() => clips.delete(key), RADIO_WAIT).unref();
     else clips.delete(key);
@@ -176,7 +182,8 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, t
 }
 
 export async function readMedia(at: GameAt, form: TurnMediaForm, thread = "", handle?: string, deadline = Date.now() + RADIO_WAIT): Promise<MediaParts> {
-  const signal = AbortSignal.timeout(form === "pictures" || form === "sound" ? 15_000 : Math.max(0, deadline - Date.now()));
+  const remaining = Math.max(0, deadline - Date.now());
+  const signal = AbortSignal.timeout(form === "pictures" || form === "sound" ? Math.min(15_000, remaining) : remaining);
   const guest = await visitor(at, signal);
   const result = handle ? { clip: handle, content: [] } : await guest.read({ turnMedia: form });
   const place = "answer" in result ? picturePlace(result.answer) : undefined;

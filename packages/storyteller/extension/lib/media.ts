@@ -6,7 +6,7 @@ import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
-import { actionRadio, RADIO_WAIT, readMedia, type MediaParts, type Radio } from "./turn-media.ts";
+import { actionRadio, RADIO_WAIT, readMedia, trackDelivery, type MediaParts, type Radio } from "./turn-media.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
 
@@ -104,6 +104,23 @@ export function deliveryFor(sealed: string, secret: string, sender: Sender, sess
 
 async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Promise<unknown>) => void, channel: Channel) {
   if (channel === "text") newest.set(ticket.thread, ticket);
+  const release = ticket.game && trackDelivery(ticket.game.token);
+  const done = () => {
+    release?.();
+    if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
+  };
+  let work: Promise<unknown>[];
+  try {
+    work = await postReply(ticket, text, hands, channel);
+  } catch (error) {
+    done();
+    throw error;
+  }
+  if (work.length) later(Promise.all(work).finally(done));
+  else done();
+}
+
+async function postReply(ticket: Ticket, text: string, hands: Hands, channel: Channel) {
   const reaction = ticket.react && hands.react ? quietly("react", () => hands.react!()) : null;
   // The world opens a found file only until the player's next action, so it is asked for before anything else.
   const found = ticket.found && (await quietly("open what the player found", () => foundIn(ticket)));
@@ -147,13 +164,7 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
       for (const move of ticket.radio) await play("radio", move);
     }));
   }
-  if (work.length === 0) {
-    if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
-    return;
-  }
-  later(Promise.all(work).then(() => {
-    if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
-  }));
+  return work;
 }
 
 /** The file of the photo or recording they found, to go with its words. */

@@ -29,7 +29,7 @@ function delayed(t: TestContext, form = "pictures", id = turn) {
   const errors: string[] = [];
   t.mock.method(console, "error", (line: string) => errors.push(line));
   const work: Promise<unknown>[] = [];
-  const state = { ready: false, unavailable: false, painted: false };
+  const state = { ready: false, unavailable: false, painted: false, endOnPost: false };
   const game = { mcp: "https://world.test/mcp", gameId: "cave", token: t.name };
   t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     if (url.pathname.endsWith("/guest")) return Response.json({ scope });
@@ -51,12 +51,18 @@ function delayed(t: TestContext, form = "pictures", id = turn) {
     const delivery = deliver({ text, ticket, secret }, {
       post: async (words, image) => {
         posted = true;
+        if (state.endOnPost) media.endCollection(game.token);
         messages.push(image ? [words, image.alt] : [words]);
       },
       voice: async audio => messages.push([Buffer.from(audio.bytes).toString()]),
     }, job => work.push(job));
     await flush();
-    assert.ok(posted, "words must arrive before the first poll");
+    const immediate = posted;
+    if (!immediate) {
+      state.ready = true;
+      await advance();
+    }
+    assert.ok(immediate, "words must arrive before the first poll");
     await delivery;
   }
   async function advance(count = 1) {
@@ -127,6 +133,17 @@ for (const reason of ["unavailable", "expired", "ended"]) {
     assert.deepEqual(w.messages, [["Private words"]]);
   });
 }
+
+test("terminal collection never starts if the game ends during posting", async t => {
+  const w = delayed(t);
+  w.state.endOnPost = true;
+  await w.send("Last words");
+  await w.advance();
+  await w.finish();
+  assert.deepEqual(w.requests, [[0, route, "pictures", undefined]]);
+  assert.deepEqual(w.messages, [["Last words"]]);
+  assert.deepEqual(w.errors, ["The storyteller could not collect pending turn media."]);
+});
 
 test("painting fallback delivers one delayed drawing or one painting", async t => {
   const w = delayed(t);
