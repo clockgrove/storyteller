@@ -571,6 +571,22 @@ test("guest-made objects appear in the room and move into the picture's inventor
   assert.deepEqual(due(after).picture, {});
 });
 
+test("a clip comes when what they hear starts, stops or is new here, and not while it stays the same", () => {
+  let showing = newShowing(), sequence = 0;
+  const turn = (room: string, sounds: string[], how: "looked" | "acted" = "acted") => {
+    const heard = sounds.map(sound => ({ sound, text: "You hear it.", distanceM: ++sequence, exit: "door" }));
+    showing = saw(opened(showing, ++sequence, sequence), visibleTurn({ place: { id: room }, heard }, {}, null), how)!;
+    return due(showing).clip;
+  };
+  assert.equal(turn("quay", [], "looked"), false, "nothing to hear");
+  assert.equal(turn("mill", ["A wheel turns."]), true, "new here");
+  assert.equal(turn("loft", ["A wheel turns."]), false, "the same sound from another room");
+  assert.equal(turn("loft", []), true, "it stops");
+  assert.equal(turn("loft", ["A wheel turns."], "looked"), true, "it starts again by itself");
+  showing = { ...showing, sound: "off" };
+  assert.equal(turn("quay", []), false, "they turned sound off");
+});
+
 test("residents count as inhabitants alongside visitors and outside the room objects", () => {
   const resident = { id: "inn.keeper", name: "Marta" };
   const visitor = { id: "guest.ann", name: "Ann" };
