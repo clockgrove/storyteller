@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { emptySessionView } from "eve/events";
-import { inviteEvents } from "../../../template/lib/invite.ts";
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
 import { helpFor } from "../extension/lib/referral.ts";
 import { table } from "../extension/lib/table.ts";
@@ -86,6 +85,7 @@ test("a disabled store still delivers help to the same browser only", async t =>
 });
 
 test("shared Slack help goes only to the authenticated user", async t => {
+  const { inviteEvents } = await import(new URL("../../../template/lib/invite.ts", import.meta.url).href);
   const world = await liveWorld([{ text, resource }]);
   t.after(world.close);
   const cards = { slack: { ...DEFAULT_CARD, group: true, privateHelp: true } };
@@ -100,7 +100,7 @@ test("shared Slack help goes only to the authenticated user", async t => {
     postEphemeral: async (user: string, words: string) => sent.push([user, words]),
   };
   const settled = inviteEvents["call.settled"];
-  const session = { id: "chat-1", auth: { current: sender } } as Parameters<typeof settled>[1]["session"];
+  const session = { id: "chat-1", auth: { current: sender } };
   await settled({ data: { callId: "act", output } }, { channel: { thread }, view: emptySessionView(), session });
   assert.deepEqual(sent, [["UADA", text + "\n\n" + resource]]);
 });
