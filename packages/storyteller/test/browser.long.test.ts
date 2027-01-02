@@ -122,6 +122,9 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   let asleep = true;
   const methods = new Set<unknown>();
   // Fake-only public metadata: the installed Clockgrove engine supplies a service name and narrator rules.
+  const title = "The Quiet Shore";
+  const description = "Find a home for your crew.";
+  let metadata: { title?: string; description?: string } = { title, description };
   const discovery: NonNullable<typeof world.discovery> = ({ method, id }, res) => {
     methods.add(method);
     if (asleep) {
@@ -131,8 +134,8 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
         jsonrpc: "2.0", id, result: {
           supportedVersions: ["2026-07-28"], capabilities: { tools: {} },
-          _meta: { "io.modelcontextprotocol/serverInfo": { name: "clockgrove-player", title: "The Quiet Shore", version: "1" } },
-          instructions: "Purpose: Find a home for your crew.\nKeep narrator notes private.",
+          _meta: { "io.modelcontextprotocol/serverInfo": { name: "internal-service", version: "1", ...metadata } },
+          instructions: "World: Internal notes\nPurpose: Keep narrator notes private.",
         },
       }));
     }
@@ -149,6 +152,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.equal(await sleeper.locator("h1").innerText(), await sleeper.title());
   assert.equal(await sleeper.locator("header p").innerText(),
     "Explore a story by telling the storyteller what you want to do. The world changes with your choices.");
+  const owner = await fallback.json();
   const start = sleeper.getByRole("button", { name: "Start playing" });
   for (const colorScheme of ["light", "dark"] as const) {
     await sleeper.emulateMedia({ colorScheme });
@@ -161,6 +165,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
         root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight &&
         chat.scrollWidth <= chat.clientWidth && chat.scrollHeight <= chat.clientHeight;
     }), true);
+    assert.deepEqual(await sleeper.evaluate(() => [
+      getComputedStyle(document.body).backgroundImage,
+      getComputedStyle(document.querySelector("h1")!, "::before").content,
+    ]), ["none", "none"]);
     for (const element of [sleeper.locator("h1"), sleeper.locator("header p"), start, sleeper.getByLabel("Message")]) {
       const box = await element.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= viewport.height && box.x >= 0 && box.x + box.width <= viewport.width);
@@ -183,6 +191,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await guest.getByRole("heading", { name: "The Quiet Shore" }).waitFor();
   assert.equal(await guest.title(), "The Quiet Shore");
   assert.equal(await guest.locator("header p").innerText(), "Find a home for your crew.");
+  metadata = { title };
+  assert.deepEqual(await (await guest.request.get(site + "/api/world")).json(), { name: title, purpose: owner.purpose });
+  metadata = { description };
+  assert.deepEqual(await (await guest.request.get(site + "/api/world")).json(), { name: owner.name, purpose: description });
   world.discovery = undefined;
   await say(guest, "Hi, I'm Ada");
   await guest.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
