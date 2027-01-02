@@ -131,7 +131,7 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
       const play = async (form: "sound" | "radio", move?: Radio) => {
         if (Date.now() >= deadline) return;
         const ready = await quietly("collect a clip", () => readClip(ticket, form, hands, deadline, move));
-        if (ready) await quietly("send a clip", () => voice(ready));
+        if (ready && Date.now() < deadline) await quietly("send a clip", () => voice(ready));
       };
       if (ticket.clip) await play("sound");
       if (!ticket.voiced) return;
@@ -185,9 +185,15 @@ function queueSound(token: string, action: boolean, run: (deadline: number) => P
   // Independent look requests still share the existing per-world polling pace.
   if (!previous && !action) return run(deadline);
   const start = () => run(deadline);
-  const work = previous ? previous.then(start, start) : start();
+  // Channel uploads and silence notices may never settle. Include them and
+  // time spent behind earlier jobs in this ticket's existing sound budget.
+  const expired = Promise.withResolvers<void>();
+  const timer = setTimeout(expired.resolve, RADIO_WAIT).unref();
+  const job = previous ? previous.then(start, start) : start();
+  const work = Promise.race([job, expired.promise]);
   sounds.set(token, work);
   return work.finally(() => {
+    clearTimeout(timer);
     if (sounds.get(token) === work) sounds.delete(token);
   });
 }

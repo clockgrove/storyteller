@@ -61,7 +61,7 @@ function phone(config: Partial<TableConfig> = {}, chat = `chat-${Math.random()}`
     return { told, first, then: sent.splice(0) };
   };
   const act = (...wishes: string[]): Call => (ctx) => players.act(wishes.map((wish) => ({ do: wish })), ctx);
-  return { says, text, sent, late, saved, act, start: (ctx: Parameters<Call>[0]) => players.start(ctx), look: (ctx: Parameters<Call>[0]) => players.call("look", {}, ctx),
+  return { says, text, sent, late, hands, saved, act, start: (ctx: Parameters<Call>[0]) => players.start(ctx), look: (ctx: Parameters<Call>[0]) => players.call("look", {}, ctx),
     chat: (ctx: Parameters<Call>[0]) => players.news(ctx), media: (wish: Parameters<typeof players.media>[1]): Call => (ctx) => players.media(ctx, wish) };
 }
 
@@ -189,6 +189,34 @@ test("the place's clip comes as a voice message on a return or when asked, and e
   assert.deepEqual((await ada.says(ada.act("go mouth"))).then, []);
   wait(LATER);
   assert.deepEqual((await ada.says(ada.chat)).then.map(heard), [undefined], "a painting and no clip");
+});
+
+test("a stalled upload releases the next move at the sound deadline", async t => {
+  const ada = phone();
+  await ada.says(ada.start);
+  await ada.says(ada.media({ sound: "on" }));
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const started = Promise.withResolvers<void>();
+  const voice = ada.hands.voice;
+  ada.hands.voice = async () => {
+    started.resolve();
+    return new Promise<void>(() => {});
+  };
+  await ada.text(ada.act("go mouth"));
+  await started.promise;
+  let finished = false;
+  ada.late[0]!.then(() => { finished = true; });
+  ada.hands.voice = voice;
+  t.mock.timers.tick(1_000);
+  await ada.text(ada.act("go stairs"));
+  assert.equal(finished, false);
+  t.mock.timers.tick(179_000);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(finished, true);
+  await Promise.all(ada.late);
+  assert.deepEqual(ada.sent.flatMap(item => item.voice ? [item.voice.transcript] : []), [
+    "Clip transcript: Made by AI. Ann: Mind the step in the stairs.",
+  ]);
 });
 
 test("a move that changes nothing to see gets a reaction and no picture", async () => {
