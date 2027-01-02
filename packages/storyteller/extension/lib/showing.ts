@@ -20,6 +20,8 @@ interface Turn {
   acted: boolean;
   /** An action in this message lost its answer before we saw the place. */
   lostAnswer?: boolean;
+  /** Sealed keyed actions for radio. An empty list means an attempted action, never a fresh look. */
+  radio?: string[];
   /** The player asked to hear the place. */
   asked: boolean;
 }

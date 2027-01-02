@@ -11,7 +11,7 @@ import { invitation, newThread, type Slot, type Thread, type Wish } from "./game
 import { codesIn, nameFor, newCode, othersFor, othersIn, records, rosterName, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
-import { available, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
+import { available, type Radio, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
 import { seal, unseal } from "./seal.ts";
 import { due, newShowing, opened } from "./showing.ts";
 import { sealTicket, withTicket, type Ticket } from "./ticket.ts";
@@ -276,6 +276,17 @@ export function table(config: () => TableConfig, saved: Saved) {
     return shown ? found : null;
   }
 
+  function radioIn(slot: Slot, ctx: TurnContext) {
+    if (!showsIn(ctx)?.sound || slot.get().showing?.sound !== "on") return;
+    return (result?: Radio) => {
+      const showing = slot.get().showing!;
+      const turn = showing.turn;
+      const radio = [...(turn.radio ?? [])];
+      if (result) radio.push(seal(JSON.stringify(result), secret()));
+      slot.update(thread => ({ ...thread, showing: { ...showing, turn: { ...turn, radio } } }));
+    };
+  }
+
   async function availableIn(slot: Slot): Promise<Availability> {
     const { game, showing } = slot.get();
     if (!game || !showing) return NONE;
@@ -305,16 +316,20 @@ export function table(config: () => TableConfig, saved: Saved) {
     const { turn } = showing;
     const all = due({ ...showing, pictures: showing.pictures && shows.pictures });
     const want = shows.sound ? all : { ...all, clip: false, voiced: false };
-    const media = turn.answer && (want.picture || want.clip || want.voiced) ? await availableIn(slot) : null;
+    const radio = want.voiced ? turn.radio?.flatMap(sealed => {
+      const data = unseal(sealed, secret());
+      return data ? [JSON.parse(data) as Radio] : [];
+    }) : undefined;
+    const media = turn.answer && (want.picture || want.clip || (want.voiced && !radio)) ? await availableIn(slot) : null;
     const forms = media?.forms ?? [];
     const picture = !found && want.picture
       ? want.picture.asked && forms.includes("painting") ? "painting" : forms.includes("pictures") ? "pictures" : null
       : null;
     const clip = want.clip && forms.includes("sound") ? { asked: turn.asked } : null;
-    const voiced = want.voiced && forms.includes("radio");
+    const voiced = want.voiced && (radio ? radio.length > 0 : forms.includes("radio"));
     const silent = want.voiced && !voiced ? media?.voiceNotice : undefined;
     const react = want.react && !found && !showing.availability?.refused.picture;
-    return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, react, clip, voiced, silent });
+    return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, react, clip, voiced, radio, silent });
   }
 
   /** Turns the player's pictures or sound off or on, or plays the place once, and says what they will get. */
@@ -498,7 +513,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     join: async (ctx: TurnContext, given: string, called?: string): Promise<Json> =>
       config().live ? NONE_TO_JOIN : play(ctx, (slot, seat) => withNews(slot, ctx, () => joinIn(slot, seat, ctx, given, called)), "fresh"),
     act: (wishes: Wish[], ctx: TurnContext) =>
-      play(ctx, (slot) => actLive(config().url, slot, wishes, ctx.abortSignal, opensIn(slot, ctx))),
+      play(ctx, (slot) => actLive(config().url, slot, wishes, ctx.abortSignal, opensIn(slot, ctx), radioIn(slot, ctx))),
     call: (tool: string, args: Json, ctx: TurnContext) =>
       play(ctx, (slot) => ask(config().url, slot, tool, args, ctx.abortSignal)),
     news: (ctx: TurnContext) => play(ctx, (slot) => newsLive(config().url, slot, ctx.abortSignal)),

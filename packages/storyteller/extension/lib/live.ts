@@ -9,10 +9,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
 import { callFor, departureItems, leftBehind, listedAction, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { newFiles } from "./files.ts";
+import { successful, type Radio } from "./turn-media.ts";
 import { restarted, saw, visibleTurn } from "./showing.ts";
 import type { Found } from "./world-files.ts";
 import { list, lookAt, NO_RULE, text, wayTo, type Scene } from "./view.ts";
 import { callGuest, isJson, type Json } from "./world.ts";
+
+type KeepRadio = (result?: Radio) => void;
 
 const NOT_IN = refuse("not-in-yet", "The player is not in this world yet. Let them in with the start tool.");
 const GONE = refuse("guest-gone", "The world no longer knows this guest. Tell the player, and offer to let them in as a new guest.");
@@ -273,7 +276,7 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
  * Tells what went on since the last call, then does the wishes in order in the place as it is now. It
  * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
-export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void): Promise<Json> {
+export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: KeepRadio): Promise<Json> {
   const { game, resultLost, recoverNews, scene: remembered, over, left: departed, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
@@ -324,7 +327,7 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
     }
     // Even in the dark, the world can judge a direction the look did not show.
     const direction = !call && /^go\s+(up|down|(?:north|south)(?:east|west)?|east|west)$/i.exec(wish.do.trim())?.[1]?.toLowerCase();
-    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens, initial ? now.recent : undefined);
+    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens, initial ? now.recent : undefined, radio);
     if (initial && (step.told === GONE || step.absent)) {
       return clean(slot, { ...(step.lost ?? step.told), notDone: wishes.map(wish => wish.do) }, met);
     }
@@ -349,21 +352,26 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
 }
 
 /** Follow up only on an explicit pending outcome. A lost reply may hide a completed action. */
-async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act"): Promise<{ value: Json } | { pending: true }> {
-  let request: Json = { key: randomUUID(), ...(tool === "play_act" ? { action } : action) };
+async function send(url: string, token: string, action: Json, signal?: AbortSignal, tool: "play_act" | "play_undo" = "play_act", radio?: KeepRadio): Promise<{ value: Json } | { pending: true }> {
+  const key = randomUUID();
+  let request: Json = { key, ...(tool === "play_act" ? { action } : action) };
   for (let tries = 0; tries < 2 && !signal?.aborted; tries++) {
     const reply = await callGuest(url, tool, { token, ...request }, signal);
-    if (!reply.reached) return { pending: true };
+    if (!reply.reached) break;
     const outcome = reply.value.outcome;
     if (!failed(reply.value) && isJson(outcome) && outcome.status === "pending") {
       if (tool === "play_act" && typeof outcome.retry === "string") request = { retry: outcome.retry };
-    } else return { value: reply.value };
+    } else {
+      radio?.(successful(reply.value) ? { key, action } : undefined);
+      return { value: reply.value };
+    }
   }
+  radio?.();
   return { pending: true };
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, catchUp?: Recent): Promise<{ absent?: boolean; drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
+async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, catchUp?: Recent, radio?: KeepRadio): Promise<{ absent?: boolean; drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
   const { scene, known: { names } } = slot.get();
   if (!call) {
     const seen = lookAt(scene!, wish.do);
@@ -374,7 +382,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   }
   if ("unclear" in call) return { told: { unmatched: wish.do, note: "Ask which choice the player means before acting." }, stop: true };
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
-  const sent = await send(url, game.token, { kind: call.kind, ...call.args }, signal);
+  const sent = await send(url, game.token, { kind: call.kind, ...call.args }, signal, "play_act", radio);
   if ("pending" in sent) {
     slot.update(({ showing, ...thread }) => ({
       ...thread, resultLost: true, scene: null, recoverNews: thread.recoverNews || Boolean(catchUp),
@@ -440,7 +448,7 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   }
   let recent: Recent = { since: [] };
   let lost: Json | undefined;
-  const refused = !["committed", "waiting", "waited"].includes(text(outcome.status));
+  const refused = !successful(value);
   if (isJson(value.look)) {
     const exit = game.gameId && call.kind === "go" ? text(call.args.exit) : undefined;
     const first = catchUp && { catchUp, boundary: actionBoundary(list(value.items), outcome, exit) };

@@ -1,11 +1,12 @@
 /** Sends a turn's words with their pictures and sound. The channel does the sending, and this asks the world. */
 
+import { setImmediate } from "node:timers/promises";
 import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
-import { readMedia } from "./turn-media.ts";
+import { actionRadio, RADIO_WAIT, readMedia, type Radio } from "./turn-media.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
 
@@ -120,10 +121,25 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   if (ticket.game && ticket.sending.length > 0 && hands.files) {
     work.push(passOn(ticket.game, ticket.sending, hands.files, (words) => hands.post(words)));
   }
-  if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, "sound", hands, voice)));
   const reason = ticket.silent;
-  if (voice && reason) work.push(quietly("explain missing sound", () => explainSilence(ticket.thread, reason, hands)));
-  if (voice && ticket.voiced) work.push(quietly("send a turn's clip", () => clip(ticket, "radio", hands, voice)));
+  if (voice && reason) work.push(quietly("explain missing sound", async () => {
+    await setImmediate();
+    await explainSilence(ticket.thread, reason, hands);
+  }));
+  if (voice && ticket.game && (ticket.clip || ticket.voiced)) {
+    work.push(queueSound(ticket.game.token, Boolean(ticket.radio), async deadline => {
+      const play = async (form: "sound" | "radio", move?: Radio) => {
+        if (Date.now() >= deadline) return;
+        const ready = await quietly("collect a clip", () => readClip(ticket, form, hands, deadline, move));
+        if (ready && Date.now() < deadline) await quietly("send a clip", () => voice(ready));
+      };
+      if (ticket.clip) await play("sound");
+      if (!ticket.voiced) return;
+      if (!ticket.radio) return play("radio");
+      await setImmediate();
+      for (const move of ticket.radio) await play("radio", move);
+    }));
+  }
   if (work.length === 0) {
     if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
     return;
@@ -159,9 +175,50 @@ async function explainSilence(thread: string, sentence: string, hands: Hands): P
   await hands.post(sentence);
 }
 
-async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice: NonNullable<Hands["voice"]>): Promise<void> {
+// A new sound request supersedes the guest's pending job. Queue only the
+// background work, including collection, so the next message can still play.
+const sounds = new Map<string, Promise<void>>();
+
+function queueSound(token: string, action: boolean, run: (deadline: number) => Promise<void>) {
+  const previous = sounds.get(token);
+  // Independent look requests still share the existing per-world polling pace.
+  if (!previous && !action) return run(Date.now() + RADIO_WAIT);
+
+  const expired = Promise.withResolvers<void>();
+  let timedOut = false;
+  const expire = () => {
+    timedOut = true;
+    expired.resolve();
+  };
+  let timer = previous ? setTimeout(expire, RADIO_WAIT).unref() : undefined;
+  const start = async () => {
+    if (timedOut) return;
+    // Collection and channel uploads get a full window after queueing.
+    clearTimeout(timer);
+    timer = setTimeout(expire, RADIO_WAIT).unref();
+    return Promise.race([run(Date.now() + RADIO_WAIT), expired.promise]);
+  };
+  // A queued ticket may expire before its predecessor finishes. Keep its
+  // place in the chain so later messages cannot bypass the active upload.
+  const tail = previous ? previous.then(start, start) : start();
+  sounds.set(token, tail);
+  const cleanup = () => {
+    clearTimeout(timer);
+    if (sounds.get(token) === tail) sounds.delete(token);
+  };
+  void tail.then(cleanup, cleanup);
+  return Promise.race([tail, expired.promise]);
+}
+
+async function readClip(ticket: Ticket, form: "sound" | "radio", hands: Hands, deadline: number, move?: Radio): Promise<Clip | undefined> {
   if (!ticket.game) return;
-  const result = await readMedia(ticket.game, form, ticket.thread).catch(async error => {
+  const action = move && await actionRadio(ticket.game, move, AbortSignal.timeout(Math.max(0, deadline - Date.now())));
+  if (action && !action.clip) {
+    if (action.notice) await explainSilence(ticket.thread, action.notice, hands);
+    return;
+  }
+  const clip = action?.clip;
+  const result = typeof clip === "object" ? clip : await readMedia(ticket.game, form, ticket.thread, clip, deadline).catch(async error => {
     if (form === "radio" && error instanceof ApiRefusal && error.reason && Object.hasOwn(MEDIA_REFUSAL_SENTENCES, error.reason)) {
       const sentence = MEDIA_REFUSAL_SENTENCES[error.reason as keyof typeof MEDIA_REFUSAL_SENTENCES];
       await explainSilence(ticket.thread, sentence, hands);
@@ -174,5 +231,5 @@ async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice
   }
   if (form === "radio") told.delete(ticket.thread);
   const { audio, words } = result;
-  await voice({ bytes: Buffer.from(audio.data, "base64"), type: audio.mimeType, name: nameOf(form === "sound" ? "place" : "turn", audio.mimeType), transcript: words });
+  return { bytes: Buffer.from(audio.data, "base64"), type: audio.mimeType, name: nameOf(form === "sound" ? "place" : "turn", audio.mimeType), transcript: words };
 }
