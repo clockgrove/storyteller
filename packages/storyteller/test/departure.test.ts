@@ -41,6 +41,7 @@ test("inventory-only arrivals and same-named items are matched by world id", () 
     things: [{ id: "key", name: "key" }, { id: "one", name: "lamp", description: "Tin." },
       { id: "two", name: "lamp", description: "Brass." }],
   }, {}, known, null);
+  before.scene.darkFloor = [{ id: "hidden", name: "coin" }];
   const after = readPlace({ place: { id: "b", name: "Yard" }, inventory: ["key", "one"] }, {}, before.known, null);
   assert.deepEqual(leftBehind(before.scene, before.known, after.scene, new Set(["one", "two"])), { place: "Hall", things: ["coin", "lamp (Brass)"] });
   assert.equal(leftBehind(before.scene, before.known, before.scene, new Set(["two"])), undefined);

@@ -24,14 +24,18 @@ const LOOK_FIRST = refuse("look-first", "The result of the last action was lost,
 const unknown = (value: Json) => value.error === "invalid-token" || value.status === 401;
 const failed = (value: Json) => value.ok === false || Boolean(value.error);
 
-/** A dark look still lists inventory. Keep floor sightings only until a lit look or a change of place. */
-function rememberFloor(before: Scene, after: Scene, dropped?: unknown) {
+/** Darkness alone cannot tell us whether another guest walked away with the light. */
+function rememberFloor(before: Scene, after: Scene, evidence: { dropped?: unknown; extinguished?: boolean; found?: Json[] } = {}) {
   if (!after.darkFloor || before.placeId !== after.placeId) return;
-  const seen = new Set(after.things.map(thing => thing.id));
-  const floor = before.things.filter(thing => !thing.carried || thing.id === dropped);
-  after.darkFloor = [...(before.darkFloor ?? []), ...floor]
-    .filter(({ id }) => !seen.has(id))
-    .map(({ id, name }) => ({ id, name }));
+  const floor = new Map((before.darkFloor ?? []).map(({ id, name }) => [id, name]));
+  for (const thing of before.things) {
+    if (thing.id === evidence.dropped || (evidence.extinguished && !thing.carried)) floor.set(thing.id, thing.name);
+  }
+  for (const item of evidence.found ?? []) {
+    if (text(item.id)) floor.set(text(item.id), text(item.name));
+  }
+  for (const thing of after.things) floor.delete(thing.id);
+  after.darkFloor = Array.from(floor, ([id, name]) => ({ id, name }));
 }
 
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
@@ -332,7 +336,11 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   const after = slot.get().scene;
   // A separate look after an action may have had no previous scene in the slot.
   const dropped = outcome.status === "committed" && call.kind === "carry" && call.args.act === "drop";
-  if (after) rememberFloor(scene!, after, dropped ? call.args.thingId : undefined);
+  if (after) rememberFloor(scene!, after, {
+    dropped: dropped ? call.args.thingId : undefined,
+    extinguished: outcome.status === "committed" && call.kind === "extinguish",
+    found,
+  });
   const went = outcome.status === "committed" && after && (call.kind === "go" || scene!.placeId !== after.placeId);
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;

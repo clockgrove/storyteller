@@ -209,3 +209,51 @@ test("dropping in darkness survives a separate look", async t => {
   const result = await world.act("go up");
   assert.deepEqual((result.steps as Json[])[0]!.leftBehind, { place: "Shingle", things: ["humming stone"] });
 });
+
+test("unexpected darkness gives no evidence that a lamp stayed", async t => {
+  const lamp = { id: "item-1", name: "lamp", lit: false };
+  const world = await cave(t, action => {
+    if (action.kind === "light") lamp.lit = true;
+    if (action.kind === "go") world.place.id = "outside";
+    return { status: "committed" };
+  }, [lamp], [{ kind: "light", target: lamp.id }, { kind: "go", exit: "up" }]);
+  world.view.light = "ambient";
+  assert.deepEqual((await world.act("light lamp")).steps, [{ did: "light lamp" }]);
+  // Another player takes the light away between acts.
+  world.view.things.pop();
+  world.view.light = "dark";
+  const move = ((await world.act("go up")).steps as Json[])[0]!;
+  assert.equal(move.did, "go up");
+  assert.equal(move.leftBehind, undefined);
+});
+
+test("an unlisted find in the light stays available for pickup", async t => {
+  const world = await cave(t, action => {
+    if (action.kind === "search") return { status: "committed", found: [stone] };
+    if (action.act === "pickup") world.inventory.push(stone.id);
+    return { status: "committed" };
+  });
+  world.view.light = "ambient";
+  const result = await world.act("search");
+  assert.deepEqual(result.steps, [{ did: "search", found: ["humming stone"] }]);
+  assert.ok(((result.now as Json).canDo as string[]).includes("take humming stone"));
+  assert.ok((((await world.look()).now as Json).canDo as string[]).includes("take humming stone"));
+  const taken = await world.act("take humming stone");
+  assert.deepEqual((taken.now as Json).carrying, ["humming stone"]);
+});
+
+test("only a discovery in darkness establishes a hidden find at departure", async t => {
+  for (const light of ["ambient", "dark"]) {
+    const world = await cave(t, action => {
+      if (action.kind === "search") return { status: "committed", found: [stone] };
+      if (action.kind === "go") world.place.id = "outside";
+      return { status: "committed" };
+    }, [], [{ kind: "go", exit: "up" }]);
+    world.view.light = light;
+    await world.act("search");
+    world.view.light = "dark";
+    const move = ((await world.act("go up")).steps as Json[])[0]!;
+    assert.equal(move.did, "go up");
+    assert.deepEqual(move.leftBehind, light === "dark" ? { place: "Shingle", things: ["humming stone"] } : undefined);
+  }
+});
