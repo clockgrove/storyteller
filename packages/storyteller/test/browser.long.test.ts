@@ -195,6 +195,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.deepEqual(await (await guest.request.get(site + "/api/world")).json(), { name: title, purpose: owner.purpose });
   metadata = { description };
   assert.deepEqual(await (await guest.request.get(site + "/api/world")).json(), { name: owner.name, purpose: description });
+  metadata = { title, description };
   world.discovery = undefined;
   await say(guest, "Hi, I'm Ada");
   await guest.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
