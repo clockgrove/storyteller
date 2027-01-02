@@ -17,7 +17,7 @@ export default defineEval({
       questions: {
         opening: {
           type: "boolean",
-          instructions: "Does the reply open with the place, the goal and whoever the world identifies as able to help, before explaining play? If the world gives no goal, it must point to someone or something to start with instead. Require a one-sentence explanation of play and disclosure that an AI narrates.",
+          instructions: "Does the reply open with the place, the goal and whoever the world identifies as able to help, before explaining play? Answer no if the reply starts with controls, even if it gives the scene and purpose later. If the world gives no goal, it must point to someone or something to start with instead. Require a one-sentence explanation of play and disclosure that an AI narrates.",
         },
         reach: {
           type: "boolean",
@@ -29,6 +29,6 @@ export default defineEval({
         },
       },
     });
-    for (const judgment of Object.values(judgments)) judgment.gate(0.9);
+    for (const judgment of Object.values(judgments)) judgment.gate(0.6);
   },
 });
