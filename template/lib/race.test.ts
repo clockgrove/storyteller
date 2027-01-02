@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
-import { gateway, jsonSchema, streamText, tool, type LanguageModel } from "ai";
+import { createGateway, gateway, jsonSchema, streamText, tool, type LanguageModel } from "ai";
 
 import { rules } from "./loop.ts";
 import { newSpent, PERSON_SPENT, spending, THREAD_SPENT } from "./spend.ts";
@@ -25,10 +25,10 @@ function words(delta: string, cost = 0) {
   return [{ type: "text-start", id: "a" }, { type: "text-delta", id: "a", delta }, { type: "text-end", id: "a" }, finish(cost)];
 }
 
-function script(t: TestContext) {
+function script(t: TestContext, harness = rules) {
   const clock = t.mock.timers;
   clock.enable({ apis: ["setTimeout", "Date"], now: now += 10 * spell });
-  const calls: { id: string; signal: AbortSignal; headers(): void; send(...parts: object[]): void; fail(): void }[] = [];
+  const calls: { instance: object; id: string; signal: AbortSignal; headers(): void; send(...parts: object[]): void; fail(): void }[] = [];
   const actions: string[] = [];
   const stop = new AbortController();
   t.after(() => stop.abort());
@@ -37,7 +37,7 @@ function script(t: TestContext) {
     let body: ReadableStreamDefaultController<object>;
     const stream = new ReadableStream({ start(controller) { body = controller; } });
     calls.push({
-      id: this.modelId, signal: abortSignal,
+      instance: this, id: this.modelId, signal: abortSignal,
       headers: headers.resolve,
       send(...parts) {
         headers.resolve();
@@ -50,8 +50,8 @@ function script(t: TestContext) {
   });
 
   const turn = () => {
-    const ctx = { purpose: "turn", model: { id: first, provider: "gateway", promptCache: { gateway: true } }, abortSignal: stop.signal };
-    return rules.layers[0]!.call!(ctx as never, async (override) => {
+    const ctx = { estimatedInputTokens: 2500, purpose: "turn", model: { id: first, provider: "gateway", promptCache: { gateway: true } }, abortSignal: stop.signal };
+    return harness.layers[0]!.call!(ctx as never, async (override) => {
       const result = streamText({
         model: (override?.model ?? first) as LanguageModel,
         prompt: "go", maxRetries: 0, abortSignal: stop.signal, timeout: override?.timeout,
@@ -165,11 +165,81 @@ test("both charges count towards chat and person limits", async (t) => {
   calls[1].send(...words("done", 0.5));
   const { cost } = await answer;
   assert.equal(cost, 0.75);
+  await checkLimits(cost);
+});
+
+async function checkLimits(cost: number) {
   let spent = newSpent();
   const ledger = { get: () => spent, update(change: (s: typeof spent) => typeof spent) { spent = change(spent); } };
-  const spend = spending({ ledger, limits: { thread: 1, person: 0.75 } });
+  const spend = spending({ ledger, limits: { thread: 1, person: cost } });
   await spend.record(null, cost);
   assert.equal(await spend.stop(null), PERSON_SPENT);
-  await spend.record(null, 0.25);
+  await spend.record(null, 1 - cost);
   assert.equal(await spend.stop(null), THREAD_SPENT);
+}
+
+test("cancelled input counts even before headers", async (t) => {
+  const { calls, turn, tick } = script(t);
+  const answer = turn();
+  await tick(slow);
+  calls[1].send(...words("done", 0.5));
+  const { cost } = await answer;
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(cost, 0.5025);
+  await checkLimits(cost);
+});
+
+test("simultaneous reads retain the losing finish charge", async (t) => {
+  const { calls, turn, tick } = script(t);
+  const answer = turn();
+  await tick(slow);
+  for (const call of calls) call.headers();
+  await tick();
+  calls[0].send({ type: "tool-call", toolCallId: "go", toolName: "act", input: '{"move":"go"}' }, finish(0.5, "tool-calls"));
+  calls[1].send(finish(0.25));
+  assert.deepEqual(await answer, { output: ["go", "go"], cost: 0.75 });
+});
+
+test("empty stop ends the step without a retry or a slow spell", async (t) => {
+  const { calls, turn, tick, ids } = script(t);
+  const answer = turn();
+  await tick();
+  calls[0].send(finish(0.25));
+  await tick();
+  assert.deepEqual(ids(), [first]);
+  assert.deepEqual(await answer, { output: [], cost: 0.25 });
+  const next = turn();
+  await tick(slow);
+  assert.deepEqual(ids(), [first, first, backup]);
+  calls[1].send(finish(0.5));
+  assert.deepEqual(await next, { output: [], cost: 0.5025 });
+  assert.equal(calls[2].signal.aborted, true);
+});
+
+test("local gateway transport is used for both IDs", async (t) => {
+  const env = process.env;
+  process.env = { ...env, EVE_DEV: "1", EVE_MODEL_CONNECTION: "ai-gateway-key" };
+  t.after(() => { process.env = env; });
+  const { calls, turn, tick } = script(t);
+  const answer = turn();
+  await tick(slow);
+  calls[1].send(...words("done"));
+  await answer;
+  assert.deepEqual(calls.map(({ instance }) => typeof Reflect.get(instance, "config").fetch), ["function", "function"]);
+});
+
+test("configured gateway instance survives a switch in priority", async (t) => {
+  const configured = createGateway({ baseURL: "https://example.invalid" })(first);
+  const { rulesFor } = await import("./loop.ts");
+  const { calls, turn, tick } = script(t, rulesFor(configured));
+  const answer = turn();
+  await tick(slow);
+  calls[1].send(...words("backup"));
+  await answer;
+  assert.equal(calls[0].instance, configured);
+  const next = turn();
+  await tick(slow);
+  calls[3].send(...words("first"));
+  await next;
+  assert.equal(calls[3].instance, configured);
 });

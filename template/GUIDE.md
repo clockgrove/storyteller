@@ -114,6 +114,8 @@ Change the first two amounts in `lib/spend.ts`. A chat that somehow reaches $2 s
 
 You can choose another model in `agent/agent.ts`. If it hasn't started to answer after 4 seconds, the backup in `lib/loop.ts` tries too. The first to answer wins and the other call is cancelled. If the backup wins, it goes first for up to 5 minutes under the same rule. Some models need credits you have bought.
 
+Both calls count toward the spending limits. If the gateway hasn't reported a price when the losing call is cancelled, the storyteller allows $1 per million estimated input tokens for that call. This estimate can differ from the bill.
+
 ## Add iMessage
 
 This uses [Linq](https://linqapp.com), which gives your app a phone number for iMessage and SMS. Linq has its own prices.
