@@ -93,7 +93,8 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
   slot.update(thread => ({
     ...thread, undoId, met: game?.gameId ? [...new Set([...thread.met, ...visitors])] : [],
     scene: problem ? null : scene, known, resultLost: false, over: false,
-    newsPosition: (thread.newsPosition ?? 0) + journal.length - (overlap + 1),
+    // An empty answer cannot establish a starting point for an older save.
+    ...(last && { newsPosition: (thread.newsPosition ?? 0) + journal.length - (overlap + 1) }),
     lastNews: last ? newsMark(last) : thread.lastNews, recoverNews: undefined,
   }));
   return { recent, problem };
@@ -143,7 +144,7 @@ const clean = (slot: Slot, value: Json, before: Record<string, string>): Json =>
 
 function fresh(slot: Slot) {
   const { showing, files } = slot.get();
-  return { ...newThread(), showing: restarted(showing), files: files && newFiles() };
+  return { ...newThread(), newsPosition: 0, showing: restarted(showing), files: files && newFiles() };
 }
 
 /** Admission stands even when the world cannot describe the first view. */
@@ -185,7 +186,7 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
   if (slot.get().left) {
     return { refused: refuse("left-world", "The player left this world. Ask if they want to come back. If they do, use the return tool to bring them back as the same guest.") };
   }
-  const { recoverNews, newsPosition = 0, lastNews, known } = slot.get();
+  const { recoverNews, newsPosition, lastNews, known } = slot.get();
   const reply = await callGuest(url, "play_look", { token: game.token }, signal);
   if (!reply.reached) return { refused: UNREACHABLE };
   if (unknown(reply.value)) {
@@ -198,32 +199,39 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
   }
   if (failed(reply.value)) return { refused: refuse("world-refused", text(reply.value.reason) || "The world would not answer just now. Tell the player.") };
   if (!isJson(reply.value.look)) return { refused: UNREACHABLE };
+  // A key cannot tell us if the action reached the world. Only read the journal.
+  const stream = recoverNews && newsPosition !== undefined
+    ? await callGuest(url, "play_view_perceptions", { token: game.token, after: newsPosition }, signal)
+    : undefined;
+  if (stream && (!stream.reached || !Array.isArray(stream.value.items))) {
+    // The look consumed newer events. Deliver them with the gap, in order, on the next read.
+    const { recent, problem } = takeIn(slot, reply.value.look, { ...reply.value, items: [] }, undefined, full);
+    slot.update(thread => ({ ...thread, resultLost: true, recoverNews: true }));
+    recent.missed = ["The world could not recover news from the lost answer. Look again.", ...recent.missed ?? []];
+    return problem ? { refused: { ...recent, ...problem } } : { recent };
+  }
   const { recent, problem } = takeIn(slot, reply.value.look, reply.value, undefined, full);
-  if (recoverNews) {
-    // A key cannot tell us if the action reached the world. Only read the journal.
-    const stream = await callGuest(url, "play_view_perceptions", { token: game.token, after: newsPosition }, signal);
-    if (stream.reached && Array.isArray(stream.value.items)) {
-      const history = list(stream.value.items);
-      const observed = list(reply.value.items);
-      const fresh = observed[0];
-      const boundary = fresh && newsMark(fresh);
-      const end = boundary ? history.findIndex(item => newsMark(item) === boundary) : -1;
-      const page = end >= 0 ? history.slice(0, end) : history;
-      const items = page.slice(page.findLastIndex(item => newsMark(item) === lastNews) + 1);
-      const last = items.at(-1);
-      // Leave events after the look for the next turn, even if the stream saw them.
-      const next = stream.value.next;
-      const throughLook = typeof next === "number" && Number.isSafeInteger(next)
-        ? next - (history.length - page.length) : newsPosition + page.length;
-      slot.update(thread => ({
-        ...thread, newsPosition: throughLook + observed.length,
-        lastNews: last && !fresh ? newsMark(last) : thread.lastNews,
-      }));
-      const earlier = shorten(readNews({ items }, slot.get().scene ?? undefined, known.names));
-      Object.assign(recent, together(earlier, recent));
-    } else {
-      recent.missed = ["The world could not recover news from the lost answer.", ...recent.missed ?? []];
-    }
+  if (recoverNews && newsPosition === undefined) {
+    recent.missed = ["This saved game has no news position. Some news from the lost answer may be missing.", ...recent.missed ?? []];
+  } else if (stream?.reached && newsPosition !== undefined) {
+    const history = list(stream.value.items);
+    const observed = list(reply.value.items);
+    const fresh = observed[0];
+    const boundary = fresh && newsMark(fresh);
+    const end = boundary ? history.findIndex(item => newsMark(item) === boundary) : -1;
+    const page = end >= 0 ? history.slice(0, end) : history;
+    const items = page.slice(page.findLastIndex(item => newsMark(item) === lastNews) + 1);
+    const last = items.at(-1);
+    // Leave events after the look for the next turn, even if the stream saw them.
+    const next = stream.value.next;
+    const throughLook = typeof next === "number" && Number.isSafeInteger(next)
+      ? next - (history.length - page.length) : newsPosition + page.length;
+    slot.update(thread => ({
+      ...thread, newsPosition: throughLook + observed.length,
+      lastNews: last && !fresh ? newsMark(last) : thread.lastNews,
+    }));
+    const earlier = shorten(readNews({ items }, slot.get().scene ?? undefined, known.names));
+    Object.assign(recent, together(earlier, recent));
   }
   return problem ? { refused: { ...recent, ...problem } } : { recent };
 }

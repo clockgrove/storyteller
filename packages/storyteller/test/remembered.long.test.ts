@@ -120,6 +120,7 @@ test("remembered moves use one request, keep prior news and recover without repl
   }
   offline = false;
   historyOffline = false;
+  assert.deepEqual((await lookLive(url, player)).since, []);
 
   await actLive(url, other, [{ do: "say: before interruption" }]);
   calls.length = 0;
@@ -127,9 +128,29 @@ test("remembered moves use one request, keep prior news and recover without repl
   const interrupted = await actLive(url, player, [{ do: "go south" }], interrupt.signal);
   interrupt = undefined;
   assert.equal((interrupted.steps as Json[])[0]!.error, "result-lost");
+  assert.deepEqual(calls.splice(0), ["play_act"]);
+  await actLive(url, other, [{ do: "go south" }]);
+  await actLive(url, other, [{ do: "say: during outage" }]);
+  calls.length = 0;
+  historyOffline = true;
+  const pending = await lookLive(url, player);
+  assert.ok(pending.missed);
+  assert.deepEqual(pending.since, []);
+  historyOffline = false;
   const after = await lookLive(url, player);
   assert.equal((after.now as Json).place, "Lighthouse hall");
-  assert.deepEqual((after.since as Json[]).filter(item => item.words).map(item => item.words), ["before interruption"]);
-  assert.deepEqual(calls, ["play_act", "play_look", "play_view_perceptions"]);
+  assert.deepEqual((after.since as Json[]).filter(item => item.words).map(item => item.words), ["before interruption", "during outage"]);
+  assert.deepEqual(calls, ["play_look", "play_view_perceptions", "play_look", "play_view_perceptions"]);
   assert.deepEqual((await lookLive(url, player)).since, []);
+
+  // A saved scene from before journal tracking has already delivered its history.
+  player.update(({ newsPosition, lastNews, ...saved }) => saved);
+  calls.length = 0;
+  lose = 2;
+  assert.equal(((await act("go north")).steps as Json[])[0]!.error, "result-lost");
+  const restored = await lookLive(url, player);
+  assert.equal(restored.error, undefined);
+  assert.deepEqual(restored.since, []);
+  assert.ok(restored.missed);
+  assert.deepEqual(calls, ["play_act", "play_act", "play_look"]);
 });
