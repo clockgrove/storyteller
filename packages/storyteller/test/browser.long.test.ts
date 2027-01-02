@@ -155,8 +155,8 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
       await document.fonts.ready;
       const root = document.documentElement;
       const chat = document.querySelector(".messages")!;
-      return Array.from(document.fonts).some(font => font.family === "Literata" && font.status === "loaded") &&
-        getComputedStyle(document.body).fontFamily.startsWith("Literata") &&
+      return Array.from(document.fonts).some(font => font.family.includes("Literata Variable") && font.status === "loaded") &&
+        getComputedStyle(document.body).fontFamily.includes("Literata Variable") &&
         root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight &&
         chat.scrollWidth <= chat.clientWidth && chat.scrollHeight <= chat.clientHeight;
     }), true);
