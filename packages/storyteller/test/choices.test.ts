@@ -32,7 +32,10 @@ test("Both lists offer named choices and send exactly the selected action", () =
       const scene = read(may);
       const shown = showPlace(scene, newKnown(), true);
       const offers = [...(shown.canDo as string[] ?? []), ...(shown.alwaysThere as string[] ?? [])];
-      assert.ok(offers.includes(label) || offers.includes(label.replace(/: .*/, "")) || offers.includes(label.split(" ")[0]), label);
+      if ("text" in fields && may.act.length) {
+        assert.deepEqual(shown.onlyOnRequest, [label]);
+        assert.ok(!offers.includes(label), label);
+      } else assert.ok(offers.includes(label) || offers.includes(label.replace(/: .*/, "")) || offers.includes(label.split(" ")[0]), label);
       assert.deepEqual(callFor(scene, label), { kind, args: { ...args, ...fields } }, label);
     }
   }
@@ -69,7 +72,7 @@ test("Only words the world has ready wait until they are asked for", () => {
     inputs: [{ kind: "attempt" }],
   });
   const { onlyOnRequest, canDo } = showPlace(scene, newKnown(), true);
-  assert.deepEqual(onlyOnRequest, ["try: open the gate with the key"]);
+  assert.deepEqual(onlyOnRequest, ["try: open the gate with the key", "talk to Ann: Open sesame"]);
   assert.ok((canDo as string[]).includes("go arch") && (canDo as string[]).includes("view or play lamp"));
 });
 

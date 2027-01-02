@@ -73,7 +73,12 @@ function fresh(slot: Slot) {
 function welcome(slot: Slot, look: Json, value: Json, returning = false): Json {
   const { recent, problem } = takeIn(slot, look, value);
   const guidance = returning && !problem ? {} : { howTo: value.howTo };
-  return { ...recent, ...guidance, ...(problem ?? show(slot, true)) };
+  // Ending conditions can give away a puzzle. Only the game's public introduction belongs here.
+  const goals = list(value.goals).flatMap(({ game }) =>
+    isJson(game) && typeof game.name === "string" && typeof game.about === "string"
+      ? [{ game: { name: game.name, about: game.about } }]
+      : []);
+  return { ...recent, ...guidance, ...(goals.length ? { goals } : {}), ...(problem ?? show(slot, true)) };
 }
 
 /** Joins as a new guest, or as the same one again when `game` is given. A return keeps the private world id. */
@@ -181,7 +186,9 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
       if (way.length === 0) steps.push({ note: `The player is already there: ${scene.place}.` });
       continue;
     }
-    const step = await one(url, slot, game, wish, call, signal, opens);
+    // Even in the dark, the world can judge a direction the look did not show.
+    const direction = !call && /^go\s+(up|down|(?:north|south)(?:east|west)?|east|west)$/i.exec(wish.do.trim())?.[1]?.toLowerCase();
+    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens);
     steps.push(step.told);
     left.shift();
     lost = step.lost;
