@@ -56,7 +56,7 @@ const NO_SOUND = "No sound came from the world just now.";
 const NAMES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "audio/mpeg": "mp3", "audio/mp4": "m4a" };
 const nameOf = (what: string, type: string) => `${what}.${NAMES[type] ?? type.split("/")[1]}`;
 
-/** The newest turn in each thread with work still going, so a painting that comes after the next message is dropped. */
+/** The newest turn in each thread with work still going, for current-place requests and text delivery. */
 const newest = new Map<string, Ticket>();
 /** Threads told why their clips don't come, until one comes again. */
 const told = new Set<string>();
@@ -78,7 +78,7 @@ const quietly = async <T>(what: string, run: () => Promise<T>): Promise<T | null
 export async function deliver({ text, ticket: sealed, secret }: Reply, hands: Hands, later: (work: Promise<unknown>) => void): Promise<void> {
   const ticket = sealed && secret ? await quietly("read its own ticket", async () => openTicket(sealed, secret)) : null;
   if (!ticket) return void (await hands.post(text));
-  return send(ticket, text, hands, later);
+  return send(ticket, text, hands, later, "text");
 }
 
 /** Check the sealed thread before asking the world for anything. The sender comes from the app's own authentication. */
@@ -94,12 +94,12 @@ export function deliveryFor(sealed: string, secret: string, sender: Sender, sess
   if (!ticket || ticket.thread !== `storyteller:game:${live ? "live-" : ""}${seat}:${sessionId}`) return null;
   return async (hands: Hands) => {
     const work: Promise<unknown>[] = [];
-    await send(ticket, "", hands, job => work.push(job));
+    await send(ticket, "", hands, job => work.push(job), "browser");
     await Promise.all(work);
   };
 }
 
-async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Promise<unknown>) => void) {
+async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Promise<unknown>) => void, channel: "text" | "browser") {
   newest.set(ticket.thread, ticket);
   const reaction = ticket.react && hands.react ? quietly("react", () => hands.react!()) : null;
   // The world opens a found file only until the player's next action, so it is asked for before anything else.
@@ -113,7 +113,8 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   if (ticket.picture === "painting") {
     work.push(quietly("send a painting", async () => {
       const painting = await pictureFor(ticket);
-      if (painting && newest.get(ticket.thread) === ticket) await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
+      // The browser attaches this stream to its original reply. A text would land at the end.
+      if (painting && (channel === "browser" || newest.get(ticket.thread) === ticket)) await hands.post(painting.alt.startsWith(AI_MADE) ? AI_MADE : "", painting);
     }));
   }
   const voice = hands.voice?.bind(hands);
@@ -159,12 +160,14 @@ async function foundIn({ game, found }: Ticket): Promise<{ picture: Picture; rec
     : { recording: { bytes, type, name: nameOf("recording", type), transcript: found.words } };
 }
 
-async function pictureFor({ game, picture }: Ticket): Promise<Picture | null> {
+async function pictureFor(ticket: Ticket): Promise<Picture | null> {
+  const { game, picture } = ticket;
   if (!game || !picture) return null;
   const painting = picture === "painting" ? await readMedia(game, picture) : null;
-  // The world gives no painting when one fails its check. Its drawing of the place always tells the truth.
-  const { image, words } = painting?.image ? painting : await readMedia(game, "pictures");
-  if (!image) return null;
+  // A second request draws the place as it is now, which may belong to a newer turn.
+  if (!painting?.image && newest.get(ticket.thread) !== ticket) return null;
+  const { image, words, place } = painting?.image ? painting : await readMedia(game, "pictures");
+  if (!image || (ticket.place && place && ticket.place !== place)) return null;
   const name = nameOf(painting?.image ? "painting" : "place", image.mimeType);
   return { bytes: Buffer.from(image.data, "base64"), type: image.mimeType, alt: words, name };
 }

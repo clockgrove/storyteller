@@ -13,7 +13,7 @@ import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { available, type Radio, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
 import { seal, unseal } from "./seal.ts";
-import { due, newShowing, opened } from "./showing.ts";
+import { due, newShowing, opened, picturePlace } from "./showing.ts";
 import { sealTicket, withTicket, type Ticket } from "./ticket.ts";
 import type { Found, GameAt } from "./world-files.ts";
 import type { Json } from "./world.ts";
@@ -329,7 +329,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     const voiced = want.voiced && (radio ? radio.length > 0 : forms.includes("radio"));
     const silent = want.voiced && !voiced ? media?.voiceNotice : undefined;
     const react = want.react && !found && !showing.availability?.refused.picture;
-    return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, react, clip, voiced, radio, silent });
+    return pack({ ...own, game: picture || clip || voiced ? gameAt(slot) : own.game, picture, place: picture ? picturePlace(turn.answer) : undefined, react, clip, voiced, radio, silent });
   }
 
   /** Turns the player's pictures or sound off or on, or plays the place once, and says what they will get. */
