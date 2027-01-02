@@ -6,7 +6,7 @@ import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
-import { readMedia, type Radio } from "./turn-media.ts";
+import { actionRadio, RADIO_WAIT, readMedia, type Radio } from "./turn-media.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
 
@@ -121,26 +121,24 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   if (ticket.game && ticket.sending.length > 0 && hands.files) {
     work.push(passOn(ticket.game, ticket.sending, hands.files, (words) => hands.post(words)));
   }
-  if (voice && ticket.clip) work.push(quietly("send a clip", async () => {
-    const ready = await readClip(ticket, "sound", hands);
-    if (ready) await voice(ready);
-  }));
   const reason = ticket.silent;
   if (voice && reason) work.push(quietly("explain missing sound", async () => {
     await setImmediate();
     await explainSilence(ticket.thread, reason, hands);
   }));
-  if (voice && ticket.voiced) {
-    work.push((async () => {
-      // Collect together under the world's shared polling limit. Send in action order even if a later clip is ready first.
-      if (ticket.radio) await setImmediate();
-      const turns = [...new Set(ticket.radio ?? [undefined])].map(move =>
-        quietly("collect a turn's clip", () => readClip(ticket, "radio", hands, move)));
-      for (const turn of turns) {
-        const ready = await turn;
-        if (ready) await quietly("send a turn's clip", () => voice(ready));
-      }
-    })());
+  if (voice && ticket.game && (ticket.clip || ticket.voiced)) {
+    work.push(queueSound(ticket.game.token, async deadline => {
+      const play = async (form: "sound" | "radio", move?: Radio) => {
+        if (Date.now() >= deadline) return;
+        const ready = await quietly("collect a clip", () => readClip(ticket, form, hands, deadline, move));
+        if (ready) await quietly("send a clip", () => voice(ready));
+      };
+      if (ticket.clip) await play("sound");
+      if (!ticket.voiced) return;
+      if (!ticket.radio) return play("radio");
+      await setImmediate();
+      for (const move of ticket.radio) await play("radio", move);
+    }));
   }
   if (work.length === 0) {
     if (newest.get(ticket.thread) === ticket) newest.delete(ticket.thread);
@@ -177,9 +175,29 @@ async function explainSilence(thread: string, sentence: string, hands: Hands): P
   await hands.post(sentence);
 }
 
-async function readClip(ticket: Ticket, form: "sound" | "radio", hands: Hands, move?: Radio): Promise<Clip | undefined> {
+// A new sound request supersedes the guest's pending job. Queue only the
+// background work, including collection, so the next message can still play.
+const sounds = new Map<string, Promise<void>>();
+
+function queueSound(token: string, run: (deadline: number) => Promise<void>) {
+  const deadline = Date.now() + RADIO_WAIT;
+  const previous = sounds.get(token);
+  const work = previous ? previous.then(() => run(deadline)) : run(deadline);
+  sounds.set(token, work);
+  return work.finally(() => {
+    if (sounds.get(token) === work) sounds.delete(token);
+  });
+}
+
+async function readClip(ticket: Ticket, form: "sound" | "radio", hands: Hands, deadline: number, move?: Radio): Promise<Clip | undefined> {
   if (!ticket.game) return;
-  const result = typeof move === "object" ? move : await readMedia(ticket.game, form, ticket.thread, move).catch(async error => {
+  const action = move && await actionRadio(ticket.game, move, AbortSignal.timeout(Math.max(0, deadline - Date.now())));
+  if (action && !action.clip) {
+    if (action.notice) await explainSilence(ticket.thread, action.notice, hands);
+    return;
+  }
+  const clip = action?.clip;
+  const result = typeof clip === "object" ? clip : await readMedia(ticket.game, form, ticket.thread, clip, deadline).catch(async error => {
     if (form === "radio" && error instanceof ApiRefusal && error.reason && Object.hasOwn(MEDIA_REFUSAL_SENTENCES, error.reason)) {
       const sentence = MEDIA_REFUSAL_SENTENCES[error.reason as keyof typeof MEDIA_REFUSAL_SENTENCES];
       await explainSilence(ticket.thread, sentence, hands);
