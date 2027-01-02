@@ -1,5 +1,5 @@
 import timers from "node:timers/promises";
-import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
+import { ApiRefusal, MEDIA_REFUSAL_SENTENCES, mediaTextMetadata, WorldClient, type TurnMediaForm, type TurnMediaRequest } from "@clockgrove/client";
 
 import { picturePlace } from "./showing.ts";
 import { callGuest, isJson, type Json } from "./world.ts";
@@ -17,6 +17,27 @@ const NO_MEDIA = "This world sends no pictures or sound here, so it comes in wor
 const inWords = (why: string): Availability => ({ forms: [], refused: Object.fromEntries(KINDS.map(kind => [kind, why])) });
 export const NONE = inWords(NO_MEDIA);
 export const UNASKED = inWords("The world couldn't be asked for pictures and sound just now, so it comes in words. They can ask again in a minute.");
+
+// The SDK rejects the entire response if optional facts fail decoding. Discard
+// only that field before the SDK validates the rest, including the image.
+function checkFacts(reply: unknown) {
+  if (!isJson(reply) || !Array.isArray(reply.content)) return;
+  for (const part of reply.content) {
+    if (!isJson(part) || part.type !== "text" || !isJson(part._meta) || !("facts" in part._meta)) continue;
+    const meta = part._meta;
+    if (typeof meta.alt !== "string") {
+      delete part._meta;
+      continue;
+    }
+    try {
+      const decoded = mediaTextMetadata(meta, "_meta");
+      const light = "facts" in decoded && decoded.facts?.lightLeft;
+      if (light && (light.left < 0 || light.capacity <= 0 || light.left > light.capacity || !light.name.trim())) delete meta.facts;
+    } catch {
+      delete meta.facts;
+    }
+  }
+}
 
 async function visitor(at: GameAt, signal: AbortSignal, painting = false) {
   const scope = await scopeOf(at, signal);
@@ -36,6 +57,14 @@ async function visitor(at: GameAt, signal: AbortSignal, painting = false) {
       // The SDK exposes the refusal status but drops Retry-After.
       if (response.status === 429 || response.status === 503) {
         slowDown(at.mcp, response.headers.get("retry-after"));
+      }
+      if (response.ok && endpoint.pathname.endsWith("/visitors/turn")) {
+        const json = response.json.bind(response);
+        response.json = async () => {
+          const reply = await json();
+          checkFacts(reply);
+          return reply;
+        };
       }
       return response;
     },
@@ -99,7 +128,10 @@ export async function actionRadio(at: GameAt, move: Radio, signal: AbortSignal):
   return { notice };
 }
 
+type Description = Extract<ReturnType<typeof mediaTextMetadata>, { alt: string }>;
+
 export interface MediaParts {
+  facts?: Description["facts"];
   pending?: () => Promise<MediaParts>;
   place?: string | undefined;
   image?: { mimeType: string; data: string };
@@ -216,14 +248,21 @@ export async function readMedia(at: GameAt, form: TurnMediaForm, thread: string,
 
 type Guest = Awaited<ReturnType<typeof visitor>>;
 function parts(content: Awaited<ReturnType<Guest["read"]>>["content"], place?: string): MediaParts {
-  // The world pairs a description with the following image. A fallback drawing
-  // can have a separate status before that pair, even within a painting reply.
   const image = content.find(part => part.type === "image");
-  const description = image && content[content.indexOf(image) - 1];
+  const index = image ? content.indexOf(image) : -1;
+  const before = content[index - 1];
+  const after = image && content[index + 1];
+  // Older drawings pair a leading description with the image. A painting
+  // can put it after the image. The SDK’s _meta.alt summarizes facts.
+  const description = before?.type === "text" ? before : undefined;
+  const following = after?.type === "text" ? after : undefined;
+  const metadata = following?._meta && "alt" in following._meta ? following._meta : description?._meta;
+  const meta = metadata && "alt" in metadata ? metadata : undefined;
   return {
     image,
+    facts: meta?.facts,
     place,
     audio: content.find(part => part.type === "audio"),
-    words: image ? (description?.type === "text" ? description.text : "") : content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
+    words: image ? (description?.text || following?.text || "") : content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"),
   };
 }
