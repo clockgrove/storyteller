@@ -132,11 +132,11 @@ World call failed tool=play_look elapsedMs=1602 http=503
 
 - **Network** — For `ENOTFOUND`, check the host in `WORLD_URL` and its DNS records. For `ECONNREFUSED`, check that the world is running and listening on the right port. For a dropped socket, check the world and proxy logs for restarts or closed connections.
 - **HTTP or world status** — For 5xx, check the world’s logs and availability at the same time. For 4xx, check the endpoint, access rules and any world code. For example, `invalid-token` means the world no longer accepts that guest. Unrecognized codes appear as `unknown`. Keep tokens and player messages private.
-- **Timeout** — Check the world’s response times and load. The app never retries a timed-out request.
+- **Timeout** — Check the world’s response times and load. The app waits up to 45 seconds per guest call, including a look while the world catches up. Starting a game (`play_start`) gets 60 seconds per call. Connection setup has its own 20-second limit.
 - **Aborted** — The app cancelled the call. Check the app logs for an interrupted turn. The app does not retry it.
 - **Missing result or protocol error** — For example, `missing=look` means the reply lacked a usable view. Check that the URL points to the intended MCP endpoint and the deployed world supports the tool’s reply format.
 
-After a network failure or a 5xx response, the app immediately repeats `play_look` or a keyed `play_act` or `play_undo` once. The world uses the same key and arguments to return the original result without acting twice. A pending answer and a lost reply share that one repeat. Other calls get a retry only when the connection was refused or the name lookup failed before sending.
+After a network failure or a 5xx response, the app immediately repeats `play_look` or a keyed `play_act` or `play_undo` once. The world uses the same key and arguments to return the original result without acting twice. If the app runs out of time waiting for a keyed move, it repeats the move once with the same key and arguments. A timeout reported by the world itself ends the call. A pending answer (using the world’s retry token when supplied), a lost reply and a client timeout share that one repeat. If the result is still unknown, the player must look before acting again. Other calls get a retry only when the connection was refused or the name lookup failed before sending.
 
 ## Live worlds
 

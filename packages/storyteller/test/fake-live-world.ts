@@ -183,7 +183,7 @@ export async function liveWorld(referrals: (Json | null)[] = [], guestToken = ()
     if (method !== "tools/call") return send({ error: { code: -32601, message: "Method not found" } });
     world.calls.push(params);
     const planned = world.next[0]?.tool === params.name ? world.next.shift() : undefined;
-    if (planned?.what === "before") planned.then?.();
+    planned?.then?.();
     const value = { ...answer(params.name, params.arguments ?? {}) };
     if (planned?.what === "lose-answer") return void request.socket.destroy();
     if (planned?.what === "pending-talk") {
