@@ -36,6 +36,7 @@ export interface FakeCave {
   onRadio?: () => void;
   /** Paintings fail their check. */
   unpainted?: boolean;
+  noDrawing?: boolean;
   redirect?: string;
   /** What players bring, or null in a world with no tools for it. */
   files: FakeFiles | null;
@@ -248,6 +249,7 @@ export async function fakeCave(maximum = 2): Promise<FakeCave> {
         cave.turns.push({ form: turnMedia });
         if (cave.redirect) return void response.writeHead(307, { location: cave.redirect }).end();
         if (turnMedia === "painting") await cave.painting;
+        if (turnMedia === "pictures" && cave.noDrawing) return send(200, { version: 1, answer: current, content: [] });
         const status = cave.failures[turnMedia];
         if (status) return send(status, { error: "unavailable", reason: turnMedia === "radio" ? cave.media?.refused.voice : undefined });
         return send(200, { version: 1, answer: current, content: turnMedia === "painting" && cave.unpainted ? UNPAINTED : prepared(turnMedia, current) });

@@ -15,6 +15,8 @@ export interface Ticket {
   thread: string;
   place?: string | undefined;
   picture: "pictures" | "painting" | null;
+  /** The world also offers drawings for this painting. */
+  canDraw?: boolean;
   react: boolean;
   clip: { asked: boolean } | null;
   voiced: boolean;

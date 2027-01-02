@@ -27,7 +27,7 @@ beforeEach(() => {
   cave.mediaRequests = [];
   cave.media = { refused: {} };
   cave.settingsStatus = undefined;
-  Object.assign(cave, { turns: [], failures: {}, painting: Promise.resolve(), unpainted: false });
+  Object.assign(cave, { turns: [], failures: {}, painting: Promise.resolve(), unpainted: false, noDrawing: false });
 });
 
 type Sent = { words?: string; picture?: Picture; voice?: Clip; reaction?: true };
@@ -409,45 +409,90 @@ test("a painting that comes after the player's next message is dropped", async (
   assert.deepEqual((await ada.says(ada.look)).then, [], "nor a drawing in its place when the world says so");
 });
 
-test("a stale browser painting cannot retry after an action before the next media request", async t => {
-  const chat = "same-room";
-  const ada = phone({}, chat);
-  const ctx = (turn: number) => ({ ...from(sender, turn, chat), conversation: { channel: { kind: "channel:phone" } } });
-  const first = await ada.start(ctx(1));
-  const held = Promise.withResolvers<void>();
-  cave.painting = held.promise;
-  cave.unpainted = true;
-  const pending = deliveryFor(ticketIn(first)!, SECRET, sender, chat, false)!(ada.hands);
-  await t.waitFor(() => cave.turns.some(turn => turn.form === "painting"));
-  await ada.act("light lantern")(ctx(2));
-  held.resolve();
-  await pending;
-  assert.equal(cave.games.at(-1)!.lit, true);
-  assert.deepEqual(cave.turns.map(turn => turn.form), ["painting"]);
-  assert.deepEqual(ada.sent.flatMap(item => item.picture ?? []), []);
-});
-
-test("a stale painting cannot request a substitute or show a later place", async t => {
-  const chat = "late-picture";
+function browserPhone(chat: string) {
   const ada = phone({}, chat);
   const browser = (told: Json) => deliveryFor(ticketIn(told)!, SECRET, sender, chat, false)!(ada.hands);
   const ctx = (turn: number) => ({ ...from(sender, turn, chat), conversation: { channel: { kind: "channel:phone" } } });
+  return { ada, browser, ctx };
+}
+
+test("browser drawing fallback starts before a later action in the same room", async t => {
+  const { ada, browser, ctx } = browserPhone("same-room");
   const first = await ada.start(ctx(1));
   const held = Promise.withResolvers<void>();
   cave.painting = held.promise;
   cave.unpainted = true;
   const pending = browser(first);
-  await t.waitFor(() => cave.turns.some(turn => turn.form === "painting"));
-  const move = await ada.act("go mouth")(ctx(2));
-  await browser(move);
-  held.resolve();
-  await pending;
+  try {
+    await t.waitFor(() => assert.equal(cave.turns.length, 2));
+    assert.deepEqual(cave.turns.map(turn => turn.form).sort(), ["painting", "pictures"]);
+    await ada.act("light lantern")(ctx(2));
+  } finally {
+    held.resolve();
+    await pending;
+  }
+  assert.equal(cave.games.at(-1)!.lit, true);
+  assert.equal(cave.turns.length, 2);
+  assert.deepEqual(ada.sent.flatMap(item => item.picture?.alt ?? []), ["A drawing of the hut."]);
+});
+
+test("browser painting wins even when the drawing was requested while it was pending", async t => {
+  const { ada, browser, ctx } = browserPhone("both");
+  const held = Promise.withResolvers<void>();
+  cave.painting = held.promise;
+  const pending = browser(await ada.start(ctx(1)));
+  try {
+    await t.waitFor(() => assert.ok(cave.turns.some(turn => turn.form === "pictures")));
+  } finally {
+    held.resolve();
+    await pending;
+  }
+  assert.deepEqual(ada.sent.flatMap(item => item.picture?.alt ?? []), ["Made by AI. A painting of the hut."]);
+});
+
+test("browser drawing place and painting place must match the original message", async t => {
+  const { ada, browser, ctx } = browserPhone("late-picture");
+  const first = await ada.start(ctx(1));
+  const held = Promise.withResolvers<void>();
+  cave.painting = held.promise;
+  cave.unpainted = true;
+  const pending = browser(first);
+  try {
+    await t.waitFor(() => assert.equal(cave.turns.length, 2));
+    await browser(await ada.act("go mouth")(ctx(2)));
+  } finally {
+    held.resolve();
+    await pending;
+  }
+  assert.deepEqual(ada.sent.flatMap(item => item.picture?.alt ?? []), ["A drawing of the mouth.", "A drawing of the hut."]);
   // Even the first request can reach the world after the move.
+  ada.sent.length = 0;
   await browser(first);
-  assert.deepEqual(cave.turns.map(turn => turn.form), ["painting", "pictures", "painting"]);
+  assert.deepEqual(cave.turns.map(turn => turn.form).sort(), ["painting", "painting", "pictures", "pictures", "pictures"]);
   cave.unpainted = false;
   await browser(first);
-  assert.deepEqual(ada.sent.flatMap(item => item.picture?.alt ?? []), ["A drawing of the mouth."]);
+  assert.deepEqual(ada.sent, [{ words: "" }, { words: "" }]);
+});
+
+test("browser without images leaves the message alone", async () => {
+  cave.unpainted = cave.noDrawing = true;
+  const { ada, browser, ctx } = browserPhone("empty");
+  await browser(await ada.start(ctx(1)));
+  assert.deepEqual(ada.sent, [{ words: "" }]);
+});
+
+test("painting alone or by text makes no speculative drawing request", async () => {
+  cave.media!.forms = ["painting"];
+  cave.unpainted = true;
+  const { ada, browser, ctx } = browserPhone("painting-only");
+  await browser(await ada.start(ctx(1)));
+  assert.deepEqual(ada.sent, [{ words: "" }]);
+  cave.media = { refused: {} };
+  cave.unpainted = false;
+  const text = phone();
+  const { then } = await text.says(text.start);
+  assert.equal(then[0]?.picture?.type, "image/jpeg");
+  assert.deepEqual(cave.turns.map(turn => turn.form), ["painting", "painting"]);
 });
 
 test("a painting that fails its check gives way to the world's drawing", async () => {
