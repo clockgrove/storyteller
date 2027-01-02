@@ -12,6 +12,7 @@ import { codesIn, nameFor, newCode, othersFor, othersIn, records, rosterName, wo
 import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { available, type Radio, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
+import { guidance, sealHelp } from "./referral.ts";
 import { seal, unseal } from "./seal.ts";
 import { due, newShowing, opened, picturePlace } from "./showing.ts";
 import { sealTicket, withTicket, type Ticket } from "./ticket.ts";
@@ -188,6 +189,7 @@ export function table(config: () => TableConfig, saved: Saved) {
   const play = (ctx: TurnContext, run: (slot: Slot, seat: string) => Promise<Json>, mode?: "fresh" | "listen"): Promise<Json> =>
     inOrder(ctx.session.id, async () => {
       let ran = false;
+      let help: Json = {};
       try {
         const { seat, thread, locked } = await load(ctx);
         if (locked && mode !== "fresh") return LOCKED;
@@ -213,6 +215,14 @@ export function table(config: () => TableConfig, saved: Saved) {
         let persisted = locked ? begun : thread;
         const slot: Slot = {
           get: () => now,
+          help(words) {
+            if (now.helpedInTurn === turn || help.helpTicket) return;
+            now = { ...now, helpedInTurn: turn };
+            help = {
+              helpTicket: sealHelp(words, ctx.session.auth.current, ctx.session.id, config().secret),
+              helpGiven: guidance,
+            };
+          },
           update: (change) => void (now = change(now)),
           async checkpoint(next) {
             await save(ctx, seat, next);
@@ -227,7 +237,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           // After the call, which may have begun the game that the file is for.
           const taken = takes ? await takeIn(gameAt(slot), slot, turn, filesOf(ctx.session.auth.current, secret()), ctx.abortSignal) : {};
           const ofFiles = [played.files, taken.files].filter((said) => typeof said === "string").join(" ");
-          const told: Json = { ...theirs, ...played, ...taken, ...(ofFiles ? { files: ofFiles } : {}) };
+          const told: Json = { ...theirs, ...played, ...taken, ...help, ...(ofFiles ? { files: ofFiles } : {}) };
           if (!files) return told;
           const askedEarlier = begun.showing?.turn.sequence === turn && begun.showing.turn.asked;
           const ticket = await ticketFor(slot, ctx, seat, shows, askedEarlier).catch(noTicket);
@@ -244,7 +254,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           if (now !== persisted) await save(ctx, seat, now);
         }
       } catch (error) {
-        if (error instanceof StoreError) return ran ? UNSAVED_AFTER : UNSAVED;
+        if (error instanceof StoreError) return ran ? { ...UNSAVED_AFTER, ...help } : UNSAVED;
         throw error;
       }
     });

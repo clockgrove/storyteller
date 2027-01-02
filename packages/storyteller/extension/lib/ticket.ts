@@ -48,4 +48,4 @@ export function ticketIn(output: unknown): string | null {
 }
 
 /** Every tool that plays uses this, so the model reads the answer without the parts meant for the channel. */
-export const toModelOutput = ({ [FIELD]: _ticket, forward: _forward, fileNotice: _notice, ...told }: Record<string, unknown>) => ({ type: "json" as const, value: told as never });
+export const toModelOutput = ({ [FIELD]: _ticket, helpTicket: _help, forward: _forward, fileNotice: _notice, ...told }: Record<string, unknown>) => ({ type: "json" as const, value: told as never });
