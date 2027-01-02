@@ -64,7 +64,7 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
   const last = journal.at(-1);
   // The perception stream can also see an event arriving just after an empty look.
   const { lastNews } = slot.get();
-  const overlap = journal.findIndex(item => Array.isArray(item.eventIds) && newsMark(item) === lastNews);
+  const overlap = lastNews ? journal.findIndex(item => Array.isArray(item.eventIds) && item.eventIds.length && newsMark(item) === lastNews) : -1;
   if (overlap >= 0) {
     items.news.splice(0, overlap + 1);
     if (first) first.boundary = Math.max(0, first.boundary - overlap - 1);
@@ -74,7 +74,7 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
     // On arrival, speech from someone at the destination can mark the
     // beginning of the step's news even when go has no event ID.
     if (previous && previous.placeId !== scene.placeId && boundary === items.news.length) {
-      const arrival = list(answer.items).findIndex(({ speech }) => {
+      const arrival = journal.slice(overlap + 1).findIndex(({ speech }) => {
         if (!isJson(speech) || !isJson(speech.speaker)) return false;
         const id = speech.speaker.id;
         return scene.people.some(person => person.id === id) && !previous.people.some(person => person.id === id);
@@ -204,15 +204,20 @@ async function arrive(url: string, slot: Slot, game: Game, signal?: AbortSignal,
     const stream = await callGuest(url, "play_view_perceptions", { token: game.token, after: newsPosition }, signal);
     if (stream.reached && Array.isArray(stream.value.items)) {
       const history = list(stream.value.items);
-      const fresh = list(reply.value.items)[0];
+      const observed = list(reply.value.items);
+      const fresh = observed[0];
       const boundary = fresh && newsMark(fresh);
-      const end = boundary && history.findIndex(item => newsMark(item) === boundary);
-      const page = typeof end === "number" && end >= 0 ? history.slice(0, end) : history;
+      const end = boundary ? history.findIndex(item => newsMark(item) === boundary) : -1;
+      const page = end >= 0 ? history.slice(0, end) : history;
       const items = page.slice(page.findLastIndex(item => newsMark(item) === lastNews) + 1);
       const last = items.at(-1);
-      if (last) slot.update(thread => ({
-        ...thread, newsPosition: (thread.newsPosition ?? 0) + page.length,
-        lastNews: fresh ? thread.lastNews : newsMark(last),
+      // Leave events after the look for the next turn, even if the stream saw them.
+      const next = stream.value.next;
+      const throughLook = typeof next === "number" && Number.isSafeInteger(next)
+        ? next - (history.length - page.length) : newsPosition + page.length;
+      slot.update(thread => ({
+        ...thread, newsPosition: throughLook + observed.length,
+        lastNews: last && !fresh ? newsMark(last) : thread.lastNews,
       }));
       const earlier = shorten(readNews({ items }, slot.get().scene ?? undefined, known.names));
       Object.assign(recent, together(earlier, recent));

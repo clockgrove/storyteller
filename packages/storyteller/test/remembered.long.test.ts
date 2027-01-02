@@ -20,11 +20,13 @@ test("remembered moves use one request, keep prior news and recover without repl
   const keys: string[] = [];
   let lose = 0;
   let offline = false;
+  let historyOffline = false;
   let interrupt: AbortController | undefined;
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const params = typeof init?.body === "string" ? JSON.parse(init.body).params : undefined;
     if (params?.name) calls.push(params.name);
     if (offline && params?.name === "play_act") throw new TypeError("request never delivered");
+    if (historyOffline && params?.name === "play_view_perceptions") throw new TypeError("history unavailable");
     const response = await fetchWorld(input, init);
     if (params?.name === "play_act") {
       keys.push(params.arguments.key);
@@ -109,12 +111,15 @@ test("remembered moves use one request, keep prior news and recover without repl
     assert.equal(((await act("go south")).steps as Json[])[0]!.error, "result-lost");
     assert.deepEqual(calls.splice(0), ["play_act", "play_act"]);
     offline = stillOffline;
+    historyOffline = stillOffline;
     const observed = await lookLive(url, player);
     assert.equal((observed.now as Json).place, "Chart gallery");
     assert.deepEqual(observed.since, []);
+    assert.equal(Boolean(observed.missed), stillOffline);
     assert.deepEqual(calls.splice(0), ["play_look", "play_view_perceptions"]);
   }
   offline = false;
+  historyOffline = false;
 
   await actLive(url, other, [{ do: "say: before interruption" }]);
   calls.length = 0;
