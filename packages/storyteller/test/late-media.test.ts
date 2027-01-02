@@ -248,23 +248,47 @@ test("painting fallback uses the painting answer's drawing id by text", async t 
   assert.deepEqual(w.messages, [["Look"], ["", drawing]]);
 });
 
+function browserPainting(t: TestContext, game: ReturnType<typeof delayed>["game"]) {
+  const sender = texter("+15551234567");
+  const secret = "a secret of the owner's own";
+  const thread = "storyteller:game:" + seatOf(playerOf(sender), secret) + ":" + t.name;
+  const ticket = sealTicket({
+    thread, game, picture: "painting", canDraw: true, react: false,
+    sending: [], found: null, voiced: false, clip: null,
+  }, secret);
+  const pictures: string[] = [];
+  const delivery = deliveryFor(ticket, secret, sender, t.name, false)!({
+    post: async (_, image) => { if (image) pictures.push(image.alt); },
+  });
+  return { pictures, delivery };
+}
+
+for (const inFlight of [false, true]) {
+  test("terminal collection silently cancels a browser painting fallback " + (inFlight ? "during a poll" : "before polling"), async t => {
+    const w = delayed(t);
+    const held = Promise.withResolvers<void>();
+    if (inFlight) w.state.painting = held.promise;
+    w.state.painted = true;
+    w.state.holdPoll = true;
+    const { pictures, delivery } = browserPainting(t, w.game);
+    await flush();
+    await w.advance();
+    held.resolve();
+    await delivery;
+    await w.advance();
+    assert.deepEqual(w.requests.slice(2), inFlight ? [[1500, route, "radio", turn]] : []);
+    assert.deepEqual(pictures, ["Made by AI. A painting of the hall."]);
+    assert.deepEqual(w.errors, []);
+  });
+}
+
 for (const painted of [false, true]) {
   test("browser painting fallback collects during a slow " + (painted ? "success" : "refusal"), async t => {
     const w = delayed(t);
     const held = Promise.withResolvers<void>();
     w.state.painting = held.promise;
     w.state.painted = painted;
-    const sender = texter("+15551234567");
-    const secret = "a secret of the owner's own";
-    const thread = "storyteller:game:" + seatOf(playerOf(sender), secret) + ":" + t.name;
-    const ticket = sealTicket({
-      thread, game: w.game, picture: "painting", canDraw: true, react: false,
-      sending: [], found: null, voiced: false, clip: null,
-    }, secret);
-    const pictures: string[] = [];
-    const delivery = deliveryFor(ticket, secret, sender, t.name, false)!({
-      post: async (_, image) => { if (image) pictures.push(image.alt); },
-    });
+    const { pictures, delivery } = browserPainting(t, w.game);
     await flush();
     await w.advance();
     w.state.ready = true;

@@ -108,6 +108,7 @@ export interface MediaParts {
 }
 
 export const RADIO_WAIT = 180_000;
+export const PAINTING_READY = Symbol("painting ready");
 const POLL_INTERVAL = 1_500;
 const clips = new Set<string>();
 const queues = new Map<string, Promise<void>>();
@@ -186,7 +187,7 @@ async function collect(guest: Awaited<ReturnType<typeof visitor>>, at: GameAt, t
     }
     return [];
   } finally {
-    if (!collected) console.error("The storyteller could not collect pending turn media.");
+    if (!collected && signal.reason !== PAINTING_READY) console.error("The storyteller could not collect pending turn media.");
     if (collected) setTimeout(() => clips.delete(key), RADIO_WAIT).unref();
     else clips.delete(key);
   }

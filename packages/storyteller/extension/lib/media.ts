@@ -6,7 +6,7 @@ import { ApiRefusal, MEDIA_REFUSAL_SENTENCES } from "@clockgrove/client";
 import { playerOf, seatOf, type Sender } from "./player.ts";
 import { passOn, type FileHands } from "./deliver-files.ts";
 import { FILES_ATTRIBUTE, kindOf, noticeIn, sealFiles, takesFiles, type FileKind, type Upload } from "./files.ts";
-import { actionRadio, RADIO_WAIT, readMedia, trackDelivery, type MediaParts, type Radio } from "./turn-media.ts";
+import { actionRadio, PAINTING_READY, RADIO_WAIT, readMedia, trackDelivery, type MediaParts, type Radio } from "./turn-media.ts";
 import { openTicket, ticketIn, type Ticket } from "./ticket.ts";
 import { openFound } from "./world-files.ts";
 
@@ -200,7 +200,7 @@ async function paintingFor(ticket: Ticket, channel: Channel, ended: AbortSignal)
   const wrongPlace = ticket.place && result?.place && ticket.place !== result.place;
   if (ended.aborted) return null;
   if (result?.image && !wrongPlace) {
-    painted.abort();
+    painted.abort(PAINTING_READY);
     return pictureFrom(result, "painting");
   }
   if (fallback) return fallback;
