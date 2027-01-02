@@ -33,60 +33,115 @@ export const spoken = (item: News): boolean => !("what" in item);
 /** The world's action kind for each thing the player can do here, by the words the model uses. */
 const GENERAL = new Set(["say", "emote", "attempt", "wait"]);
 
+const INPUT = new Map([
+  ["write", "text"], ["game-writing", "text"], ["game-account", "answers"],
+  ["game-choose", "option"], ["game-orders", "orders"], ["game-hint", "quote"],
+]);
+
+const textInput = (field: unknown) => [...INPUT.values()].includes(text(field));
+
 const takesWords = (kind: unknown) => ["say", "whisper", "talk", "emote", "attempt"].includes(text(kind));
+
+const filledWords = (args: Json) => text(args.text) || text(args.word);
+
+/** Resolve only guest action references. Other fields (game, confirmation, etc.) stay private. */
+function namedOffer(kind: string, args: Json, targets: Map<unknown, string>) {
+  const at = isJson(args.at) ? args.at : {};
+  const refs = [
+    args.toolId, args.pieceId, args.materialId, args.objectId, args.thingId, args.target, args.targetId, args.containerId,
+    args.personId, args.personaId, args.characterId, args.toId, at.objectId, at.personaId, at.characterId,
+  ].filter(id => id !== undefined && id !== null);
+  if (refs.some(id => !targets.has(id))) return null;
+  // Only public action vocabulary belongs in labels. A use can also be an opaque operation id.
+  const parts = [kind];
+  const verb = text(args.use);
+  const use = ["strike", "pry", "open", "consume"].includes(verb);
+  if (use && !args.toolId) parts.push(verb);
+  for (const id of new Set(refs)) {
+    parts.push(targets.get(id)!);
+    if (use && id === args.toolId) parts.push("to", verb);
+  }
+  for (const [role, id] of [["to", args.to], ["into", args.into], ["with", args.with]] as const) {
+    if (id == null) continue;
+    const name = targets.get(id);
+    if (!name) return null;
+    parts.push(role, name);
+  }
+  if (args.exit || at.exit) parts.push(text(args.exit || at.exit));
+  if (kind === "vote" && (args.choice === "yes" || args.choice === "no")) parts.push(args.choice);
+  const label = parts.join(" ");
+  const words = filledWords(args);
+  return words ? `${label}: ${words}` : label;
+}
 
 /** Index choices by what the player can name. Only the selected label's fields go to the world. */
 function choices(may: unknown, visitors: Json[], residents: Json[], things: Json[], carried: string[], hidden: Json[], name: (id: unknown) => string) {
   const people = [...visitors, ...residents];
-  const actions: Record<string, Json> = {};
-  const games = new Map<string, Json[]>();
+  const actions: Record<string, Json> = Object.create(null);
+  const variants = new Map<string, Json[]>();
   const ready = new Set(isJson(may) ? list(may.act) : []);
   const inputs = isJson(may) ? list(may.inputs) : [];
   const offers = [...ready, ...inputs];
   const plainWait = offers.some(action => action.kind === "wait" && !action.placeId);
+  const objects = [...things, ...hidden];
+  const targets = new Map([...objects, ...people].map(item => [item.id, name(item.id)]));
   // Older worlds put unfinished speech and target choices in act too.
   for (const offer of offers) {
     const { kind, ...args } = offer;
+    if (typeof kind !== "string" || !kind.trim()) continue;
+    // Deliberate omissions: look has its own tool, and plain wait already covers waiting here.
+    if (kind === "look" || (kind === "wait" && args.placeId && plainWait)) continue;
     // A label may supply a missing field, never change one the world fixed.
-    function add(label: string, selected: Json = {}, needsWords = false) {
-      let complete = ready.has(offer) && !needsWords;
+    function add(label: string, selected: Json = {}, needsWords = false, input = "") {
+      let complete = ready.has(offer) && !needsWords && !input;
       for (const [key, value] of Object.entries(selected)) {
         if (args[key] === undefined) complete = false;
         else if (args[key] !== value) return;
       }
-      const action = { kind, args: { ...selected, ...args }, complete };
-      if (text(kind).startsWith("game-")) {
-        const alternatives = games.get(label) ?? [];
-        if (!alternatives.some(other => isDeepStrictEqual(other.args, action.args))) alternatives.push(action);
-        games.set(label, alternatives);
-      }
+      const action = { kind, args: { ...selected, ...args }, complete, ...(input && { input }) };
       const previous = actions[label];
+      // The same dark find can be picked up by name or by its ready id.
+      if (kind === "carry" && selected.act === "pickup" && previous?.complete && !complete && !args.thingId) return;
+      const alternatives = variants.get(label) ?? [];
+      if (!alternatives.some(other => isDeepStrictEqual(other.args, action.args) && other.kind === kind)) alternatives.push(action);
+      variants.set(label, alternatives);
       if (previous?.complete && !complete) return;
       // Never silently choose between two games or targets with the same label.
       if (previous && previous.complete === complete && !isDeepStrictEqual(previous, action)) {
         actions[label] = { ambiguous: true, complete };
       } else actions[label] = action;
     }
-    if (kind === "listen" || kind === "search" || kind === "touch") {
-      if (!Object.keys(args).length) add(kind);
-    }
-    if (kind === "go" && args.exit) add(`go ${text(args.exit)}`);
-    if (kind === "wait" && (!args.placeId || !plainWait)) add("wait");
-    if (kind === "game-start" && args.game) add(`start ${text(args.game)}`);
-    if (kind === "game-join" && args.gameId) add("join game");
-    if (kind === "game-agree" && args.gameId) add("agree to end game");
-    if (kind === "game-give-up" && args.gameId) add("give up game");
-    if (kind === "game-pass" && args.gameId) add("pass turn");
-    if (kind === "game-invite" && args.gameId) {
-      for (const { id } of visitors) add(`invite ${name(id)} to game`, { personaId: id });
-    }
-    if (kind === "harm-agreement") {
+    if (kind === "go") {
+      if (args.exit) add(`go ${text(args.exit)}`);
+      else add("go", {}, false, "direction");
+    } else if (kind === "vote" && !args.choice) {
+      for (const choice of ["yes", "no"]) add(`vote ${choice}`, { choice });
+    } else if (kind === "show" || kind === "pass") {
+      for (const piece of objects) {
+        for (const person of people) {
+          add(`${kind} ${name(piece.id)} to ${name(person.id)}`, { pieceId: piece.id, personId: person.id });
+        }
+      }
+      if (!objects.length || !people.length) add(kind, {}, false, "piece and person");
+    } else if (kind === "write" && !args.target && !args.objectId) {
+      for (const { id } of objects) {
+        const words = text(args.text);
+        add(`write ${name(id)}${words ? ": " + words : ""}`, { target: id }, false, words ? "" : "text");
+      }
+      if (!objects.length) add("write", {}, false, "target");
+    } else if (kind === "wait") add("wait");
+    else if (kind === "game-start" && args.game) add(`start ${text(args.game)}`);
+    else if (kind === "game-join" && args.gameId) add("join game");
+    else if (kind === "game-agree" && args.gameId) add("agree to end game");
+    else if (kind === "game-give-up" && args.gameId) add("give up game");
+    else if (kind === "game-pass" && args.gameId) add("pass turn");
+    else if (kind === "game-invite" && args.gameId) {
+      for (const { id } of args.personaId ? people : visitors) add(`invite ${name(id)} to game`, { personaId: id });
+    } else if (kind === "harm-agreement") {
       for (const choice of ["present", "including-away", "withdraw"]) add(`harm-agreement ${choice}`, { choice });
-    }
-    if (kind === "play") {
-      for (const { id } of things) add(`view or play ${name(id)}`, { target: id });
-    }
-    if (kind === "carry") {
+    } else if (kind === "play") {
+      for (const { id } of objects) add(`view or play ${name(id)}`, { target: id });
+    } else if (kind === "carry") {
       // A dark look supplies no visible target. The world accepts the discovered name.
       if (!args.toId && (!args.act || args.act === "pickup")) {
         for (const item of hidden) {
@@ -105,22 +160,26 @@ function choices(may: unknown, visitors: Json[], residents: Json[], things: Json
           } else add(`${act === "pickup" ? "take" : act} ${name(id)}`, { act, thingId: id });
         }
       }
-    }
-    if (takesWords(kind)) {
+    } else if (takesWords(kind)) {
       const words = text(args.text);
       const suffix = words ? `: ${words}` : "";
       if (kind === "whisper" || kind === "talk") {
-        for (const { id } of kind === "talk" ? residents : visitors) {
+        for (const { id } of args.personId ? people : kind === "talk" ? residents : visitors) {
           add(`${kind} to ${name(id)}${suffix}`, { personId: id }, !words);
         }
       } else {
         if (kind === "say" && !words) for (const { id } of visitors) add(`say to ${name(id)}`, {}, true);
         add((words && kind === "attempt" ? "try" : kind) + suffix, {}, !words);
       }
+    } else {
+      const label = namedOffer(kind, args, targets);
+      if (!label) continue;
+      const field = INPUT.get(kind);
+      add(label, {}, false, field && args[field] === undefined ? field : "");
     }
   }
-  // Several games or starting places can share a phrase. Keep their ids private.
-  for (const [label, alternatives] of games) {
+  // Distinct offers can share a phrase. Number them without exposing their fields.
+  for (const [label, alternatives] of variants) {
     if (alternatives.length < 2) continue;
     actions[label] = { ...actions[label], numbered: true };
     let number = 1;
@@ -151,14 +210,18 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const hidden = Object.entries(items).filter(([id]) => !things.some(thing => thing.id === id))
     .map(([id, name]) => ({ id, name }));
   for (const id of carried) {
-    if ((id.startsWith("brought.") || Object.hasOwn(known.names, id)) && !things.some(thing => thing.id === id)) {
-      things.push({ id, name: known.names[id] ?? "item you brought" });
+    if (!things.some(thing => thing.id === id)) {
+      things.push({ id, name: known.names[id] ?? (id.startsWith("brought.") ? "item you brought" : "carried item") });
     }
   }
   // A resident's looks are among the world's things.
   const looks = (id: unknown) => text([...list(look.things), ...list(look.people)].find((entry) => entry.id === id)?.description);
-  const all = nameAll([...things, ...hidden, ...people.map((person) => ({ ...person, description: looks(person.id) }))], known.names);
-  const names = Object.fromEntries([...things, ...hidden, ...people].map(({ id }) => [text(id), all[text(id)] ?? text(id)]));
+  const named = (item: Json, fallback: string) => ({ ...item, name: text(item.name) || known.names[text(item.id)] || fallback });
+  const all = nameAll([
+    ...things.map(item => named(item, "thing")), ...hidden,
+    ...people.map(person => ({ ...named(person, "person"), description: looks(person.id) })),
+  ], known.names);
+  const names = Object.fromEntries([...things, ...hidden, ...people].map(({ id }) => [text(id), all[text(id)] ?? "unknown"]));
   const name = (id: unknown) => names[text(id)]!;
   const actions = choices(may, visitors, residents, things, carried, hidden, name);
   const exits = list(look.exits).map((exit) => ({ name: text(exit.id), to: text(exit.name) || null }));
@@ -218,6 +281,20 @@ const markOf = (scene: Scene): string => {
 export function showPlace(scene: Scene, known: Known, full: boolean): Json {
   const isNew = full || !known.described.includes(markOf(scene));
   const labels = Object.keys(scene.actions).filter(label => !scene.actions[label].numbered);
+  const filled = (label: string) => {
+    const args = scene.actions[label]?.args;
+    return isJson(args) && (args.text !== undefined || args.word !== undefined || args.answers !== undefined);
+  };
+  const prompt = (label: string) => {
+    const field = scene.actions[label].input;
+    if (!field) return label;
+    return !textInput(field) ? `${label} <${field}>` : `${label}: <${field}>`;
+  };
+  const order = (label: string) => {
+    const kind = text(scene.actions[label]?.kind);
+    if (kind === "game-agree" || kind === "game-give-up") return 2;
+    return kind.startsWith("game-") || kind === "harm-agreement" ? 1 : 0;
+  };
   return drop({
     place: scene.place,
     description: isNew ? scene.description : undefined,
@@ -228,9 +305,9 @@ export function showPlace(scene: Scene, known: Known, full: boolean): Json {
     lightLeft: scene.lightLeft,
     people: scene.people.length > 0 ? scene.people.map(({ name }) => name) : "nobody else in sight",
     // Words the world has filled in can be a puzzle's answer. A way on or a thing in sight is not.
-    onlyOnRequest: labels.filter(label => isJson(scene.actions[label]?.args) && scene.actions[label].args.text !== undefined),
-    canDo: labels.filter((label) => !GENERAL.has(label)),
-    alwaysThere: [...GENERAL].filter(label => scene.actions[label]).map((label) => (label === "wait" ? label : `${label === "attempt" ? "try" : label}:`)),
+    onlyOnRequest: labels.filter(filled),
+    canDo: labels.filter(label => !GENERAL.has(label) && !filled(label)).sort((a, b) => order(a) - order(b)).map(prompt),
+    alwaysThere: [...GENERAL].filter(label => labels.includes(label) && !filled(label)).map((label) => (label === "wait" ? label : `${label === "attempt" ? "try" : label}:`)),
   });
 }
 
@@ -247,7 +324,13 @@ export type Sent = { kind: string; args: Json } | { notInSight: string } | { unc
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
   const direct = doing(scene, wanted);
   if (direct) return direct;
-  if (/^(harm-agreement|invite|whisper|give|play|carry)$/i.test(wanted.trim())) return { unclear: true };
+  const colon = wanted.indexOf(":");
+  if (colon > 0) {
+    const label = wanted.slice(0, colon).trim();
+    const form = scene.actions[label];
+    if (form?.input) return fill(form, wanted.slice(colon + 1).trim());
+  }
+  if (/^(harm-agreement|invite|whisper|give|play|carry|vote|show|pass)$/i.test(wanted.trim())) return { unclear: true };
   const speech = /^\s*(say|whisper|talk)\s+to\s+([^:]+?)\s*(?::\s*(.*))?$/is.exec(wanted);
   if (speech) {
     const [, how = "", to = "", words = ""] = speech;
@@ -290,14 +373,34 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
   return null;
 }
 
+/** Keep structured game submissions intact and refuse incomplete answers locally. */
+function fill(form: Json, words: string): Sent {
+  const field = text(form.input);
+  if (!textInput(field)) return { unclear: true };
+  if (!words || words === `<${field}>`) return { wordless: true };
+  let value: unknown = words;
+  if (field === "answers" || field === "orders") {
+    try {
+      value = JSON.parse(words);
+    } catch {
+      return { unclear: true };
+    }
+    if (!Array.isArray(value) || !value.length || !value.every(item => isJson(item) && (field === "answers"
+      ? text(item.answer) && text(item.citation)
+      : text(item.type) && isJson(item.payload)))) return { unclear: true };
+  }
+  return { kind: text(form.kind), args: { ...form.args as Json, [field]: value } };
+}
+
 /** Match a filled choice before looking for a template. Never normalize the player's words. */
 function doing(scene: Scene, wanted: string): Sent {
   const normalized = wanted.replace(/^(play|view(?! or play)|look at|listen to) /i, "view or play ");
-  const action = Object.entries(scene.actions).find(([label, choice]) =>
-    takesWords(choice.kind) && isJson(choice.args) && choice.args.text ? label === wanted : same(label, normalized)
+  const action = Object.hasOwn(scene.actions, wanted) ? scene.actions[wanted] : Object.entries(scene.actions).find(([label, choice]) =>
+    !(isJson(choice.args) && filledWords(choice.args)) && same(label, normalized)
   )?.[1];
   if (action) {
     if (action.ambiguous) return { unclear: true };
+    if (action.input) return fill(action, "");
     const kind = text(action.kind);
     const args = action.args as Json;
     if (!takesWords(kind) || args.text) return { kind, args };

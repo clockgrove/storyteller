@@ -23,7 +23,7 @@ const why = defineTool({
 });
 
 const hint = defineTool({
-  description: "The world's own hint, when the player asks for help. Start with nudge. Go further only when they ask for more.",
+  description: "The world's own hint, when the player asks for help beyond what canDo already answers. Start with nudge. Go further only when they ask for more.",
   inputSchema: z.object({ level: z.enum(["nudge", "pointer", "answer"]) }),
   label: false,
   toModelOutput,
