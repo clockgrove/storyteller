@@ -11,7 +11,7 @@ import { invitation, newThread, type Slot, type Thread, type Wish } from "./game
 import { codesIn, nameFor, newCode, othersFor, othersIn, records, rosterName, wording, type Invitation, type People, type Store } from "./invitation.ts";
 import { actLive, ask, begin, enter, news as newsLive } from "./live.ts";
 import { playerOf, seatOf, type Sender } from "./player.ts";
-import { available, type Radio, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
+import { available, endCollection, type Radio, NONE, UNASKED, type Kind, type Availability } from "./turn-media.ts";
 import { guidance, sealHelp } from "./referral.ts";
 import { seal, unseal } from "./seal.ts";
 import { due, newShowing, opened, picturePlace } from "./showing.ts";
@@ -251,6 +251,7 @@ export function table(config: () => TableConfig, saved: Saved) {
           }
           return withTicket(told, ticket?.sealed ?? null);
         } finally {
+          if (thread.game && (now.over || now.left || now.game?.token !== thread.game.token)) endCollection(thread.game.token);
           // A call that changed nothing leaves the record alone, even one that won't open.
           if (now !== persisted) await save(ctx, seat, now);
         }
