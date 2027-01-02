@@ -70,7 +70,7 @@ test("remembered moves use one request, keep prior news and recover without repl
   assert.deepEqual(calls.splice(0), ["play_act", "play_look", "play_view_perceptions"]);
   assert.ok(keys.at(-1));
 
-  for (const words of ["look around", "examine nowhere"]) {
+  for (const words of ["look around", "examine Lighthouse hall"]) {
     await act(words);
     assert.deepEqual(calls.splice(0), ["play_look"]);
   }

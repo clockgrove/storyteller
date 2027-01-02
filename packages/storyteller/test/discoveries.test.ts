@@ -134,14 +134,12 @@ test("Unseen descent lets the dark world explain why the way cannot be taken", a
   assert.doesNotMatch(JSON.stringify(answer), /no way/i);
 });
 
-test("Travel phrases that are not directions stay unmatched", async t => {
+test("Unknown travel phrases are attempts while directions use go", async t => {
   const world = await cave(t, () => ({ status: "committed" }), [], [{ kind: "go", exit: "down" }]);
-  for (const words of ["go back", "go inside", "go down the stairs", "go through the arch"]) {
-    assert.deepEqual((await world.act(words)).steps, [{ unmatched: words, at: "Shingle" }]);
-  }
-  assert.deepEqual(world.actions, []);
+  const phrases = ["go back", "go inside", "go down the stairs", "go through the arch"];
+  for (const words of phrases) await world.act(words);
   await world.act("go northeast");
-  assert.deepEqual(world.actions, [{ kind: "go", exit: "northeast" }]);
+  assert.deepEqual(world.actions, [...phrases.map(text => ({ kind: "attempt", text })), { kind: "go", exit: "northeast" }]);
 });
 
 test("dark departures remember the floor within and across acts", async t => {

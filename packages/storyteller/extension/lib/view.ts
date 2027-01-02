@@ -67,10 +67,15 @@ export function nameAll(entries: Json[], names: Record<string, string>): Record<
  */
 export function lookAt(scene: Scene, wanted: string): Json | null {
   if (same(wanted, "look around")) return { place: scene.place, description: scene.description, here: scene.things.filter(({ carried }) => !carried).map(({ name }) => name), people: scene.people.map(({ name }) => name) };
-  const thing = scene.things.find(({ name }) => same(`examine ${name}`, wanted) || same(`talk to ${name}`, wanted));
-  // Scenery the player picks out, such as a door in the description, has no more to it than the place's own words.
-  if (!thing) return /^examine\s+\S/i.test(wanted.trim()) ? { note: "This is what can be seen. Whether there is more to find is not known.", description: scene.description } : null;
-  return { looks: thing.looks, ...(same(`talk to ${thing.name}`, wanted) ? { note: "They can't be asked. If their words here answer the player, say those again. Otherwise they didn't tell." } : {}) };
+  const inspection = /^(?:examine|look at|search|read)\s+(.+)$/i.exec(wanted.trim())?.[1];
+  const thing = scene.things.find(({ name }) => inspection ? same(name, inspection) : same(`talk to ${name}`, wanted));
+  if (thing) return { looks: thing.looks, ...(!inspection ? { note: "They can't be asked. If their words here answer the player, say those again. Otherwise they didn't tell." } : {}) };
+  if (!inspection) return null;
+  // Scenery such as a door can be mentioned only in the place's description.
+  const target = plain(inspection).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const mentioned = new RegExp(`(?<![\\p{L}\\p{N}_])${target}(?![\\p{L}\\p{N}_])`, "u").test(plain(scene.description));
+  if (!same(inspection, scene.place) && !mentioned) return null;
+  return { note: "This is what can be seen. Whether there is more to find is not known.", description: scene.description };
 }
 
 /** The exits to take to a place the player has been, or null when no way is known. */

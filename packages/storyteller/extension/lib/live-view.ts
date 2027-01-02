@@ -343,7 +343,7 @@ export const toldPlace = (known: Known, scene: Scene): Known => ({
 });
 
 /** What a wish comes to: a call to the world, or why there is none. */
-export type Sent = { kind: string; args: Json } | { notInSight: string } | { unclear: true } | { wordless: true } | null;
+export type Sent = { kind: string; args: Json } | { notInSight: string } | { unclear: true } | { wordless: true } | { unmatched: true } | null;
 
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
@@ -371,6 +371,8 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     const labels = how.toLowerCase() === "whisper" ? ["whisper"] : ["talk", "say"];
     const action = labels.map(label => scene.actions[`${label} to ${person.name}`]).find(Boolean);
     if (action?.ambiguous) return { unclear: true };
+    // A free attempt cannot guarantee the privacy of a whisper.
+    if (!action && how.toLowerCase() === "whisper" && scene.actions.attempt) return { unmatched: true };
     if (!action) return null;
     return said ? { kind: text(action.kind), args: { ...action.args as Json, text: said } } : { wordless: true };
   }
@@ -389,11 +391,6 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     if (!action) return null;
     if (action.ambiguous) return { unclear: true };
     return said ? { kind: text(action.kind), args: { ...action.args as Json, text: said } } : { wordless: true };
-  }
-  const fallback = scene.actions.attempt;
-  if (fallback && /^(take|light|drop|use) /i.test(wanted)) {
-    if (fallback.ambiguous) return { unclear: true };
-    return { kind: "attempt", args: { ...fallback.args as Json, text: wanted } };
   }
   return null;
 }
@@ -429,6 +426,7 @@ export function listedAction(scene: Scene, wanted: string): Sent {
     const kind = text(action.kind);
     const args = action.args as Json;
     if (!takesWords(kind) || args.text) return { kind, args };
+    if (kind === "attempt") return { wordless: true };
   }
   const exit = scene.exits.find(({ name }) => same(`go ${name}`, wanted));
   return exit ? { kind: "go", args: { exit: exit.name } } : null;
