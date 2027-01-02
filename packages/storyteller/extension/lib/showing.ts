@@ -28,7 +28,7 @@ interface Turn {
 
 export interface Showing {
   pictures: boolean;
-  /** "some" is a clip on a return or when asked, "on" is one for every message too. */
+  /** "some" is a clip on a return, when asked or when what they hear changes, "on" is one for every message too. */
   sound: "off" | "some" | "on";
   /** When the player last wrote. */
   wrote: number | null;
@@ -71,6 +71,7 @@ export function visibleTurn(
       entities: scene.things.filter(item => !item.carried).map(thing) },
     people: scene.people.map(({ id, name }) => ({ id, name, kind: residents.some(person => person.id === id) ? "inhabitant" : "visitor" })),
     inventory: scene.things.filter(item => item.carried).map(thing),
+    heard: list(look.heard).map(({ sound }) => text(sound)),
   };
 }
 
@@ -97,6 +98,9 @@ function visible({ look, light, inventory, people }: Json): string {
   return JSON.stringify([place.ok, place.spaceId ?? place.name, light, things(place.exits), things(place.entities), things(inventory), things(people)]);
 }
 
+/** The sounds that can be heard, wherever they come from. Walking on within earshot of the same ones is no change. */
+const audible = (answer: Json | null) => JSON.stringify([...new Set(Array.isArray(answer?.heard) ? answer.heard : [])].sort());
+
 export interface Due {
   /** `asked` is for a painting, which takes time and comes after the words. */
   picture: { asked?: "look" | "return" } | null;
@@ -113,7 +117,7 @@ export function due({ pictures, sound, turn: { before, answer, back, looked, act
   return {
     picture: pictures ? picture : null,
     react: acted && !changed && !(pictures && picture),
-    clip: asked || (back && sound !== "off"),
+    clip: asked || (sound !== "off" && (back || (answer !== null && audible(before) !== audible(answer)))),
     voiced: sound === "on" && answer !== null && (!asked || acted || looked),
   };
 }

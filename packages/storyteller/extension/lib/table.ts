@@ -370,7 +370,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     return {
       ...recent,
       pictures: now.pictures ? "on" : "off",
-      sound: { off: "off, except when they ask to hear the place", some: "a clip of the place when they come back after a while, or when they ask", on: "on: a clip with each message too" }[now.sound],
+      sound: { off: "off, except when they ask to hear the place", some: "a clip of the place when what they can hear changes, when they come back after a while, or when they ask", on: "on: a clip with each message too" }[now.sound],
       ...(cannot.length > 0 ? { cannot: [...new Set(cannot)] } : {}),
       ...(sound === "on" && shows.sound && !refused.voice ? { ai: "Tell them that AI makes the voices and sound in each message's clip." } : {}),
       reply: "Say in a few words what they get now. Nothing happened in the place.",
