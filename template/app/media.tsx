@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 interface Item {
   words: string;
@@ -31,12 +31,13 @@ async function receive(sessionId: string, ticket: string, show: (item: Item) => 
   }
 }
 
-function File({ item }: { item: Item }) {
+function File({ item, onLayout }: { item: Item; onLayout: () => void }) {
   const [failed, setFailed] = useState(item.data === "");
+  useLayoutEffect(onLayout, [onLayout, failed]);
   const { words, type, data } = item;
   const source = !failed && data && `data:${type};base64,${data}`;
   if (source && type?.startsWith("image/")) {
-    return <img alt={words} src={source} onError={() => setFailed(true)} />;
+    return <img alt={words} src={source} onLoad={onLayout} onError={() => setFailed(true)} />;
   }
   if (type?.startsWith("audio/")) {
     return (
@@ -59,9 +60,10 @@ interface Props {
   turn: string;
   ticket: string;
   live: boolean;
+  onLayout: () => void;
 }
 
-export function Media({ sessionId, turn, ticket, live }: Props) {
+export function Media({ sessionId, turn, ticket, live, onLayout }: Props) {
   const key = `storyteller-words:${sessionId}:${turn}`;
   const [items, setItems] = useState<Item[]>(() => {
     try {
@@ -91,5 +93,5 @@ export function Media({ sessionId, turn, ticket, live }: Props) {
       }
     }).catch(() => {});
   }, [live, key, sessionId, ticket]);
-  return items.map((item, index) => <File item={item} key={index} />);
+  return items.map((item, index) => <File item={item} key={index} onLayout={onLayout} />);
 }

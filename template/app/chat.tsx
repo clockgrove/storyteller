@@ -1,7 +1,7 @@
 "use client";
 
 import { useEveAgent } from "eve/react";
-import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Media, ticketIn } from "./media.tsx";
 import { paragraphs } from "./paragraphs.ts";
@@ -71,7 +71,16 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
   const waiting = useRef<HTMLParagraphElement>(null);
   const latestPlayer = useRef<HTMLParagraphElement>(null);
   const following = useRef(true);
-  const placed = useRef(0);
+  const placed = useRef<{ player: HTMLElement; top: number } | null>(null);
+  // A file from an earlier turn can land above the current one. Chromium may
+  // already have compensated, so only correct the remaining displacement.
+  const preserveTurn = useCallback(() => {
+    const chat = pane.current;
+    const anchor = placed.current;
+    if (!chat || !following.current || !anchor || anchor.player !== latestPlayer.current) return;
+    const top = anchor.player.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    chat.scrollTop += top - anchor.top;
+  }, []);
   useLayoutEffect(() => {
     const chat = pane.current;
     if (!chat || !following.current) return;
@@ -86,7 +95,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
     const top = start.getBoundingClientRect().top - bounds.top;
     const bottom = last.getBoundingClientRect().bottom - bounds.bottom;
     chat.scrollTop += Math.min(top, bottom);
-    placed.current = chat.scrollTop;
+    placed.current = player ? { player, top: player.getBoundingClientRect().top - bounds.top } : null;
   }, [agent.messages, agent.status]);
 
   // crypto.randomUUID is missing on a plain http address, such as a phone opening `next dev`.
@@ -118,7 +127,10 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
         className="messages"
         ref={pane}
         onScroll={({ currentTarget }) => {
-          if (currentTarget.scrollTop !== placed.current) following.current = false;
+          const anchor = placed.current;
+          if (!anchor || !following.current) return;
+          const top = anchor.player.getBoundingClientRect().top - currentTarget.getBoundingClientRect().top;
+          if (Math.abs(top - anchor.top) >= 1) following.current = false;
         }}
       >
         {agent.messages.length === 0 && agent.status === "idle" ? (
@@ -134,7 +146,7 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           const ticket = turn && tickets.get(turn);
           if (turn && ticket && agent.session && message.role === "assistant" && message.metadata?.status === "complete") {
             const live = index === agent.messages.length - 1 && message.metadata.turnMetadata?.page === page;
-            words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} />);
+            words.push(<Media key={turn} turn={turn} sessionId={agent.session.sessionId} ticket={ticket} live={live} onLayout={preserveTurn} />);
           }
           return words;
         })}
