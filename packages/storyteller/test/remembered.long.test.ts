@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { newThread, type Slot } from "../extension/lib/game.ts";
+import { actLive, enter } from "../extension/lib/live.ts";
+import type { Json } from "../extension/lib/world.ts";
+import { missingPostgres, world } from "./local-world.ts";
+
+function guest(): Slot {
+  let thread = newThread();
+  return { get: () => thread, update(change) { thread = change(thread); } };
+}
+
+test("remembered moves use one request, keep prior news and recover without replaying a move", {
+  skip: !process.env.CI && missingPostgres && "PostgreSQL is not installed",
+}, async t => {
+  const { url } = await world(t, async () => new Response());
+  const fetchWorld = globalThis.fetch;
+  const calls: string[] = [];
+  const keys: string[] = [];
+  let lose = false;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchWorld(input, init);
+    const params = typeof init?.body === "string" ? JSON.parse(init.body).params : undefined;
+    if (params?.name) calls.push(params.name);
+    if (params?.name === "play_act") {
+      keys.push(params.arguments.key);
+      if (lose) {
+        lose = false;
+        await response.arrayBuffer();
+        throw new TypeError("lost response");
+      }
+    }
+    return response;
+  });
+  const player = guest(), other = guest();
+  await enter(url, player);
+  await enter(url, other);
+  const act = (words: string) => actLive(url, player, [{ do: words }]);
+  for (const words of ["first", "second"]) await actLive(url, other, [{ do: "say: " + words }]);
+  calls.length = 0;
+  const moved = await act("go north");
+  assert.equal((moved.now as Json).place, "Chart gallery");
+  assert.equal(Object.keys(moved)[0], "since");
+  assert.deepEqual((moved.since as Json[]).filter(item => item.words).map(item => item.words), ["first", "second"]);
+  assert.doesNotMatch(JSON.stringify(moved.steps), /first|second/);
+  const counts = [calls.splice(0)];
+  for (const words of ["go south", "go north"]) {
+    assert.deepEqual((await act(words)).since, []);
+    counts.push(calls.splice(0));
+  }
+  assert.deepEqual(counts, [["play_act"], ["play_act"], ["play_act"]]);
+
+  await act("wait");
+  assert.deepEqual(calls.splice(0), ["play_act"]);
+
+  lose = true;
+  assert.equal(((await act("go south")).now as Json).place, "Lighthouse hall");
+  assert.deepEqual(calls.splice(0), ["play_act", "play_act"]);
+  assert.ok(keys.at(-1) && keys.at(-1) === keys.at(-2));
+
+  for (const words of ["look around", "examine nowhere"]) {
+    await act(words);
+    assert.deepEqual(calls.splice(0), ["play_look"]);
+  }
+  player.update(thread => ({ ...thread, scene: null }));
+  await act("go north");
+  assert.deepEqual(calls.splice(0), ["play_look", "play_act"]);
+
+  // Another session moves this guest while the first still remembers the gallery.
+  const elsewhere = guest();
+  elsewhere.update(() => player.get());
+  await actLive(url, elsewhere, [{ do: "go south" }]);
+  await actLive(url, other, [{ do: "say: changed" }]);
+  calls.length = 0;
+  const stale = await act("go up");
+  assert.deepEqual(calls, ["play_act", "play_look"]);
+  assert.equal((stale.now as Json).place, "Lighthouse hall");
+  const step = (stale.steps as Json[])[0]!;
+  assert.equal(step.tried, "go up");
+  assert.ok(step.refused);
+  assert.deepEqual((stale.since as Json[]).filter(item => item.words).map(item => item.words), ["changed"]);
+});

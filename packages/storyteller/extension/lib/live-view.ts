@@ -322,7 +322,7 @@ export type Sent = { kind: string; args: Json } | { notInSight: string } | { unc
 
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
-  const direct = doing(scene, wanted);
+  const direct = listedAction(scene, wanted);
   if (direct) return direct;
   const colon = wanted.indexOf(":");
   if (colon > 0) {
@@ -358,7 +358,7 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     const [, how = "", words = ""] = general;
     const verb = how.toLowerCase();
     const said = words.trim() || (about?.trim() ?? "");
-    const tried = verb === "try" && !attempt ? doing(scene, said) : null;
+    const tried = verb === "try" && !attempt ? listedAction(scene, said) : null;
     if (tried) return tried;
     const action = scene.actions[verb === "try" ? "attempt" : verb];
     if (!action) return null;
@@ -393,7 +393,7 @@ function fill(form: Json, words: string): Sent {
 }
 
 /** Match a filled choice before looking for a template. Never normalize the player's words. */
-function doing(scene: Scene, wanted: string): Sent {
+export function listedAction(scene: Scene, wanted: string): Sent {
   const normalized = wanted.replace(/^(play|view(?! or play)|look at|listen to) /i, "view or play ");
   const action = Object.hasOwn(scene.actions, wanted) ? scene.actions[wanted] : Object.entries(scene.actions).find(([label, choice]) =>
     !(isJson(choice.args) && filledWords(choice.args)) && same(label, normalized)

@@ -18,6 +18,8 @@ interface Turn {
   back: boolean;
   looked: boolean;
   acted: boolean;
+  /** An action in this message lost its answer before we saw the place. */
+  lostAnswer?: boolean;
   /** The player asked to hear the place. */
   asked: boolean;
 }

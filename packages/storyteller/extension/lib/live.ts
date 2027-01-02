@@ -1,13 +1,13 @@
 /**
- * A player in a live world: a shared place on its own clock. Every call first reads the place as it is
- * now, with what went on since the last one, and only then acts. The storyteller keeps no clock and no
+ * A player in a live world: a shared place on its own clock. An action can itself return the
+ * place and what went on since the last call. The storyteller keeps no clock and no
  * rule about who stays: the world holds the guest, and says what became of them.
  */
 
 import { createHash, randomUUID } from "node:crypto";
 
 import { hide, newThread, refuse, UNREACHABLE, type Game, type Slot, type Wish } from "./game.ts";
-import { callFor, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
+import { callFor, listedAction, readNews, readPlace, shorten, showPlace, spoken, toldPlace, type News, type Recent } from "./live-view.ts";
 import { newFiles } from "./files.ts";
 import { restarted, saw, visibleTurn } from "./showing.ts";
 import type { Found } from "./world-files.ts";
@@ -25,7 +25,7 @@ const unknown = (value: Json) => value.error === "invalid-token" || value.status
 const failed = (value: Json) => value.ok === false || Boolean(value.error);
 
 /** Takes in an answer that shows the place: remembers it, and says what went on. */
-function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = true): { recent: Recent; problem?: Json } {
+function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = true, first?: { catchUp: Recent; boundary: number }): { recent: Recent; problem?: Json } {
   const { known: before, game } = slot.get();
   const { scene, known } = readPlace(look, answer.may, before, game?.guestId ?? null);
   const { files, showing } = slot.get();
@@ -40,6 +40,10 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
   const undoId = undo?.needsYou === true ? text(undo.undoId) : undefined;
   const visitors = list(look.people).filter(({ id }) => id !== game?.guestId).map(({ name }) => text(name));
   const items = readNews(answer, scene, before.names);
+  if (first) {
+    Object.assign(first.catchUp, shorten({ news: items.news.splice(0, first.boundary), missed: items.missed }));
+    items.missed = [];
+  }
   const recent = shorten(outcome ? readTold(items, outcome) : items);
   if (list(look.acts).length) Object.assign(recent, { acts: look.acts });
   if (undo) Object.assign(recent, { undo: { needsYou: Boolean(undoId), askedBy: undo.askedBy } });
@@ -48,6 +52,25 @@ function takeIn(slot: Slot, look: Json, answer: Json, outcome?: Json, full = tru
     : undefined;
   slot.update((thread) => ({ ...thread, undoId, met: game?.gameId ? [...new Set([...thread.met, ...visitors])] : [], scene: problem ? null : scene, known, resultLost: false, over: false }));
   return { recent, problem };
+}
+
+/** The first action also reads the backlog. Keep its own event and later effects on the step. */
+function actionBoundary(items: Json[], outcome: Json, privateExit?: string): number {
+  const at = items.findIndex(item => typeof outcome.eventId === "string" && Array.isArray(item.eventIds) && item.eventIds.includes(outcome.eventId));
+  if (at >= 0) return at;
+  const reply = outcome.reply;
+  if (isJson(reply)) {
+    const said = items.findLastIndex(item => isJson(item.speech) && item.speech.text === reply.text);
+    if (said >= 0) return said;
+  }
+  // Older private journals give the action line and its effects as plain text.
+  // Without a journal line, untagged effects belong to the step itself.
+  if (privateExit && outcome.status === "committed" && items.every(item => !item.category && !item.eventIds)) {
+    const move = items.findLastIndex(item => item.text === `go ${privateExit}`);
+    if (move >= 0) return move;
+    if (items.every(item => !item.speech)) return 0;
+  }
+  return items.length;
 }
 
 /** The place as it is now, remembered as told. */
@@ -163,10 +186,13 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
  * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
 export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void): Promise<Json> {
-  const { game, resultLost, known: { names } } = slot.get();
+  const { game, resultLost, scene: remembered, over, left: departed, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
-  const now = await arrive(url, slot, game, signal, wishes.some(wish => /^look around$/i.test(wish.do.trim())));
+  const full = wishes.some(wish => /^look around$/i.test(wish.do.trim()));
+  const first = remembered && !over && !departed && !full && wishes[0] ? listedAction(remembered, wishes[0].do) : null;
+  const direct = first && "kind" in first ? first : null;
+  const now = direct ? { recent: { since: [] } } : await arrive(url, slot, game, signal, full);
   if ("refused" in now) return clean(slot, { ...now.refused, notDone: wishes.map((wish) => wish.do) }, names);
   const steps: Json[] = [];
   const left = [...wishes];
@@ -179,7 +205,8 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
     if (!scene) break;
     met = { ...met, ...known.names };
     const wish = left[0]!;
-    const call = callFor(scene, wish.do, wish.about);
+    const initial = steps.length === 0 ? direct : null;
+    const call = initial ?? callFor(scene, wish.do, wish.about);
     const way = call ? null : wayTo(scene, known, wish.do);
     if (way) {
       left.splice(0, 1, ...way.map((exit) => ({ do: `go ${exit}` })));
@@ -188,7 +215,10 @@ export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: 
     }
     // Even in the dark, the world can judge a direction the look did not show.
     const direction = !call && /^go\s+(up|down|(?:north|south)(?:east|west)?|east|west)$/i.exec(wish.do.trim())?.[1]?.toLowerCase();
-    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens);
+    const step = await one(url, slot, game, wish, direction ? { kind: "go", args: { exit: direction } } : call, signal, opens, initial ? now.recent : undefined);
+    if (initial && (step.told === GONE || step.lost === AWAY)) {
+      return clean(slot, { ...(step.lost ?? step.told), notDone: wishes.map(wish => wish.do) }, met);
+    }
     steps.push(step.told);
     left.shift();
     lost = step.lost;
@@ -219,7 +249,7 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
+async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, catchUp?: Recent): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
   const { scene, known: { names } } = slot.get();
   if (!call) {
     const seen = lookAt(scene!, wish.do);
@@ -232,7 +262,10 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   if ("wordless" in call) return { told: { unmatched: wish.do, note: "It needs the player's words. Ask what they want to say." }, stop: true };
   const value = await send(url, game.token, { kind: call.kind, ...call.args }, signal);
   if (!value) {
-    slot.update((thread) => ({ ...thread, resultLost: true, scene: null }));
+    slot.update(({ showing, ...thread }) => ({
+      ...thread, resultLost: true, scene: null,
+      showing: showing && { ...showing, turn: { ...showing.turn, lostAnswer: true } },
+    }));
     return { told: refuse("result-lost", `The world did not answer, so "${wish.do}" may or may not have happened. Look before acting again.`), stop: true };
   }
   if (unknown(value)) {
@@ -248,8 +281,10 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
     // Whoever or whatever it was about can have gone too.
     const left = value.error === "unknown-id";
     const reason = left ? "What this was about is no longer in sight, so it was not done." : text(value.reason) || "The world would not take this just now.";
-    const after = left ? await arrive(url, slot, game, signal) : null;
-    return { told: { tried: wish.do, refused: reason, ...(after && "recent" in after ? meanwhile(after.recent) : {}) }, stop: true, lost: after && "refused" in after ? after.refused : undefined };
+    if (catchUp) slot.update(thread => ({ ...thread, scene: null }));
+    const after = left || catchUp ? await arrive(url, slot, game, signal) : null;
+    if (catchUp && after && "recent" in after) Object.assign(catchUp, after.recent);
+    return { told: { tried: wish.do, refused: reason, ...(!catchUp && after && "recent" in after ? meanwhile(after.recent) : {}) }, stop: true, lost: after && "refused" in after ? after.refused : undefined };
   }
   const { outcome } = value;
   const found = list(outcome.found).filter(item => text(item.name).trim());
@@ -286,16 +321,29 @@ async function one(url: string, slot: Slot, game: Game, wish: Wish, call: Return
   }
   let recent: Recent = { since: [] };
   let lost: Json | undefined;
+  const refused = !["committed", "waiting", "waited"].includes(text(outcome.status));
   if (isJson(value.look)) {
-    ({ recent, problem: lost } = takeIn(slot, value.look, value, outcome));
-  } else {
-    // It was answered, but not with the place. Read that on its own.
+    const exit = game.gameId && call.kind === "go" ? text(call.args.exit) : undefined;
+    const first = catchUp && { catchUp, boundary: actionBoundary(list(value.items), outcome, exit) };
+    ({ recent, problem: lost } = takeIn(slot, value.look, value, outcome, true, first));
+  } else if (catchUp) {
+    Object.assign(catchUp, shorten(readTold(readNews(value, scene!, names), outcome)));
+  }
+  if (!isJson(value.look) || (catchUp && refused)) {
+    // A refusal may leave news unread even when it includes a view.
     slot.update((thread) => ({ ...thread, scene: null }));
     const after = await arrive(url, slot, game, signal);
-    if ("recent" in after) recent = after.recent;
-    else lost = after.refused;
+    if ("refused" in after) lost = after.refused;
+    else if (catchUp) {
+      const combined = shorten({
+        news: [...catchUp.since, ...after.recent.since],
+        missed: [...catchUp.missed ?? [], ...after.recent.missed ?? []],
+      });
+      const leftOut = (catchUp.leftOut ?? 0) + (after.recent.leftOut ?? 0) + (combined.leftOut ?? 0);
+      Object.assign(catchUp, after.recent, combined, leftOut ? { leftOut } : {});
+      lost = undefined;
+    } else recent = after.recent;
   }
-  const refused = !["committed", "waiting", "waited"].includes(text(outcome.status));
   const went = call.kind === "go" && outcome.status === "committed" && slot.get().scene;
   const arrived = went ? show(slot, false) : {};
   const reply = isJson(outcome.reply) ? outcome.reply : null;
