@@ -13,8 +13,11 @@ const uploads = { limitMicrousd: 1, allowanceMicrousd: 1000, providers: { judge:
 /** World dev verifies the credential and produces the guest view. Supply prepared parts at that same HTTP boundary. */
 export async function mediaWorld(t: TestContext, parts: (form: string, answer: Json) => Promise<unknown[]> | unknown[] = prepared, requestsPerMinute?: number) {
   const backend = { calls: [] as string[], turns: [] as Json[], budget: { spent: false }, discovery: undefined as undefined | ((body: Json, res: ServerResponse) => boolean) };
+  const server = createServer();
+  // After hooks run in registration order. Drain the proxy while its world is still listening.
+  t.after(() => server[Symbol.asyncDispose]());
   const engine = await world(t, async () => new Response(), false, uploads, requestsPerMinute);
-  const server = createServer(async (req, res) => {
+  server.on("request", async (req, res) => {
     backend.calls.push(req.url!.split("?")[0]!);
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -48,6 +51,5 @@ export async function mediaWorld(t: TestContext, parts: (form: string, answer: J
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => { server.closeAllConnections(); server.close(); });
   return Object.assign(backend, { url: "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/mcp" });
 }
