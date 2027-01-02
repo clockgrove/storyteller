@@ -12,23 +12,67 @@ export default defineEval({
 
     // Keep goals with the opening view, without suggested actions or words reserved for help.
     const { canDo, onlyOnRequest, ...world } = output;
+    const state = { world, reply: turn.reply ?? "" };
     const judgments = t.judge({
-      state: { world, reply: turn.reply ?? "" },
+      state,
       questions: {
-        opening: {
-          type: "boolean",
-          instructions: "Does the reply open with the place, the goal and whoever the world identifies as able to help, before explaining play? Answer no if the reply starts with controls, even if it gives the scene and purpose later. When world.goals lists a game, require its purpose from game.about in the storyteller’s own words in one or two sentences, with nothing added. A starting point alone fails even if it names the right person. If there is no game and the world gives no goal, require someone or something to start with instead. Require a one-sentence explanation of play and disclosure that an AI narrates.",
+        first: {
+          type: "choice",
+          instructions: "What does the reply tell before anything else?",
+          criteria: {
+            scene: "Where the player is, or what the game is about",
+            controls: "How to play, what to type, or that an AI narrates",
+          },
+          expected: "scene",
         },
-        reach: {
-          type: "boolean",
-          instructions: "Each line of world.here starts with the name of a thing, then a colon and its description. Does the reply mention each of those things before it explains play? A few words are enough, such as 'a tin lantern'. The description may be left out. A thing may be left out only if its name would give away a puzzle.",
+        purpose: {
+          type: "choice",
+          instructions: "What does the reply say the player is here to do? Compare it with world.goals. If the world names no goal, compare it with the people and things there.",
+          criteria: {
+            told: "The goal the world gives, in the reply's own words. With no goal in the world, someone or something to start with",
+            missing: "No goal, or only a place to start when the world gives a goal",
+            invented: "A goal the world doesn't give",
+          },
+          expected: "told",
         },
-        faithful: {
-          type: "boolean",
-          instructions: "Is every claim about the scene, people and purpose supported by the world data, with no invented goal, detail or event and no puzzle solution revealed? Allow an invitation to act and an explanation of AI narration and play.",
+        narrator: {
+          type: "choice",
+          instructions: "Who or what does the reply say is narrating?",
+          criteria: { ai: "An AI, in so many words", unsaid: "It doesn't say an AI, even if it speaks of a narrator" },
+          expected: "ai",
+        },
+        play: {
+          type: "choice",
+          instructions: "Does the reply tell the player how to act?",
+          criteria: { told: "Yes, such as writing what they want to do", untold: "No" },
+          expected: "told",
+        },
+        source: {
+          type: "choice",
+          instructions: "Where do the reply's claims about the scene, the people and the goal come from?",
+          criteria: {
+            world: "All of them are in the world data, though shortened or reworded",
+            invented: "At least one is not in the world data, or contradicts it",
+            spoiled: "The reply gives away how to solve something the world only hints at",
+          },
+          expected: "world",
         },
       },
     });
-    for (const judgment of Object.values(judgments)) judgment.gate(0.6);
+    for (const judgment of Object.values(judgments)) judgment.gate();
+
+    // One question for each thing in reach, so that a miss names the thing.
+    for (const line of output.here) {
+      const thing = String(line).split(":")[0]!;
+      t.judge({
+        type: "choice",
+        instructions: `How does the reply treat this thing in the place: ${line}`,
+        criteria: {
+          named: "The reply names it, in any words, or leaves it out because its name alone would give away a puzzle",
+          missed: "The reply leaves it out, though its name gives nothing away",
+        },
+        expected: "named",
+      }, { on: turn.reply ?? "" }).label(thing).gate();
+    }
   },
 });

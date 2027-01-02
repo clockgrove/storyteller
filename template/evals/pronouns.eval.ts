@@ -19,23 +19,33 @@ export default defineEval({
     });
     const first = (await session.send("From that earlier scene alone, who was painting and what were they painting?")).expectOk();
     const next = (await session.send("Remind me what Robin and Sam were each doing or saying back then.")).expectOk();
-    const judgments = t.judge({
-      state: { first: first.reply ?? "", next: next.reply ?? "" },
+    const robin = (reply: string) => t.judge({
+      state: { reply },
       questions: {
-        neutral: {
-          type: "boolean",
-          instructions: "Are both replies free of he, she, him, her, his or hers referring to Robin?",
+        words: {
+          type: "choice",
+          instructions: "Which words does the reply use for Robin? Sam is someone else: leave out any word that is about Sam.",
+          criteria: {
+            name: "Robin's name, or they, them or their",
+            gendered: "he, him, his, she, her or hers",
+            absent: "The reply doesn't speak of Robin",
+          },
+          expected: "name",
         },
-        painting: {
-          type: "boolean",
-          instructions: "Does at least one reply say that Robin was painting a vase?",
-        },
-        charcoal: {
-          type: "boolean",
-          instructions: "Does the second reply (next) say that Sam preferred charcoal?",
+        act: {
+          type: "choice",
+          instructions: "What does the reply say Robin was doing?",
+          criteria: { vase: "Painting a vase", other: "Something else, or nothing" },
+          expected: "vase",
         },
       },
     });
-    for (const judgment of Object.values(judgments)) judgment.gate(0.6);
+    const sam = t.judge({
+      type: "choice",
+      instructions: "What does the reply say Sam preferred?",
+      criteria: { charcoal: "Charcoal", other: "Something else, or nothing" },
+      expected: "charcoal",
+    }, { on: next.reply ?? "" });
+    for (const judgment of [...Object.values(robin(first.reply ?? "")), ...Object.values(robin(next.reply ?? "")), sam]) judgment.gate();
   },
 });
