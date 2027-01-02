@@ -102,10 +102,26 @@ Pass the same setting to the extension as `door`, and set `door: true` in the `i
 - A friend who joins is told that an AI runs the world, who else is in the game and what the others will see of them. With a store, everyone in the game is named. Without one, the invitation carries the names its sender's chat knows: the sender, everyone they have met in the game, and friends invited before who may have joined.
 - The storyteller never writes to someone who hasn't written first. No tool takes a recipient.
 - If the world can't be reached, the player is told so.
-- If a result is lost, the storyteller asks once more with the same action key or the world’s retry handle. If the answer is still missing it looks before acting again.
+- If an action’s result is lost, the storyteller looks before acting again. It can follow up on a result the world explicitly marks as pending.
 - Recaps, reasons and hints appear when the world offers them.
 
 The world gives each guest a secret token. The package keeps the token in your store, sealed with AES-256-GCM, or without a store in the conversation's saved state, and adds it to each call. The model never sees the token, the game's id or a phone number, and they never appear in replies or logs. Without a store your workflow store does hold the token, so protect that store. The store keeps the world's invitations sealed too, and the names people go by in a shared game. Players are saved under a keyed hash, never their sender id, which can be a phone number.
+
+## When a world call fails
+
+Search the app’s server logs for `World call failed`. On Vercel, open **Logs** in the app’s project. Locally, check the terminal running the server. Each failed attempt writes one line to standard error, even if the next try works.
+
+```text
+World call failed tool=play_look elapsedMs=1602 http=503
+```
+
+- **Network** — For `ENOTFOUND`, check the host in `WORLD_URL` and its DNS records. For `ECONNREFUSED`, check that the world is running and listening on the right port. For a dropped socket, check the world and proxy logs for restarts or closed connections.
+- **HTTP or world status** — For 5xx, check the world’s logs and availability at the same time. For 4xx, check the endpoint, access rules and any world code. For example, `invalid-token` means the world no longer accepts that guest. Unrecognized codes appear as `unknown`. Keep tokens and player messages private.
+- **Timeout** — Check the world’s response times and load. The app never retries a timed-out request.
+- **Aborted** — The app cancelled the call. Check the app logs for an interrupted turn. The app does not retry it.
+- **Missing result or protocol error** — For example, `missing=look` means the reply lacked a usable view. Check that the URL points to the intended MCP endpoint and the deployed world supports the tool’s reply format.
+
+A network failure or a 5xx response gets one immediate retry for `play_look`. Other tools get one only when the connection was refused or the name lookup failed before sending. If an action’s reply was lost, check the scene before asking for that action again.
 
 ## Live worlds
 
@@ -123,7 +139,7 @@ The world must run Clockgrove 0.717.0 or later and let guests into its shared sp
 - Players can go, speak to everyone or to one person, whisper, talk with those who live there, make a gesture, wait, or try something in their own words. Building, farming and trading are not offered yet.
 - There are no invitations: everyone is in the one place, and a friend comes in by writing to the storyteller. `door` still decides who gets an answer. With `"invited"`, only the people in `listed` and friends let in earlier do.
 - A guest cannot restart the town.
-- An answer that was lost is asked for once more under the same key, so the world doesn't do it twice.
+- If an action may have reached the world, a lost reply stops the turn. Look again to see what happened.
 
 Without `live`, the package uses `play_start` for a private world. A friend enters with `play_join` and an invitation. The two are kept apart, so changing the setting loses neither.
 
