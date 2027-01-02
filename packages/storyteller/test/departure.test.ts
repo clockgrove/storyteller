@@ -37,7 +37,7 @@ test("a request in the previous act still matters when leaving without using the
 test("inventory-only arrivals and same-named items are matched by world id", () => {
   const known = { ...newKnown(), found: { placeId: "a", items: { hidden: "coin" } } };
   const before = readPlace({
-    place: { id: "a", name: "Hall" }, inventory: ["key"],
+    place: { id: "a", name: "Hall" }, light: "dark", inventory: ["key"],
     things: [{ id: "key", name: "key" }, { id: "one", name: "lamp", description: "Tin." },
       { id: "two", name: "lamp", description: "Brass." }],
   }, {}, known, null);

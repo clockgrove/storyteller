@@ -31,7 +31,7 @@ export interface Thread {
   /** Where the player is, from the world's last look, or null when that is out of date. */
   scene: Scene | null;
   known: Known;
-  /** Things named in the previous act that are still in the scene. */
+  /** Things named in the previous act that are still here, including those hidden by darkness. */
   recentThings?: string[];
   /** The name the others see, when the player gave one. */
   called: string | null;

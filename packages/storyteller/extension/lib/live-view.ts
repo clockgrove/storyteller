@@ -205,8 +205,10 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const things = [...list(look.things), ...list(look.made)].filter(({ id }) => !people.some((person) => person.id === id));
   const carried = texts(look.inventory);
   const placeId = text(place.id) || here;
+  const dark = look.light === "dark";
   const local = known.found?.placeId === placeId ? known.found.items : {};
-  const items = Object.fromEntries(Object.entries(local).filter(([id]) => !carried.includes(id)));
+  const items = Object.fromEntries(Object.entries(local).filter(([id]) =>
+    !carried.includes(id) && (dark || things.some(thing => thing.id === id))));
   const hidden = Object.entries(items).filter(([id]) => !things.some(thing => thing.id === id))
     .map(([id, name]) => ({ id, name }));
   for (const id of carried) {
@@ -230,6 +232,7 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
     known: { ...known, found: Object.keys(items).length ? { placeId, items } : undefined, names, ways: { ...known.ways, [here]: ways } },
     scene: {
       place: here, placeId, description: text(place.description), exits, actions,
+      ...(dark ? { darkFloor: [] } : {}),
       ...(isJson(look.lightLeft) && things.some(thing => thing.lit === true && carried.includes(text(thing.id)))
         ? { lightLeft: `${look.lightLeft.left} of ${look.lightLeft.capacity}` } : {}),
       things: things.map(({ id, description, lit }) => ({ id: text(id), name: name(id), looks: text(description), carried: carried.includes(text(id)), lit: lit === true })),
@@ -280,6 +283,9 @@ export function leftBehind(before: Scene, known: Known, after: Scene, relevant: 
   }
   for (const thing of before.things) {
     if (!thing.carried && (thing.lit || relevant.has(thing.id))) stayed.set(thing.id, thing.name);
+  }
+  for (const { id, name } of before.darkFloor ?? []) {
+    if (relevant.has(id)) stayed.set(id, name);
   }
   for (const thing of after.things) stayed.delete(thing.id);
   return stayed.size ? { place: before.place, things: [...stayed.values()] } : undefined;
