@@ -156,6 +156,54 @@ test("reading from the first line across a late picture, reload and another turn
   assert.ok(await visible());
 });
 
+test("older media preserves the current turn and following while waiting", async t => {
+  const browser = await launch(t);
+  const world = await mediaWorld(t, (form, answer) => prepared(form, answer).map(part =>
+    part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part));
+  const { site } = await app(t, world.url);
+  for (const waiting of [false, true]) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(site);
+    const picture = Promise.withResolvers<void>();
+    await page.route("**/api/media", async route => {
+      await picture.promise;
+      await route.continue();
+    }, { times: 1 });
+    const requested = page.waitForRequest("**/api/media");
+    await say(page, "I'm Ada, tell me a long story");
+    await requested;
+    await say(page, waiting ? "Another long story" : "Tell me more");
+
+    const send = Promise.withResolvers<void>();
+    if (waiting) {
+      await page.route("**/*", async route => {
+        if (route.request().method() === "POST") await send.promise;
+        await route.continue();
+      });
+    }
+    const pending = waiting ? say(page, "Another long story") : undefined;
+    if (waiting) await page.locator(".waiting").waitFor();
+    const player = page.locator(".messages .user").last();
+    const position = () => player.evaluate(node => node.getBoundingClientRect().top);
+    const before = await position();
+    picture.resolve();
+    await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const after = await position();
+    send.resolve();
+    await pending;
+    assert.ok(Math.abs(after - before) < 1, JSON.stringify({ before, after }));
+    const reply = await page.locator(".messages .assistant").last().evaluate(node => {
+      const bounds = node.parentElement!.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      return { top: rect.top - bounds.top, bottom: rect.bottom - bounds.bottom };
+    });
+    if (waiting) assert.ok(Math.abs(reply.top) < 1, JSON.stringify(reply));
+    else assert.ok(reply.top >= 0 && reply.bottom <= 1, JSON.stringify(reply));
+    await page.close();
+  }
+});
+
 test("browser guests see and hear only their own turns", { timeout: 300_000 }, async t => {
   const browser = await launch(t);
   const slow = Promise.withResolvers<void>();
@@ -333,6 +381,11 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   await asked.promise;
   await say(page, "stop pictures please");
   const reading = page.locator(".messages p.assistant").nth(-2);
+  // Read the earlier reply while its own clip is pending.
+  await reading.evaluate(node => new Promise<void>(resolve => {
+    node.parentElement!.addEventListener("scroll", () => resolve(), { once: true });
+    node.scrollIntoView({ block: "center" });
+  }));
   const line = await reading.evaluate(node => node.getBoundingClientRect().top);
   slow.resolve();
   const clip = page.locator("audio").first();
