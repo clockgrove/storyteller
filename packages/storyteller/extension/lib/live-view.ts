@@ -207,8 +207,10 @@ export function readPlace(look: Json, may: unknown, known: Known, self: string |
   const placeId = text(place.id) || here;
   const dark = look.light === "dark";
   const local = known.found?.placeId === placeId ? known.found.items : {};
+  // A partial look can still offer actions on finds. Only a lit list rules them out.
+  const listed = !dark && Array.isArray(look.things);
   const items = Object.fromEntries(Object.entries(local).filter(([id]) =>
-    !carried.includes(id) && (dark || things.some(thing => thing.id === id))));
+    !carried.includes(id) && (!listed || things.some(thing => thing.id === id))));
   const hidden = Object.entries(items).filter(([id]) => !things.some(thing => thing.id === id))
     .map(([id, name]) => ({ id, name }));
   for (const id of carried) {
@@ -278,11 +280,14 @@ export function shorten({ news, missed }: { news: News[]; missed: string[] }): R
 export function leftBehind(before: Scene, known: Known, after: Scene, relevant: ReadonlySet<string>) {
   if (before.placeId === after.placeId) return;
   const stayed = new Map<string, string>();
-  if (known.found && known.found.placeId === before.placeId) {
-    for (const [id, name] of Object.entries(known.found.items)) stayed.set(id, known.names[id] ?? name);
+  const finds = known.found?.placeId === before.placeId ? known.found?.items : undefined;
+  if (before.darkFloor && finds) {
+    for (const [id, name] of Object.entries(finds)) stayed.set(id, known.names[id] ?? name);
   }
   for (const thing of before.things) {
-    if (!thing.carried && (thing.lit || relevant.has(thing.id))) stayed.set(thing.id, thing.name);
+    if (!thing.carried && (thing.lit || relevant.has(thing.id) || (finds && Object.hasOwn(finds, thing.id)))) {
+      stayed.set(thing.id, thing.name);
+    }
   }
   for (const { id, name } of before.darkFloor ?? []) {
     if (relevant.has(id)) stayed.set(id, name);
