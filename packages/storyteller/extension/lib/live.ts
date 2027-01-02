@@ -15,6 +15,8 @@ import type { Found } from "./world-files.ts";
 import { list, lookAt, NO_RULE, text, wayTo } from "./view.ts";
 import { callGuest, isJson, type Json } from "./world.ts";
 
+type KeepRadio = (result?: Radio, notice?: string) => void;
+
 const NOT_IN = refuse("not-in-yet", "The player is not in this world yet. Let them in with the start tool.");
 const GONE = refuse("guest-gone", "The world no longer knows this guest. Tell the player, and offer to let them in as a new guest.");
 /** The world took the guest out of the place, by its own rule. Going back in is the player's choice, never this file's. */
@@ -158,7 +160,7 @@ async function read(url: string, slot: Slot, full: boolean, signal?: AbortSignal
  * Tells what went on since the last call, then does the wishes in order in the place as it is now. It
  * stops on an incomplete step. Towns also pause for speech. Then it says what was left undone.
  */
-export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: (result?: Radio, notice?: string) => void): Promise<Json> {
+export async function actLive(url: string, slot: Slot, wishes: Wish[], signal?: AbortSignal, opens?: (found: Found) => void, radio?: KeepRadio): Promise<Json> {
   const { game, resultLost, known: { names } } = slot.get();
   if (!game) return NOT_IN;
   if (resultLost) return LOOK_FIRST;
@@ -213,7 +215,7 @@ async function send(url: string, token: string, action: Json, signal?: AbortSign
 }
 
 /** One action: what it brought, whether to stop there, and in `lost` why the place could not be read after it. */
-async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, radio?: (result?: Radio, notice?: string) => void): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
+async function one(url: string, slot: Slot, game: Game, wish: Wish, call: ReturnType<typeof callFor>, signal?: AbortSignal, opens?: (found: Found) => void, radio?: KeepRadio): Promise<{ drop?: string | undefined; told: Json; stop: boolean; lost?: Json | undefined }> {
   const { scene, known: { names } } = slot.get();
   if (!call) {
     const seen = lookAt(scene!, wish.do);

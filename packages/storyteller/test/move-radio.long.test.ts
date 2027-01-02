@@ -63,4 +63,9 @@ test("move radio follows the lighthouse reply on phone and browser", async t => 
   await send(await player.media(ctx(9), { play: true }));
   await Promise.all(work);
   assert.deepEqual(heard, ["Words", "Words", "Words", "sea wind"]);
+  await player.media(ctx(10), { sound: "some" });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 60_000 });
+  await send(await player.news(ctx(11)));
+  await Promise.all(work);
+  assert.deepEqual(heard.slice(4), ["Words", "sea wind"]);
 });

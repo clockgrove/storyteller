@@ -121,14 +121,24 @@ async function send(ticket: Ticket, text: string, hands: Hands, later: (work: Pr
   if (ticket.game && ticket.sending.length > 0 && hands.files) {
     work.push(passOn(ticket.game, ticket.sending, hands.files, (words) => hands.post(words)));
   }
-  if (voice && ticket.clip) work.push(quietly("send a clip", () => clip(ticket, "sound", hands, voice)));
+  if (voice && ticket.clip) work.push(quietly("send a clip", async () => {
+    const ready = await readClip(ticket, "sound", hands);
+    if (ready) await voice(ready);
+  }));
   const reason = ticket.silent;
-  if (voice && reason) work.push(quietly("explain missing sound", async () => { await setImmediate(); await explainSilence(ticket.thread, reason, hands); }));
+  if (voice && reason) work.push(quietly("explain missing sound", async () => {
+    await setImmediate();
+    await explainSilence(ticket.thread, reason, hands);
+  }));
   if (voice && ticket.voiced) {
     work.push((async () => {
+      // Collect together under the world's shared polling limit. Send in action order even if a later clip is ready first.
       if (ticket.radio) await setImmediate();
-      for (const move of new Set(ticket.radio ?? [undefined])) {
-        await quietly("send a turn's clip", () => clip(ticket, "radio", hands, voice, move));
+      const turns = [...new Set(ticket.radio ?? [undefined])].map(move =>
+        quietly("collect a turn's clip", () => readClip(ticket, "radio", hands, move)));
+      for (const turn of turns) {
+        const ready = await turn;
+        if (ready) await quietly("send a turn's clip", () => voice(ready));
       }
     })());
   }
@@ -167,7 +177,7 @@ async function explainSilence(thread: string, sentence: string, hands: Hands): P
   await hands.post(sentence);
 }
 
-async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice: NonNullable<Hands["voice"]>, move?: Radio): Promise<void> {
+async function readClip(ticket: Ticket, form: "sound" | "radio", hands: Hands, move?: Radio): Promise<Clip | undefined> {
   if (!ticket.game) return;
   const result = typeof move === "object" ? move : await readMedia(ticket.game, form, ticket.thread, move).catch(async error => {
     if (form === "radio" && error instanceof ApiRefusal && error.reason && Object.hasOwn(MEDIA_REFUSAL_SENTENCES, error.reason)) {
@@ -182,5 +192,5 @@ async function clip(ticket: Ticket, form: "sound" | "radio", hands: Hands, voice
   }
   if (form === "radio") told.delete(ticket.thread);
   const { audio, words } = result;
-  await voice({ bytes: Buffer.from(audio.data, "base64"), type: audio.mimeType, name: nameOf(form === "sound" ? "place" : "turn", audio.mimeType), transcript: words });
+  return { bytes: Buffer.from(audio.data, "base64"), type: audio.mimeType, name: nameOf(form === "sound" ? "place" : "turn", audio.mimeType), transcript: words };
 }

@@ -281,7 +281,7 @@ export function table(config: () => TableConfig, saved: Saved) {
     return (result?: Radio, notice?: string) => {
       const showing = slot.get().showing!;
       const turn = showing.turn;
-      const radio = [...turn.radio ?? []];
+      const radio = [...(turn.radio ?? [])];
       if (result) radio.push(seal(JSON.stringify(result), secret()));
       slot.update(thread => ({ ...thread, showing: { ...showing, turn: { ...turn, radio, voiceNotice: notice ?? turn.voiceNotice } } }));
     };
