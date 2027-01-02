@@ -8,7 +8,7 @@ const look = {
   things: [{ id: "private.drum", name: "drum" }],
   inventory: ["private.lamp"],
   people: [{ id: "private.guest", name: "Kit" }],
-  residents: [{ id: "private.host", name: "Lee" }],
+  residents: [{ id: "private.resident", name: "Lee" }],
 };
 const known = { ...newKnown(), names: { "private.lamp": "lantern" } };
 
@@ -17,7 +17,7 @@ test("Both offer lists name things, people and untargeted actions without changi
     { kind: "light", target: "private.lamp", fuel: 2 },
     { kind: "tap", thingId: "private.drum", beat: 1 },
     { kind: "tap", thingId: "private.drum", beat: 2 },
-    { kind: "greet", personId: "private.host" },
+    { kind: "greet", personId: "private.resident" },
     { kind: "wave", target: "private.guest" },
     { kind: "hum", style: "soft" },
     { kind: "touch", target: "private.drum" },
