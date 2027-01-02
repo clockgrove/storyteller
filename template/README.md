@@ -1,6 +1,8 @@
 # Play a world by chat
 
 The first reply sets the scene, names what’s in reach without spoiling puzzles and tells you your goal and who to talk to. If there’s no goal, it suggests where to begin. Then your AI narrator explains how to play in one sentence.
+Your world needs Clockgrove 0.736.0 or later.
+
 
 ## Deploy it
 

@@ -23,7 +23,7 @@ phone numbers, codes or secrets in chat.
 3. **Explicit limit message.** Compare the wording with [spending limits](https://github.com/clockgrove/storyteller/blob/main/template/GUIDE.md#what-it-costs-and-who-pays).
    A daily player limit resets tomorrow. An exhausted conversation stays closed.
 4. **Only one world fails.** Verify [WORLD_URL](https://github.com/clockgrove/storyteller/blob/main/template/GUIDE.md#point-it-at-your-own-world)
-   ends in /mcp and is public. Check Clockgrove 0.717.0 or later and guest policy,
+   ends in /mcp and is public. Check Clockgrove 0.736.0 or later and guest policy,
    including sharedGuests for a live town.
 
 Retry one turn on the same channel. Report the observed cause or next check. Preserve saved games.
