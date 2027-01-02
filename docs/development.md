@@ -14,7 +14,7 @@ Run named files from the root with `pnpm test packages/storyteller/test/away.lon
 Use `*.long.test.ts` for a real world, database, browser or the eve app. Changes run units plus edited long files.
 For local worlds install OpenSSL and PostgreSQL with pgvector as described below.
 
-`pnpm eval` plays the whole cave and checks a separate first reply. A model judges whether the scene and purpose come before the controls, every safe item in reach is named and the reply sticks to the world’s answer. Play and judging both cost money. It needs an AI Gateway credential in `template/.env.local`, which `npx eve link` puts there. Set `WORLD_URL` to play a world on your machine.
+`pnpm eval` plays the whole cave and checks a separate first reply. A model classifies the first reply: what it opens with, the purpose, each thing in reach, the AI narrator and whether every claim comes from the world. Each question has one right answer. Play and judging both cost money. It needs an AI Gateway credential in `template/.env.local`, which `npx eve link` puts there. Set `WORLD_URL` to play a world on your machine.
 
 ## Play with friends or visit a town
 

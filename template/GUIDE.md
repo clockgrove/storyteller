@@ -325,7 +325,7 @@ npm run dev
 
 Open the address it prints. No access code is needed there. Set `WORLD_URL` in `.env.local` to play a world on your own machine. Set `STORYTELLER_SECRET` there too for [pictures and sound](#pictures-sound-and-files).
 
-`npm run eval` plays the whole cave and separately checks the welcome. A model compares the first reply with the starting scene for order, items in reach and accuracy. When the world supplies a game, the opening must convey its purpose before the controls. Each judgment must score at least 0.60. Both play and judging use paid model calls. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
+`npm run eval` plays the whole cave and checks the welcome, pronouns and what happens to things you bring or leave. A model classifies one fact at a time, such as what the welcome opens with or whether it names the lantern, and each has one right answer. When the world supplies a game, the opening must convey its purpose before the controls. Both play and judging use paid model calls. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
 
 ## How it is made
 
