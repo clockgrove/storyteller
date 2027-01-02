@@ -58,3 +58,14 @@ test("absent and partial help preserve ordinary play and every supplied field", 
     assert.equal(helpFor(String(helpTicket), undefined, ada, "chat-1"), expected);
   }
 });
+
+test("a disabled store still delivers help to the same browser only", async t => {
+  const world = await liveWorld([{ text }]);
+  t.after(world.close);
+  const sender = { authenticator: "access-code", principalId: "player-one" };
+  const player = table(() => ({ url: world.url, live: true }), savedState());
+  await player.start(from(sender, 1));
+  const { helpTicket } = await player.act([move("wait")], from(sender, 2));
+  assert.equal(helpFor(String(helpTicket), "short", sender, "chat-1"), text);
+  assert.equal(helpFor(String(helpTicket), "short", { ...sender, principalId: "player-two" }, "chat-1"), null);
+});
