@@ -14,6 +14,8 @@ async function cave(t: TestContext, outcome: (action: Json) => Json, things: Jso
   const actions: Json[] = [];
   const place = { id: "cave.shingle", name: "Shingle", description: "It is dark." };
   const inventory: string[] = [];
+  const view = { place, things, inventory, light: "dark" };
+  let separateLook = false;
   const server = createServer(async (request, response) => {
     if (request.method !== "POST") return void response.writeHead(405).end();
     let body = "";
@@ -28,13 +30,14 @@ async function cave(t: TestContext, outcome: (action: Json) => Json, things: Jso
       return send({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "cave", version: "1" } });
     }
     const value: Json = {
-      token: "guest-pass", personaId: "guest-one", look: { place, things, inventory },
+      token: "guest-pass", personaId: "guest-one", look: view,
       may: { act: [...offers, { kind: "listen" }, { kind: "search" }, { kind: "wait" }, { kind: "attempt" }], inputs: [{ kind: "carry" }] },
     };
     if (params.name === "play_act") {
       const action = params.arguments.action;
       actions.push(action);
       value.outcome = outcome(action);
+      if (separateLook) delete value.look;
     }
     send({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });
   });
@@ -44,9 +47,9 @@ async function cave(t: TestContext, outcome: (action: Json) => Json, things: Jso
   let thread = newThread();
   const slot: Slot = { get: () => thread, update(change) { thread = change(thread); } };
   await enter(url, slot);
-  const act = (words: string) => actLive(url, slot, [{ do: words }]);
+  const act = (...words: string[]) => actLive(url, slot, words.map(doIt => ({ do: doIt })));
   const look = () => lookLive(url, slot);
-  return { act, look, actions, place, inventory };
+  return { act, look, actions, place, inventory, view, separateLook() { separateLook = true; } };
 }
 
 test("touching the shingle in an attempt reports every find in that step", async t => {
@@ -139,4 +142,118 @@ test("Travel phrases that are not directions stay unmatched", async t => {
   assert.deepEqual(world.actions, []);
   await world.act("go northeast");
   assert.deepEqual(world.actions, [{ kind: "go", exit: "northeast" }]);
+});
+
+test("dark departures remember the floor within and across acts", async t => {
+  for (const split of [false, true]) {
+    const lamp = { id: "item-1", name: "lamp", lit: true };
+    const world = await cave(t, action => {
+      if (action.act === "drop") world.inventory.pop();
+      if (action.kind === "extinguish") {
+        world.view.light = "dark";
+        world.view.things.length = 0;
+      }
+      if (action.kind === "go") world.place.id = "outside";
+      return { status: "committed" };
+    }, [lamp], [{ kind: "extinguish", target: lamp.id }, { kind: "go", exit: "up" }]);
+    world.view.light = "illuminated";
+    world.inventory.push(lamp.id);
+    const use = ["drop lamp", "extinguish lamp"];
+    if (split) await world.act(...use);
+    const result = await world.act(...(split ? [] : use), "go up");
+    assert.deepEqual((result.steps as Json[]).at(-1)?.leftBehind, { place: "Shingle", things: ["lamp"] });
+  }
+});
+
+test("a find consumed in the light does not stay behind", async t => {
+  const berry = { id: "fruit", name: "berry" };
+  const world = await cave(t, action => {
+    if (action.kind === "search") return { status: "committed", found: [berry] };
+    if (action.kind === "eat") world.view.things.pop();
+    if (action.kind === "go") world.place.id = "outside";
+    return { status: "committed" };
+  }, [berry], [{ kind: "eat", target: berry.id }, { kind: "go", exit: "up" }]);
+  world.view.light = "ambient";
+  const result = await world.act("search", "eat berry", "go up");
+  const move = (result.steps as Json[])[2]!;
+  assert.equal(move.did, "go up");
+  assert.equal(move.leftBehind, undefined);
+});
+
+test("exit names and partial words do not select belongings", async t => {
+  const things = ["stairs", "key", "monkey"].map(name => ({ id: name, name }));
+  const world = await cave(t, action => {
+    if (action.kind === "go") {
+      world.place.id = "outside";
+      things.length = 0;
+    }
+    return { status: "committed" };
+  }, things, [{ kind: "go", exit: "stairs" }]);
+  world.view.light = "ambient";
+  const result = await world.act("examine monkey", "go stairs");
+  assert.deepEqual((result.steps as Json[])[1]!.leftBehind, { place: "Shingle", things: ["monkey"] });
+});
+
+test("dropping in darkness survives a separate look", async t => {
+  const world = await cave(t, action => {
+    if (action.act === "drop") {
+      world.inventory.pop();
+      world.view.things.pop();
+    }
+    if (action.kind === "go") world.place.id = "outside";
+    return { status: "committed" };
+  }, [stone], [{ kind: "go", exit: "up" }]);
+  world.inventory.push(stone.id);
+  world.separateLook();
+  await world.act("drop humming stone");
+  const result = await world.act("go up");
+  assert.deepEqual((result.steps as Json[])[0]!.leftBehind, { place: "Shingle", things: ["humming stone"] });
+});
+
+test("unexpected darkness gives no evidence that a lamp stayed", async t => {
+  const lamp = { id: "item-1", name: "lamp", lit: false };
+  const world = await cave(t, action => {
+    if (action.kind === "light") lamp.lit = true;
+    if (action.kind === "go") world.place.id = "outside";
+    return { status: "committed" };
+  }, [lamp], [{ kind: "light", target: lamp.id }, { kind: "go", exit: "up" }]);
+  world.view.light = "ambient";
+  assert.deepEqual((await world.act("light lamp")).steps, [{ did: "light lamp" }]);
+  // Another player takes the light away between acts.
+  world.view.things.pop();
+  world.view.light = "dark";
+  const move = ((await world.act("go up")).steps as Json[])[0]!;
+  assert.equal(move.did, "go up");
+  assert.equal(move.leftBehind, undefined);
+});
+
+test("an unlisted find in the light stays available for pickup", async t => {
+  const world = await cave(t, action => {
+    if (action.kind === "search") return { status: "committed", found: [stone] };
+    if (action.act === "pickup") world.inventory.push(stone.id);
+    return { status: "committed" };
+  });
+  world.view.light = "ambient";
+  const result = await world.act("search");
+  assert.deepEqual(result.steps, [{ did: "search", found: ["humming stone"] }]);
+  assert.ok(((result.now as Json).canDo as string[]).includes("take humming stone"));
+  assert.ok((((await world.look()).now as Json).canDo as string[]).includes("take humming stone"));
+  const taken = await world.act("take humming stone");
+  assert.deepEqual((taken.now as Json).carrying, ["humming stone"]);
+});
+
+test("only a discovery in darkness establishes a hidden find at departure", async t => {
+  for (const light of ["ambient", "dark"]) {
+    const world = await cave(t, action => {
+      if (action.kind === "search") return { status: "committed", found: [stone] };
+      if (action.kind === "go") world.place.id = "outside";
+      return { status: "committed" };
+    }, [], [{ kind: "go", exit: "up" }]);
+    world.view.light = light;
+    await world.act("search");
+    world.view.light = "dark";
+    const move = ((await world.act("go up")).steps as Json[])[0]!;
+    assert.equal(move.did, "go up");
+    assert.deepEqual(move.leftBehind, light === "dark" ? { place: "Shingle", things: ["humming stone"] } : undefined);
+  }
 });
