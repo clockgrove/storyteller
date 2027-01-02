@@ -172,8 +172,8 @@ importers:
   packages/storyteller:
     dependencies:
       '@clockgrove/client':
-        specifier: 0.215.0
-        version: 0.215.0
+        specifier: 0.216.0
+        version: 0.216.0
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
@@ -303,8 +303,8 @@ packages:
     resolution: {integrity: sha512-DjOYOdZ3dzi5aexmgNpea2TXVOCFqgnfpMmOovSzo8QOXwVLHI4PiG6Xm6YPL283bcPzJ/lfv1QTtdD0HnzTmg==}
     engines: {node: '>=22'}
 
-  '@clockgrove/client@0.215.0':
-    resolution: {integrity: sha512-BgD8XjE7y8CcU9q4qx76YCJ8nksljSIuJXz6UUZdLYjXVX3smNyQkbcsekmQLEXzuONLn8Zk1pLqG8GzOAgrgg==}
+  '@clockgrove/client@0.216.0':
+    resolution: {integrity: sha512-N+2ONaWkFENUMsTFMO/73ZiEYQXPesQeaTJMKcqYfDxo59GRDwb8woeAseUPiptoQ0dhz7iWU+mht9QxyE8K9Q==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -1932,7 +1932,7 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@clockgrove/client@0.215.0': {}
+  '@clockgrove/client@0.216.0': {}
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
 

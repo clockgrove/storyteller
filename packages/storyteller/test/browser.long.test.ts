@@ -533,7 +533,7 @@ test("private help comes before the scripted reply by text and in the browser, e
   const resource = [
     "Call or text 988 (24/7). Call 988. 24 hours a day. Samaritans 116 123 (24 hours)",
     "Call 911 1-800-273-8255 or 1-800-273-TALK (8255). Text HOME to 741741.",
-    "In 2026, 1234567890123456. 988lifeline.org www.findahelpline.com https://example.org/help.",
+    "In 2026, 1234567890123456. Call 116 123 free of charge or +44 20 7946 0958. 988lifeline.org www.findahelpline.com https://example.org/help.",
   ].join("\n");
   const expected = text + "\n\n" + resource;
   const phone = "+15551234567";
@@ -558,7 +558,7 @@ test("private help comes before the scripted reply by text and in the browser, e
     assert.deepEqual(await help.allTextContents(), [expected]);
     assert.deepEqual(await help.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href"))), [
       "tel:988", "tel:988", "tel:116123", "tel:911", "tel:18002738255", "tel:18002738255", "sms:741741",
-      "https://988lifeline.org", "https://www.findahelpline.com", "https://example.org/help",
+      "tel:116123", "tel:+442079460958", "https://988lifeline.org", "https://www.findahelpline.com", "https://example.org/help",
     ]);
     assert.ok(await help.evaluate(el => {
       const pane = el.closest(".messages")!.getBoundingClientRect();
