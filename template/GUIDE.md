@@ -237,6 +237,8 @@ With neither `PLAYERS` nor `WHO_CAN_PLAY`, nobody can play by text.
 Give the storyteller the card. In `agent/extensions/world.ts`, import it and add it to `cards`:
 
 ```ts
+import world from "@clockgrove/storyteller";
+
 import { WHO } from "../../lib/door.ts";
 import { ownersStore } from "../../lib/store.ts";
 import { LIVE, WORLD } from "../../lib/world.ts";
