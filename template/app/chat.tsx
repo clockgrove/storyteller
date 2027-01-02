@@ -8,7 +8,7 @@ import { paragraphs } from "./paragraphs.ts";
 import { explain } from "./problem.ts";
 import { welcome } from "./welcome.ts";
 
-function Welcome({ start }: { start: () => void }) {
+function useWorld() {
   const [world, setWorld] = useState(welcome);
   useEffect(() => {
     const controller = new AbortController();
@@ -24,6 +24,10 @@ function Welcome({ start }: { start: () => void }) {
     return () => controller.abort();
   }, []);
 
+  return world;
+}
+
+function Welcome({ world, start }: { world: typeof welcome; start: () => void }) {
   return (
     <header>
       <h1>{world.name}</h1>
@@ -55,6 +59,7 @@ export function Chat() {
 }
 
 function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: () => void }) {
+  const world = useWorld();
   const agent = useEveAgent({
     initialSession: sessionId ? { sessionId, streamIndex: 0 } : undefined,
     resume: sessionId !== null,
@@ -99,7 +104,9 @@ function Conversation({ sessionId, onNew }: { sessionId: string | null; onNew: (
           atEnd.current = scrollHeight - scrollTop - clientHeight < 40;
         }}
       >
-        {agent.messages.length === 0 && agent.status === "idle" ? <Welcome start={() => say("Let's play")} /> : null}
+        {agent.messages.length === 0 && agent.status === "idle" ? (
+          <Welcome world={world} start={() => say("Let's play")} />
+        ) : null}
         {agent.messages.flatMap((message, index) => {
           const words = paragraphs(message.parts).map((text, n) => (
             <p className={message.role} key={`${message.id}-${n}`}>

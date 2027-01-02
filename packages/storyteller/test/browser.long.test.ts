@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type Route } from "playwright";
 
 import { DEFAULT_CARD } from "../extension/lib/card.ts";
 import { deliver, FILES_ATTRIBUTE, sealFiles, ticketIn } from "../extension/lib/media.ts";
@@ -121,6 +121,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   });
   let asleep = true;
   const methods = new Set<unknown>();
+  // Fake-only public metadata: the installed Clockgrove engine supplies a service name and narrator rules.
   const discovery: NonNullable<typeof world.discovery> = ({ method, id }, res) => {
     methods.add(method);
     if (asleep) {
@@ -177,7 +178,8 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   world.discovery = discovery;
   const ready = guest.waitForResponse("**/api/world");
   await guest.goto(site);
-  assert.deepEqual(await (await ready).json(), { name: "The Quiet Shore", purpose: "Find a home for your crew." });
+  const details = await (await ready).json();
+  assert.deepEqual(details, { name: "The Quiet Shore", purpose: "Find a home for your crew." });
   await guest.getByRole("heading", { name: "The Quiet Shore" }).waitFor();
   assert.equal(await guest.title(), "The Quiet Shore");
   assert.equal(await guest.locator("header p").innerText(), "Find a home for your crew.");
@@ -192,10 +194,16 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
     assert.equal(result.status(), 303);
   };
   await enter(page);
+  // Hold the discovery response until the first turn has replaced the welcome.
+  const pending = Promise.withResolvers<Route>();
+  await page.route("**/api/world", route => pending.resolve(route), { times: 1 });
   await page.goto(site);
+  const delayed = await pending.promise;
   await say(page, "Hi, I'm Ada");
   const painting = page.getByAltText("Made by AI. A painting of the Lighthouse hall.");
   await painting.waitFor();
+  await delayed.fulfill({ json: details });
+  await page.waitForFunction(() => document.title === "The Quiet Shore");
   assert.match(await page.locator(".messages").innerText(), /Lighthouse hall/);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
@@ -262,7 +270,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   assert.equal(await page.locator("img").count(), 4);
   const words = await page.locator(".messages p").allTextContents();
   const before = world.turns.length;
+  world.discovery = discovery;
   await page.reload();
+  await page.waitForFunction(() => document.title === "The Quiet Shore");
+  world.discovery = undefined;
   await page.getByText("A drawing of the Chart gallery.", { exact: true }).waitFor();
   await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
   assert.equal(await page.locator("img,audio").count(), 0);
