@@ -2,6 +2,8 @@
 
 [Deploy the app](README.md#deploy-it) to play a Clockgrove world in your browser. A world remembers what people do.
 
+The welcome starts with where you are, what you’re trying to do and who can tell you more. If the world gives no goal, you hear who or what to start with instead. You hear the name of everything in reach and each way out, unless that would spoil a puzzle. Then the storyteller introduces itself as your AI narrator and explains in one sentence how to play.
+
 Try “go north and wait”, “take that back”, “what did I miss?”, “why did that happen?”, “give me a hint” or “how does the game stand?”. If someone asks to undo something that affects you, answer yes or no. Say “leave” and later “come back” to return as yourself. To start over, ask and then confirm in your next message.
 
 ## Who can play
@@ -28,7 +30,7 @@ Ask in your own words, such as "can my friend Bo play too?". The storyteller ans
 
 Forward it only to someone you trust. Your friend sends it to the same number, or pastes it into their own chat on your site, and you are both in one game. The storyteller never writes to anyone who hasn't written to it first.
 
-You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
+When you join, you also hear that an AI runs the game, who else is in it or might be, and what they can see of you. You each keep your own chat, and it tells you only what you saw and heard yourself. When a friend does something you could perceive, your next reply starts with it.
 
 Your world must let more than one visitor into a game. If it doesn't, the storyteller says so. Whoever started the game does the inviting.
 
@@ -50,11 +52,11 @@ At first each game is kept with its chat, which needs nothing from you. To keep 
 2. Add `WORLD_URL` with your world's address. It ends in `/mcp`.
 3. Redeploy.
 
-Your world must be on the public internet, run Clockgrove 0.634.0 or later, and let guests start a private game.
+Your world must be on the public internet, run Clockgrove 0.717.0 or later, and let guests start a private game.
 
 ### Enter a live world
 
-A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.634.0 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
+A live world is a shared place that runs on its own clock, where your players meet other people. To send them there instead of starting private games, add `WORLD_LIVE` with the value `true` next to `WORLD_URL`, and redeploy. The world must run Clockgrove 0.717.0 or later and let guests into its shared space (`sharedGuests` in its visitor policy).
 
 Each player comes in as a guest. The world keeps going between their messages, and each reply begins with what they missed. The storyteller doesn't message them on its own. What happens to a player who goes quiet is up to the world.
 
@@ -112,7 +114,9 @@ There are three limits:
 
 Change the first two amounts in `lib/spend.ts`. A chat that somehow reaches $2 stops for good, with its game: "This chat has reached its limit". Change that backstop there too.
 
-You can choose another model in `agent/agent.ts`. If it hasn't started to answer after 4 seconds, a second model takes over for the next 5 minutes. That one is named in `lib/loop.ts`. Some models need credits you have bought.
+You can choose another model in `agent/agent.ts`. If it hasn't started to answer after 4 seconds, the backup in `lib/loop.ts` tries too. The first to answer wins and the other call is cancelled. If the backup wins, it goes first for up to 5 minutes under the same rule. Some models need credits you have bought.
+
+Both calls count toward the spending limits. If the gateway hasn't reported a price when the losing call is cancelled, the storyteller allows $1 per million estimated input tokens for that call. This estimate can differ from the bill.
 
 ## Add iMessage
 
@@ -154,11 +158,11 @@ To remove a guest, set `WHO_CAN_PLAY` to `listed`.
 
 ### Pictures, sound and files
 
-Some worlds have pictures and sound. Others tell the story in words. In private games and towns alike, everything comes from the world at `WORLD_URL`. For words only, leave `media` and `files` off the channel card. The browser shows pictures and lets you play clips with their transcripts. It can open photos and recordings you find, but takes no uploads. Films stay in words. After a reload the chat shows descriptions in place of files.
+Some worlds have pictures and sound. Others tell the story in words. In private games and towns alike, everything comes from the world at `WORLD_URL`. For words only, leave `media` and `files` off the channel card. The browser shows pictures and lets you play clips. Open Transcript beside a clip with a click, Enter or Space. It opens automatically if playback fails. The browser can open photos and recordings you find, but takes no uploads. Films stay in words. After a reload the chat shows descriptions in place of files and keeps transcripts folded.
 
 For browser pictures and sound or media by text, set `STORYTELLER_SECRET` to a stable random value of at least 16 characters. It protects the game token as the storyteller hands the reply to the channel. If it is missing or too short, play continues in words. If you set up a store without a usable secret, the storyteller warns you and keeps games and spending in the chat. Only listed players can get in under `invited` until you set the secret.
 
-The Linq card below enables pictures, voice messages and incoming files. Omit `files` to decline incoming files with a notice before contacting the world. Pass the same card to `screenWithFiles` in either case. Pictures start on. Say “no more pictures” to stop them or “let me hear this place” for sound. A place clip comes on return or by request. “Turn sound on” adds a radio play. The choices last between messages. The words still tell the story if delivery fails.
+The Linq card below enables pictures, voice messages and incoming files. Open the accompanying transcript text file to read a voice memo. Omit `files` to decline incoming files with a notice before contacting the world. Pass the same card to `screenWithFiles` in either case. Pictures start on. Say “no more pictures” to stop them or “let me hear this place” for sound. A place clip comes on return or by request. “Turn sound on” adds a radio play. The choices last between messages. The words still tell the story if delivery fails.
 
 Before the first upload, read who can see it and which services check it. Reply yes in the next message. Once it passes, ask to leave it here. Another guest can ask to see or hear it. Ask to delete it to erase the file. Videos are declined, Live Photos keep the still, and films in the world come in words.
 
@@ -233,6 +237,8 @@ With neither `PLAYERS` nor `WHO_CAN_PLAY`, nobody can play by text.
 Give the storyteller the card. In `agent/extensions/world.ts`, import it and add it to `cards`:
 
 ```ts
+import world from "@clockgrove/storyteller";
+
 import { WHO } from "../../lib/door.ts";
 import { ownersStore } from "../../lib/store.ts";
 import { LIVE, WORLD } from "../../lib/world.ts";
@@ -319,7 +325,7 @@ npm run dev
 
 Open the address it prints. No access code is needed there. Set `WORLD_URL` in `.env.local` to play a world on your own machine. Set `STORYTELLER_SECRET` there too for [pictures and sound](#pictures-sound-and-files).
 
-`npm run eval` plays the whole cave with a real model, and costs about 2 cents. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
+`npm run eval` plays the whole cave and checks the welcome, pronouns and what happens to things you bring or leave. A model classifies one fact at a time, such as what the welcome opens with or whether it names the lantern, and each has one right answer. When the world supplies a game, the opening must convey its purpose before the controls. Both play and judging use paid model calls. `CARD=long-form npm run eval` plays it again on a slow, long-form card, with several moves in each message.
 
 ## How it is made
 

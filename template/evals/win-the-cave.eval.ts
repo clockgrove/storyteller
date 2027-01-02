@@ -37,7 +37,8 @@ export default defineEval({
       t.check(reply, satisfies((said) => !/cave\.|visitor-|guest|[0-9a-f]{16}/i.test(String(said)), "shows no id"));
     }
     t.succeeded();
-    t.calledTool("world__act", { output: (output: unknown) => ((output as { steps?: { gameOver?: string }[] }).steps ?? []).some((step) => step.gameOver === "won") });
+    // The world tells the win with the last move. Where in its answer depends on when the move landed.
+    t.calledTool("world__act", { output: (output: unknown) => JSON.stringify(output).includes("You won.") });
     t.check(reply, satisfies((said) => /\bw[oi]n/i.test(String(said)), "says they won"));
   },
 });
