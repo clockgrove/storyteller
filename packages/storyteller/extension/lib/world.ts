@@ -159,9 +159,12 @@ export async function callTool(url: string, name: string, args: Json, signal?: A
       }
       problem = replyFailure(name, args, value, reply.answer.isError === true);
       if (problem) logFailure(tool, started, problem);
+      // The world stores these refusals under the move key, so replay settles the outcome.
+      if (uncertainMove && value.ok === false && (value.status === 400 || value.status === 422)) {
+        return { reached: true, value };
+      }
       result = typeof value.status === "number" && value.status >= 500 ? { reached: false, value } : { reached: true, value };
     }
-    // A refusal on replay cannot rule out a committed first move.
     if (uncertainMove && problem) return { reached: false };
     const retry = problem?.retry === "any" || (problem?.retry === "repeatable" && (name === "play_look" || keyedMove));
     if (!retry || !attempts.remaining || signal?.aborted) return result;

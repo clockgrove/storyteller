@@ -256,7 +256,31 @@ test("after a lost result the storyteller must look before it acts again", async
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, undefined);
 });
 
-test("a refusal on replay cannot resolve a lost result", async () => {
+test("keyed replay returns stored refusals for actions and undos", async () => {
+  const thread = slot();
+  await startGame(url, thread, 0);
+  let attempts = 0;
+  respond = name => {
+    if (name !== "play_act" && name !== "play_undo") return world(name);
+    if (++attempts === 1) return "drop";
+    const refusal = name === "play_act"
+      ? { ok: false, status: 422, error: "unknown-id" }
+      : { ok: false, status: 400, error: "bad-request", reason: "Nothing to undo." };
+    return { isError: true, content: [{ type: "text", text: JSON.stringify(refusal) }] };
+  };
+  const told = await act(url, thread, [{ do: "wait" }]);
+  assert.equal(attempts, 2);
+  assert.equal((told.steps as Json[])[0]?.refused, "What this was about is no longer in sight, so it was not done.");
+  assert.deepEqual(calls.slice(-3).map(call => call.name), ["play_act", "play_act", "play_look"]);
+
+  attempts = 0;
+  const undo = await ask(url, thread, "undo", {});
+  assert.equal(attempts, 2);
+  assert.equal(undo.error, "undo-refused");
+  assert.equal(undo.reason, "Nothing to undo.");
+});
+
+test("a protocol error on replay cannot resolve a lost result", async () => {
   const thread = slot();
   await startGame(url, thread, 0);
   let attempts = 0;
