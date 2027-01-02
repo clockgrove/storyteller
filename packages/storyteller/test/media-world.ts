@@ -11,8 +11,9 @@ import { forms, prepared } from "./world-media.ts";
 const uploads = { limitMicrousd: 1, allowanceMicrousd: 1000, providers: { judge: {} } };
 
 /** World dev verifies the credential and produces the guest view. Supply prepared parts at that same HTTP boundary. */
-export async function mediaWorld(t: TestContext, parts: (form: string, answer: Json) => Promise<unknown[]> | unknown[] = prepared, requestsPerMinute?: number) {
-  const backend = { calls: [] as string[], turns: [] as Json[], budget: { spent: false }, discovery: undefined as undefined | ((body: Json, res: ServerResponse) => boolean) };
+export async function mediaWorld(t: TestContext, parts: (form: string, answer: Json) => Promise<unknown[] | { clip: string }> | unknown[] | { clip: string } = prepared, requestsPerMinute?: number) {
+  const pending = new Map<string, () => Json>();
+  const backend = { pending, calls: [] as string[], turns: [] as Json[], budget: { spent: false }, discovery: undefined as undefined | ((body: Json, res: ServerResponse) => boolean) };
   const server = createServer();
   // After hooks run in registration order. Drain the proxy while its world is still listening.
   t.after(() => server.listening ? server[Symbol.asyncDispose]() : undefined);
@@ -23,6 +24,14 @@ export async function mediaWorld(t: TestContext, parts: (form: string, answer: J
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks);
     if (backend.discovery && req.url === "/mcp" && body.length && backend.discovery(JSON.parse(body.toString()), res)) return;
+    if (req.url === "/v1/runtime/visitors/turn" && body.length) {
+      const { turnMedia, clip } = JSON.parse(body.toString());
+      const collect = turnMedia === "radio" && pending.get(clip);
+      if (collect) {
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ version: 1, ...collect() }));
+        return;
+      }
+    }
     const headers = new Headers();
     for (const key of ["authorization", "content-type", "accept", "mcp-session-id"]) {
       const value = req.headers[key];
@@ -45,7 +54,9 @@ export async function mediaWorld(t: TestContext, parts: (form: string, answer: J
     if (turnMedia === "available") result.available = backend.budget.spent ? [] : forms;
     else {
       backend.turns.push(result.answer);
-      result.content = await parts(turnMedia, result.answer);
+      const media = await parts(turnMedia, result.answer);
+      if (Array.isArray(media)) result.content = media;
+      else Object.assign(result, { content: [], clip: media.clip });
     }
     send(Buffer.from(JSON.stringify(result)));
   });

@@ -188,7 +188,7 @@ async function paintingFor(ticket: Ticket, channel: Channel): Promise<Picture | 
   const wrongPlace = ticket.place && result?.place && ticket.place !== result.place;
   if (result?.image && !wrongPlace) return pictureFrom(result, "painting");
   if (fallback) return finishDrawing(await fallback);
-  if (channel === "browser" || wrongPlace || newest.get(ticket.thread) !== ticket || Date.now() >= deadline) return null;
+  if (!result || channel === "browser" || wrongPlace || newest.get(ticket.thread) !== ticket || Date.now() >= deadline) return null;
   return finishDrawing(await requestDrawing(ticket, deadline));
 }
 

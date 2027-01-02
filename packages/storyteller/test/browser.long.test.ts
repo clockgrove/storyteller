@@ -571,3 +571,38 @@ test("private help comes before the scripted reply by text and in the browser, e
   }
   assert.doesNotMatch(model() + log() + await (await page.request.get(site + "/api/world")).text(), /Only you|example\.org\/help/);
 });
+
+test("browser drawing follows its own turn after another move", async t => {
+  const browser = await launch(t);
+  const clip = "turn-" + "ab".repeat(16);
+  let ready = false;
+  const requested = Promise.withResolvers<void>();
+  const world = await mediaWorld(t, (form, answer) => {
+    const content = prepared(form, answer).map(part =>
+      part.type === "image" ? { ...part, mimeType: "image/png", data: image } : part);
+    if (form === "pictures" && JSON.stringify(content).includes("Chart gallery")) {
+      world.pending.set(clip, () => ready ? { content } : { clip, content: [] });
+      requested.resolve();
+      return { clip };
+    }
+    return content;
+  });
+  const { site } = await app(t, world.url);
+  const page = await browser.newPage();
+  await page.goto(site);
+  await say(page, "I'm Ada, tell me a short story");
+  await page.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
+  await say(page, "do go north");
+  const gallery = page.getByAltText("A drawing of the Chart gallery.");
+  await requested.promise;
+  assert.ok(world.pending.has(clip));
+  await say(page, "do go south");
+  await page.getByAltText("A drawing of the Lighthouse hall.").waitFor();
+  assert.equal(await gallery.count(), 0);
+  ready = true;
+  await gallery.waitFor();
+  assert.equal(await gallery.evaluate(img => {
+    const messages = Array.from(img.parentElement!.children);
+    return messages.slice(0, messages.indexOf(img)).filter(node => node.matches(".assistant")).length;
+  }), 2);
+});
