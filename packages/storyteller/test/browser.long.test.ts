@@ -99,8 +99,8 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const slow = Promise.withResolvers<void>();
   const asked = Promise.withResolvers<void>();
   let fail = false;
-  let fallback = true;
-  // All five guests share one loopback quota and can make 119 requests in under a minute.
+  let paintingFallback = false;
+  // The guests share one loopback quota and can make over 100 requests in under a minute.
   const requestsPerMinute = 240;
   const world = await mediaWorld(t, async (form, answer) => {
     if (form === "sound") {
@@ -109,7 +109,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
     }
     if (fail) return [];
     // A failed painting can already include its replacement in the same response.
-    const drawing = fallback && form === "painting";
+    const drawing = paintingFallback && form === "painting";
     const parts = prepared(drawing ? "pictures" : form, answer);
     if (drawing) parts.unshift({ type: "text", text: "Verification failed." });
     return parts.map(part => part.type === "text" ? part : {
@@ -118,23 +118,115 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   }, requestsPerMinute);
   await leavePhoto(world.url);
   const { site, model, log } = await app(t, world.url);
+  const viewport = { width: 390, height: 844 };
+  const sleeper = await browser.newPage({ viewport });
+  const resources: string[] = [];
+  sleeper.on("request", request => {
+    if (["font", "image"].includes(request.resourceType())) resources.push(request.url());
+  });
+  let asleep = true;
+  const methods = new Set<unknown>();
+  // Fake-only public metadata: the installed Clockgrove engine supplies a service name and narrator rules.
+  const title = "The Quiet Shore";
+  const description = "Find a home for your crew.";
+  let metadata: { title?: string; description?: string } = { title, description };
+  const discovery: NonNullable<typeof world.discovery> = ({ method, id }, res) => {
+    methods.add(method);
+    if (asleep) {
+      res.writeHead(503).end();
+    } else {
+      assert.equal(method, "server/discover");
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        jsonrpc: "2.0", id, result: {
+          supportedVersions: ["2026-07-28"], capabilities: { tools: {} },
+          _meta: { "io.modelcontextprotocol/serverInfo": { name: "internal-service", version: "1", ...metadata } },
+          instructions: "World: Internal notes\nPurpose: Keep narrator notes private.",
+        },
+      }));
+    }
+    return true;
+  };
+  world.discovery = discovery;
+  const loaded = await sleeper.goto(site, { waitUntil: "commit" });
+  assert.equal(loaded?.status(), 200, log().slice(-1400));
+  const fallback = await sleeper.waitForResponse("**/api/world");
+  assert.equal(fallback.status(), 200, log().slice(-1400));
+  await fallback.finished();
+  assert.ok(methods.size);
+  assert.equal(await sleeper.title(), "A World of Your Own");
+  assert.equal(await sleeper.locator("h1").innerText(), await sleeper.title());
+  assert.equal(await sleeper.locator("header p").innerText(),
+    "Explore a story by telling the storyteller what you want to do. The world changes with your choices.");
+  const owner = await fallback.json();
+  const start = sleeper.getByRole("button", { name: "Start playing" });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await sleeper.emulateMedia({ colorScheme });
+    assert.equal(await sleeper.evaluate(async () => {
+      await document.fonts.ready;
+      const root = document.documentElement;
+      const chat = document.querySelector(".messages")!;
+      return Array.from(document.fonts).some(font => font.family.includes("Literata Variable") && font.status === "loaded") &&
+        getComputedStyle(document.body).fontFamily.includes("Literata Variable") &&
+        root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight &&
+        chat.scrollWidth <= chat.clientWidth && chat.scrollHeight <= chat.clientHeight;
+    }), true);
+    assert.deepEqual(await sleeper.evaluate(() => [
+      getComputedStyle(document.body).backgroundImage,
+      getComputedStyle(document.querySelector("h1")!, "::before").content,
+    ]), ["none", "none"]);
+    for (const element of [sleeper.locator("h1"), sleeper.locator("header p"), start, sleeper.getByLabel("Message")]) {
+      const box = await element.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= viewport.height && box.x >= 0 && box.x + box.width <= viewport.width);
+    }
+  }
+  assert.ok(resources.length && resources.every(url => url.startsWith(site + "/") && url.endsWith(".woff2")));
+  assert.ok([...methods].every(method => method === "server/discover" || method === "initialize"));
+  world.discovery = undefined;
+  await start.click();
+  await sleeper.getByAltText("Made by AI. A painting of the Lighthouse hall.").waitFor();
+  await sleeper.close();
+
   const guest = await browser.newPage();
+  asleep = false;
+  world.discovery = discovery;
+  const ready = guest.waitForResponse("**/api/world");
   await guest.goto(site);
+  const details = await (await ready).json();
+  assert.deepEqual(details, { name: "The Quiet Shore", purpose: "Find a home for your crew." });
+  await guest.getByRole("heading", { name: "The Quiet Shore" }).waitFor();
+  assert.equal(await guest.title(), "The Quiet Shore");
+  assert.equal(await guest.locator("header p").innerText(), "Find a home for your crew.");
+  metadata = { title };
+  assert.deepEqual(await (await guest.request.get(site + "/api/world")).json(), { name: title, purpose: owner.purpose });
+  metadata = { description };
+  assert.deepEqual(await (await guest.request.get(site + "/api/world")).json(), { name: owner.name, purpose: description });
+  metadata = { title, description };
+  world.discovery = undefined;
+  paintingFallback = true;
   await say(guest, "Hi, I'm Ada");
   assert.equal(await guest.locator(".messages img").first().getAttribute("alt"), "A drawing of the Lighthouse hall.");
-  fallback = false;
+  paintingFallback = false;
   await guest.close();
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport });
   const other = await browser.newPage();
   const enter = async (guest: Page) => {
     const result = await guest.request.post(site + "/api/enter", { form: { code }, maxRedirects: 0 });
     assert.equal(result.status(), 303);
   };
   await enter(page);
+  // Hold the discovery response until the first turn has replaced the welcome.
+  const turn = Promise.withResolvers<void>();
+  await page.route("**/api/world", async route => {
+    await turn.promise;
+    await route.fulfill({ json: details });
+  });
   await page.goto(site);
   await say(page, "Hi, I'm Ada");
   const painting = page.getByAltText("Made by AI. A painting of the Lighthouse hall.");
   await painting.waitFor();
+  turn.resolve();
+  await page.waitForFunction(() => document.title === "The Quiet Shore");
+  await page.unroute("**/api/world");
   assert.match(await page.locator(".messages").innerText(), /Lighthouse hall/);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
@@ -145,6 +237,7 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
         chat.scrollWidth === chat.clientWidth && document.documentElement.scrollWidth <= innerWidth;
     }), true);
   }
+  await page.setViewportSize(viewport);
   await say(page, "do view or play photograph");
   await page.getByAltText("Red sails.").waitFor();
   const response = page.waitForResponse("**/api/media");
@@ -172,6 +265,11 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   slow.resolve();
   const clip = page.locator("audio").first();
   await clip.waitFor();
+  assert.equal(await page.evaluate(() => {
+    const chat = document.querySelector(".messages")!;
+    return chat.scrollWidth === chat.clientWidth && document.documentElement.scrollWidth <= innerWidth &&
+      Array.from(chat.querySelectorAll("img,audio")).every(file => file.clientWidth <= chat.clientWidth);
+  }), true);
   const transcript = page.getByText("Wind in the Chart gallery.", { exact: true }).first();
   const summary = page.locator(".messages summary").first();
   assert.equal(await transcript.isVisible(), false);
@@ -202,7 +300,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const broken = page.getByText("Made by AI. Ann: Mind the step in the Chart gallery.", { exact: true }).first();
   await broken.waitFor();
   assert.equal(await broken.evaluate(element => element.closest("details")?.open), true);
+  // The settings turn also redeems a ticket. Finish it before watching for the failed painting.
+  const muted = page.waitForResponse("**/api/media");
   await say(page, "turn sound off");
+  await (await muted).finished();
   fail = true;
   const failed = page.waitForResponse("**/api/media");
   await say(page, "look");
@@ -212,7 +313,10 @@ test("browser guests see and hear only their own turns", { timeout: 300_000 }, a
   const spoken = await transcripts.allTextContents();
   const words = await page.locator(".messages p").allTextContents();
   const before = world.turns.length;
+  world.discovery = discovery;
   await page.reload();
+  await page.waitForFunction(() => document.title === "The Quiet Shore");
+  world.discovery = undefined;
   await page.getByText("A drawing of the Chart gallery.", { exact: true }).waitFor();
   await page.getByText("Made by AI. A painting of the Lighthouse hall.", { exact: true }).waitFor();
   assert.equal(await page.locator("img,audio").count(), 0);

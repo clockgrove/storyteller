@@ -7,7 +7,7 @@ import { mockModel } from "eve/evals";
 function toolFor(text: string): { name: string; input: unknown } {
   const invitation = text.match(/Invitation: (\S+)/)?.[1];
   if (invitation) return { name: "world__join", input: { invitation, called: "Bo" } };
-  if (/i'm ada/i.test(text)) return { name: "world__start", input: { called: "Ada" } };
+  if (text === "Let's play" || /i'm ada/i.test(text)) return { name: "world__start", input: { called: "Ada" } };
   if (/bring/i.test(text)) return { name: "world__invite", input: {} };
   if (/what happened/i.test(text)) return { name: "world__recap", input: {} };
   if (/pictures/i.test(text)) return { name: "world__pictures_and_sound", input: { pictures: /stop|no more/i.test(text) ? "off" : "on" } };
