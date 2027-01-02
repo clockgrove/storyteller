@@ -26,6 +26,11 @@ export interface Thread {
   left?: boolean;
   /** An action was sent and its result was lost. */
   resultLost: boolean;
+  /** Position in this guest’s perception stream and the last delivered item. */
+  newsPosition?: number;
+  lastNews?: string | undefined;
+  /** A lost direct action may have consumed unread news. */
+  recoverNews?: boolean | undefined;
   /** Nothing is left to lose: the game was won or ended, or the world no longer knows it. */
   over: boolean;
   /** Where the player is, from the world's last look, or null when that is out of date. */

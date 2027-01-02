@@ -275,8 +275,7 @@ export function shorten({ news, missed }: { news: News[]; missed: string[] }): R
 }
 
 /** Compare identities before rendering names. A find can be in reach even in the dark. */
-export function leftBehind(before: Scene, known: Known, after: Scene, relevant: ReadonlySet<string>) {
-  if (before.placeId === after.placeId) return;
+export function departureItems(before: Scene, known: Known, relevant: ReadonlySet<string>) {
   const stayed = new Map<string, string>();
   const finds = known.found?.placeId === before.placeId ? known.found?.items : undefined;
   for (const { id, name } of before.darkFloor ?? []) {
@@ -287,6 +286,12 @@ export function leftBehind(before: Scene, known: Known, after: Scene, relevant: 
       stayed.set(thing.id, thing.name);
     }
   }
+  return stayed;
+}
+
+export function leftBehind(before: Scene, known: Known, after: Scene, relevant: ReadonlySet<string>) {
+  if (before.placeId === after.placeId) return;
+  const stayed = departureItems(before, known, relevant);
   for (const thing of after.things) stayed.delete(thing.id);
   return stayed.size ? { place: before.place, things: [...stayed.values()] } : undefined;
 }
@@ -342,7 +347,7 @@ export type Sent = { kind: string; args: Json } | { notInSight: string } | { unc
 
 /** The world's call for the model's words, in the place as it is now. */
 export function callFor(scene: Scene, wanted: string, about?: string): Sent {
-  const direct = doing(scene, wanted);
+  const direct = listedAction(scene, wanted);
   if (direct) return direct;
   const colon = wanted.indexOf(":");
   if (colon > 0) {
@@ -378,7 +383,7 @@ export function callFor(scene: Scene, wanted: string, about?: string): Sent {
     const [, how = "", words = ""] = general;
     const verb = how.toLowerCase();
     const said = words.trim() || (about?.trim() ?? "");
-    const tried = verb === "try" && !attempt ? doing(scene, said) : null;
+    const tried = verb === "try" && !attempt ? listedAction(scene, said) : null;
     if (tried) return tried;
     const action = scene.actions[verb === "try" ? "attempt" : verb];
     if (!action) return null;
@@ -413,7 +418,7 @@ function fill(form: Json, words: string): Sent {
 }
 
 /** Match a filled choice before looking for a template. Never normalize the player's words. */
-function doing(scene: Scene, wanted: string): Sent {
+export function listedAction(scene: Scene, wanted: string): Sent {
   const normalized = wanted.replace(/^(play|view(?! or play)|look at|listen to) /i, "view or play ");
   const action = Object.hasOwn(scene.actions, wanted) ? scene.actions[wanted] : Object.entries(scene.actions).find(([label, choice]) =>
     !(isJson(choice.args) && filledWords(choice.args)) && same(label, normalized)

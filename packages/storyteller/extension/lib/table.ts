@@ -341,7 +341,8 @@ export function table(config: () => TableConfig, saved: Saved) {
       const was = thread.showing!;
       return { ...thread, showing: { ...was, pictures: pictures ? pictures === "on" : was.pictures, sound: sound ?? was.sound, turn: { ...was.turn, asked: was.turn.asked || once === true } } };
     });
-    const recent = once && !slot.get().showing!.turn.answer ? await newsLive(config().url, slot, ctx.abortSignal) : {};
+    const { turn } = slot.get().showing!;
+    const recent = once && !turn.answer && !turn.lostAnswer ? await newsLive(config().url, slot, ctx.abortSignal) : {};
     if (recent.error) return recent;
     const now = slot.get().showing!;
     const wanted: [boolean, boolean, Kind][] = [
