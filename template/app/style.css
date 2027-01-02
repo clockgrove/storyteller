@@ -9,24 +9,16 @@
   --accent: light-dark(#185d58, #a0e2cd);
   --on-accent: light-dark(#ffffff, #123532);
   --bubble: light-dark(#eee8da, #293d40);
-  --ornament: light-dark(#a4502b, #f4b288);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
   color: var(--ink);
-  background: radial-gradient(ellipse at top, var(--bubble), transparent 70%) var(--paper);
+  background: var(--paper);
   min-height: 100dvh;
   overflow-wrap: anywhere;
 }
 h1 { margin: 0; font-size: clamp(2rem, 8vw, 3rem); line-height: 1.16; letter-spacing: -0.035em; text-wrap: balance; }
-h1::before {
-  content: "✦";
-  display: block;
-  color: var(--ornament);
-  font-size: 1.4rem;
-  margin-bottom: 1rem;
-}
 header, .door { text-align: center; margin: auto; max-width: 27rem; }
 header p, .door p { color: var(--muted); margin: 1rem 0 1.6rem; text-wrap: pretty; }
 .door { padding: 15dvh 1rem 1rem; }
@@ -36,7 +28,7 @@ input { flex: 1; min-width: 0; border-color: var(--line); background: var(--surf
 input::placeholder { color: var(--muted); opacity: 1; }
 button { background: var(--accent); color: var(--on-accent); font-weight: 600; cursor: pointer; }
 button:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-:focus-visible { outline: 3px solid var(--ornament); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .play { padding-inline: 2rem; }
 form { display: flex; gap: 0.5rem; }
 .chat { display: flex; flex-direction: column; height: 100dvh; max-width: 40rem; margin: auto; padding: 1rem; gap: 0.75rem; }
