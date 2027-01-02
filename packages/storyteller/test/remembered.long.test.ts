@@ -18,7 +18,7 @@ test("remembered moves use one request, keep prior news and recover without repl
   const fetchWorld = globalThis.fetch;
   const calls: string[] = [];
   const keys: string[] = [];
-  let lose = 0;
+  let lose = false;
   let offline = false;
   let historyOffline = false;
   let interrupt: AbortController | undefined;
@@ -36,7 +36,7 @@ test("remembered moves use one request, keep prior news and recover without repl
         throw new TypeError("interrupted after delivery");
       }
       if (lose) {
-        lose--;
+        lose = false;
         await response.arrayBuffer();
         throw new TypeError("lost response");
       }
@@ -64,10 +64,11 @@ test("remembered moves use one request, keep prior news and recover without repl
   await act("wait");
   assert.deepEqual(calls.splice(0), ["play_act"]);
 
-  lose = 1;
-  assert.equal(((await act("go south")).now as Json).place, "Lighthouse hall");
-  assert.deepEqual(calls.splice(0), ["play_act", "play_act"]);
-  assert.ok(keys.at(-1) && keys.at(-1) === keys.at(-2));
+  lose = true;
+  assert.equal(((await act("go south")).steps as Json[])[0]!.error, "result-lost");
+  assert.equal(((await lookLive(url, player)).now as Json).place, "Lighthouse hall");
+  assert.deepEqual(calls.splice(0), ["play_act", "play_look", "play_view_perceptions"]);
+  assert.ok(keys.at(-1));
 
   for (const words of ["look around", "examine nowhere"]) {
     await act(words);
@@ -92,10 +93,11 @@ test("remembered moves use one request, keep prior news and recover without repl
   assert.deepEqual((stale.since as Json[]).filter(item => item.words).map(item => item.words), ["changed"]);
 
   await actLive(url, other, [{ do: "say: before loss" }]);
-  lose = 2;
+  calls.length = 0;
+  lose = true;
   const lost = await act("go north");
   assert.equal((lost.steps as Json[])[0]!.error, "result-lost");
-  assert.ok(keys.at(-1) && keys.at(-1) === keys.at(-2));
+  assert.deepEqual(calls, ["play_act"]);
   await actLive(url, other, [{ do: "go north" }]);
   await actLive(url, other, [{ do: "say: after loss" }]);
   calls.length = 0;
@@ -109,7 +111,7 @@ test("remembered moves use one request, keep prior news and recover without repl
     offline = true;
     calls.length = 0;
     assert.equal(((await act("go south")).steps as Json[])[0]!.error, "result-lost");
-    assert.deepEqual(calls.splice(0), ["play_act", "play_act"]);
+    assert.deepEqual(calls.splice(0), ["play_act"]);
     offline = stillOffline;
     historyOffline = stillOffline;
     const observed = await lookLive(url, player);
@@ -146,11 +148,11 @@ test("remembered moves use one request, keep prior news and recover without repl
   // A saved scene from before journal tracking has already delivered its history.
   player.update(({ newsPosition, lastNews, ...saved }) => saved);
   calls.length = 0;
-  lose = 2;
+  lose = true;
   assert.equal(((await act("go north")).steps as Json[])[0]!.error, "result-lost");
   const restored = await lookLive(url, player);
   assert.equal(restored.error, undefined);
   assert.deepEqual(restored.since, []);
   assert.ok(restored.missed);
-  assert.deepEqual(calls, ["play_act", "play_act", "play_look"]);
+  assert.deepEqual(calls, ["play_act", "play_look"]);
 });

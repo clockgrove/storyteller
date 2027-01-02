@@ -246,7 +246,7 @@ test("after a lost result the storyteller must look before it acts again", async
   const first = (await act(url, thread, [{ do: "wait" }])).steps as Json[];
   assert.equal(first[0]?.error, "result-lost");
   respond = world;
-  assert.equal(calls.filter((call) => call.name === "play_act").length, 2, "the lost answer was requested once more");
+  assert.equal(calls.filter((call) => call.name === "play_act").length, 1, "the lost action was not repeated");
   const before = calls.length;
   assert.equal((await act(url, thread, [{ do: "wait" }])).error, "look-first");
   assert.equal(calls.length, before, "the world was not asked");

@@ -273,24 +273,23 @@ test("unobserved actions preserve news and completed steps and explain why play 
   assert.equal(step(await player.act("wait")).did, "wait");
 });
 
-test("an answer that was lost is asked for again under the same key, so nothing is said twice", async () => {
+test("a pending answer is followed up, but a lost action is never repeated", async () => {
   const ann = world.person("Ann");
   const player = chat();
   await player.start();
-  for (const what of ["lose-answer", "pending"] as const) {
-    world.calls.length = 0;
-    world.next.push({ tool: "play_act", what });
-    assert.equal(step(await player.act("say to Ann: Hello.")).did, "say to Ann: Hello.");
-    const said = world.calls.filter(({ name }) => name === "play_act");
-    assert.equal(said.length, 2);
-    assert.equal(typeof said[0]!.arguments.key, "string");
-    if (what === "lose-answer") assert.deepEqual(said[0], said[1]);
-    else assert.deepEqual(said[1]!.arguments, { token: said[0]!.arguments.token, retry: "eyJ.retry" });
-  }
-  // Lost twice, it may have happened. The storyteller looks before it acts again.
-  world.next.push({ tool: "play_act", what: "lose-answer" }, { tool: "play_act", what: "lose-answer" });
+  world.calls.length = 0;
+  world.next.push({ tool: "play_act", what: "pending" });
+  assert.equal(step(await player.act("say to Ann: Hello.")).did, "say to Ann: Hello.");
+  const said = world.calls.filter(({ name }) => name === "play_act");
+  assert.equal(said.length, 2);
+  assert.equal(typeof said[0]!.arguments.key, "string");
+  assert.deepEqual(said[1]!.arguments, { token: said[0]!.arguments.token, retry: "eyJ.retry" });
+
+  world.calls.length = 0;
+  world.next.push({ tool: "play_act", what: "lose-answer" });
   ann.says("Hm?");
   const lost = await player.act("say: Anyone?", "go north");
+  assert.equal(world.calls.filter(({ name }) => name === "play_act").length, 1);
   assert.deepEqual([step(lost).error, lost.notDone, lost.since], ["result-lost", ["go north"], [{ who: "Ann", words: "Hm?" }]]);
   assert.equal((await player.act("say: Anyone?")).error, "look-first");
   await player.look();

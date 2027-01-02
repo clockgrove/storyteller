@@ -1,6 +1,7 @@
 /** Calls one world's MCP tools over HTTP with the official client. Knows nothing about eve or games. */
 
-import { Client, ProtocolError, SdkHttpError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, ProtocolError, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { livingRefusalCodes } from "@clockgrove/client";
 
 export type Json = Record<string, unknown>;
 
@@ -27,17 +28,60 @@ function connect(url: string): Promise<Client> {
   return connected;
 }
 
-/** Asks once and never again: a second try could do an action twice. */
-export async function once<T>(url: string, ask: (client: Client, timeout: { timeout: number }) => Promise<T>): Promise<{ answer: T } | { refused: true } | undefined> {
-  const connected = connect(url);
+type Failure = { reason: string; retry?: "look" | "any" };
+
+const unsent = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAI_FAIL"]);
+const network = new Set(["ECONNRESET", "ECONNABORTED", "EPIPE", "UND_ERR_SOCKET", "ENETRESET", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN"]);
+const timeouts = new Set(["ETIMEDOUT", "ESOCKETTIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
+
+// The SDK can wrap a fetch error, which in turn wraps a socket error. Never print
+// a message, cause or arbitrary code: any of them could quote the request.
+function failure(error: unknown, signal?: AbortSignal): Failure {
+  let fetchFailed = false;
+  for (let depth = 0; depth < 6 && isJson(error); depth++) {
+    const code = typeof error.code === "string" ? error.code : "";
+    // The SDK also reports caller cancellation as RequestTimeout.
+    if (code === SdkErrorCode.RequestTimeout) return { reason: signal?.aborted ? "aborted" : "timeout" };
+    if (timeouts.has(code)) return { reason: `timeout network=${code}` };
+    if (error.name === "TimeoutError") return { reason: "timeout" };
+    if (error.name === "AbortError") return { reason: "aborted" };
+    if (error instanceof SdkHttpError && error.status !== undefined) {
+      const status = error.status;
+      return status >= 500 && status < 600 ? { reason: `http=${status}`, retry: "look" } : { reason: `http=${status}` };
+    }
+    if (error instanceof ProtocolError) return { reason: "protocol" };
+    if (error instanceof TypeError && (error.message === "fetch failed" || error.message === "Failed to fetch")) fetchFailed = true;
+    if (unsent.has(code)) return { reason: `network=${code}`, retry: "any" };
+    if (network.has(code)) return { reason: `network=${code}`, retry: "look" };
+    error = error.cause;
+  }
+  return fetchFailed ? { reason: "network=unknown", retry: "look" } : { reason: "unexpected-error" };
+}
+
+type Operation = typeof guestTools[number] | "unknown" | "connect" | "listTools" | "events/subscribe";
+
+function logFailure(name: Operation, started: number, problem: Failure) {
+  console.error(`World call failed tool=${name} elapsedMs=${Math.round(performance.now() - started)} ${problem.reason}`);
+}
+
+export async function once<T>(
+  url: string,
+  ask: (client: Client, timeout: { timeout: number }) => Promise<T>,
+  name: Operation = "connect",
+  signal?: AbortSignal,
+): Promise<{ answer: T } | { refused: boolean; problem: Failure }> {
+  const started = performance.now();
+  let connected: Promise<Client> | undefined;
   try {
+    connected = connect(url);
     return { answer: await ask(await connected, { timeout: TIMEOUT_MS }) };
   } catch (error) {
-    // The error itself is dropped on purpose: it can quote the request, which holds the game's token.
-    if (error instanceof ProtocolError || (error instanceof SdkHttpError && (error.status ?? 500) < 500)) return { refused: true };
-    // The next call connects afresh. This client is not closed, since other games may be waiting on it.
-    if (clients.get(url) === connected) clients.delete(url);
-    return undefined;
+    const problem = failure(error, signal);
+    logFailure(name, started, problem);
+    const refused = error instanceof ProtocolError || (error instanceof SdkHttpError && (error.status ?? 500) < 500);
+    // The next call connects afresh. Other games may still be waiting on this client.
+    if (!refused && clients.get(url) === connected) clients.delete(url);
+    return { refused, problem };
   }
 }
 
@@ -52,18 +96,68 @@ export function callGuest(url: string, name: typeof guestTools[number], args: Js
   return callTool(url, name, args, signal);
 }
 
+const worldCodes = new Set<string>([
+  ...livingRefusalCodes,
+  "internal", "internal-error", "server-error", "world-unavailable",
+  "game-finished", "single-visitor", "game-full", "rate-limited", "forbidden",
+  "unauthorized", "not-found", "bad-request", "conflict", "invalid-request", "invalid-params", "unknown-tool",
+]);
+
+function replyFailure(name: string, args: Json, value: Json, isError: boolean): Failure | undefined {
+  const status = typeof value.status === "number" && Number.isInteger(value.status) && value.status >= 100 && value.status < 600 ? value.status : undefined;
+  // A keyed start first asks for the token that startPrivate will send back.
+  if (name === "play_start" && textField(args.key) && !args.token &&
+      status === 409 && value.error === "token-needed" && textField(value.token)) return;
+  if (isError || value.ok === false || value.error || (status && status >= 400)) {
+    const code = value.code ?? value.error;
+    const safe = typeof code === "string" && (worldCodes.has(code) || /^http-[45]\d\d$/.test(code)) ? code : "unknown";
+    const reason = `world status=${status ?? "unknown"} code=${safe}`;
+    return status && status >= 500 && safe !== "timeout" ? { reason, retry: "look" } : { reason };
+  }
+  if (["play_look", "play_start", "play_join"].includes(name) && !isJson(value.look)) return { reason: "missing=look" };
+  if (name === "play_start" || name === "play_join") {
+    if ((name === "play_start" || !args.token) && !textField(value.token)) return { reason: "missing=token" };
+    if ((name === "play_start" || args.invitation) && !(isJson(value.world) && textField(value.world.worldId))) return { reason: "missing=world" };
+  }
+  if (["play_act", "play_leave", "play_undo"].includes(name) && !isJson(value.outcome)) return { reason: "missing=outcome" };
+  if (name === "play_invite" && typeof value.invitation !== "string") return { reason: "missing=invitation" };
+  if (name === "play_games" && !Array.isArray(value.playing)) return { reason: "missing=playing" };
+  if (name === "play_recap" && !Array.isArray(value.latest)) return { reason: "missing=latest" };
+  if (name === "news" && typeof value.on !== "boolean") return { reason: "missing=on" };
+  if (!Object.keys(value).length) return { reason: "missing=answer" };
+}
+
+function textField(value: unknown) {
+  return typeof value === "string" && value.length > 0;
+}
+
 export async function callTool(url: string, name: string, args: Json, signal?: AbortSignal): Promise<WorldReply> {
-  const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, { timeout: name === "play_start" ? START_TIMEOUT_MS : timeout.timeout, ...(signal ? { signal } : {}) }));
-  if (!reply) return { reached: false };
-  if ("refused" in reply) return { reached: true, value: { ok: false, error: "world-refused-call" } };
-  const value = readAnswer(reply.answer as Json);
-  return typeof value.status === "number" && value.status >= 500 ? { reached: false, value } : { reached: true, value };
+  const tool = guestTools.find(tool => tool === name) ?? "unknown";
+  for (let attempt = 1; ; attempt++) {
+    const started = performance.now();
+    const reply = await once(url, (client, timeout) => client.callTool({ name, arguments: args }, {
+      timeout: name === "play_start" ? START_TIMEOUT_MS : timeout.timeout, ...(signal ? { signal } : {}),
+    }), tool, signal);
+    let problem: Failure | undefined;
+    let result: WorldReply;
+    if ("problem" in reply) {
+      problem = reply.problem;
+      result = reply.refused ? { reached: true, value: { ok: false, error: "world-refused-call" } } : { reached: false };
+    } else {
+      const value = readAnswer(reply.answer as Json);
+      problem = replyFailure(name, args, value, reply.answer.isError === true);
+      if (problem) logFailure(tool, started, problem);
+      result = typeof value.status === "number" && value.status >= 500 ? { reached: false, value } : { reached: true, value };
+    }
+    const retry = problem?.retry === "any" || (problem?.retry === "look" && name === "play_look");
+    if (!retry || attempt === 2 || signal?.aborted) return result;
+  }
 }
 
 /** Tool names the world offers, or undefined when it can't be reached. */
 export async function listTools(url: string): Promise<string[] | undefined> {
-  const reply = await once(url, (client, timeout) => client.listTools(undefined, timeout));
-  return reply && "answer" in reply ? reply.answer.tools.map((tool) => tool.name) : undefined;
+  const reply = await once(url, (client, timeout) => client.listTools(undefined, timeout), "listTools");
+  return "answer" in reply ? reply.answer.tools.map((tool) => tool.name) : undefined;
 }
 
 /**
@@ -72,7 +166,7 @@ export async function listTools(url: string): Promise<string[] | undefined> {
  */
 export async function worldRules(url: string): Promise<string | null | undefined> {
   const reply = await once(url, async (client) => client.getInstructions());
-  if (!reply || !("answer" in reply)) return undefined;
+  if (!("answer" in reply)) return undefined;
   return reply.answer?.trim() ? reply.answer : null;
 }
 
