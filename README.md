@@ -51,7 +51,7 @@ export default world({ url: "https://cave.clockgrove.dev/mcp" });
 
 - **Browser game** — A Vercel account with AI Gateway credit. The template uses Node.js 26.x.
 - **Existing agent** — [eve](https://eve.dev/docs) 1.29.0 and Node.js 24 or later.
-- **World** — [Clockgrove](https://github.com/clockgrove/clockgrove) 0.737.0 or later with guest play enabled.
+- **World** — [Clockgrove](https://github.com/clockgrove/clockgrove) 0.738.0 or later with guest play enabled.
 
 ## Documentation
 

@@ -53,7 +53,7 @@
   "devDependencies": {
     "@types/node": "26.x",
     "ai": "^7.1.20",
-    "clockgrove": "0.737.0",
+    "clockgrove": "0.738.0",
     "eve": "1.29.0",
     "github-slugger": "^2.0.0",
     "jose": "6.3.1",
