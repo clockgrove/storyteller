@@ -224,7 +224,7 @@ importers:
   template:
     dependencies:
       '@clockgrove/storyteller':
-        specifier: 0.5.0
+        specifier: 0.5.1
         version: link:../packages/storyteller
       '@fontsource-variable/literata':
         specifier: ^6.0.3
